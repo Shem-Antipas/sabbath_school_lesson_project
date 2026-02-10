@@ -5,6 +5,8 @@ import 'package:cached_network_image/cached_network_image.dart';
 import '../providers/data_providers.dart';
 import 'alive_in_jesus_detail_screen.dart';
 import 'lesson_list_screen.dart';
+// Ensure this import points to your actual Quarterly model file
+import '../models/quarterly.dart'; 
 
 class AliveInJesusScreen extends ConsumerWidget {
   const AliveInJesusScreen({super.key});
@@ -48,13 +50,12 @@ class AliveInJesusScreen extends ConsumerWidget {
     );
   }
 
-  // --- 1. FILTERING LOGIC (Separated Cornerstone & RTF) ---
-  Map<String, List<dynamic>> _groupChildrenAndYouth(List<dynamic> list) {
-    // The keys define the order on the screen
-    final Map<String, List<dynamic>> groups = {
+  // --- 1. FILTERING LOGIC ---
+  Map<String, List<Quarterly>> _groupChildrenAndYouth(List<Quarterly> list) {
+    final Map<String, List<Quarterly>> groups = {
       'Alive in Jesus': [],       
-      'Cornerstone Connections': [], // ✅ Separated
-      'Real Time Faith': [],         // ✅ Separated
+      'Cornerstone Connections': [], 
+      'Real Time Faith': [],         
       'Junior & PowerPoints': [], 
       'Primary': [],              
       'Kindergarten': [],         
@@ -62,51 +63,36 @@ class AliveInJesusScreen extends ConsumerWidget {
     };
 
     for (var item in list) {
-      final title = (item.title ?? '').toString().toLowerCase();
-      final id = (item.id ?? '').toString().toLowerCase();
+      final title = (item.title).toLowerCase();
+      final id = (item.id).toLowerCase();
 
-      // 🚫 STRICT EXCLUSION: Skip Inverse / Collegiate / Adult
+      // Skip Adults/Collegiate unless it's Cornerstone
       if ((id.contains('cq') || title.contains('inverse') || title.contains('collegiate') || id.contains('in')) && 
           !title.contains('cornerstone')) { 
         continue; 
       }
 
-      // --- MATCHING LOGIC ---
-
-      // A. ALIVE IN JESUS
       if (title.contains('alive in jesus') || id.contains('alive-in-jesus')) {
         groups['Alive in Jesus']!.add(item);
       }
-      
-      // B. CORNERSTONE CONNECTIONS (Strict)
       else if (id.contains('cornerstone') || title.contains('cornerstone') || id.contains('-cc')) { 
         groups['Cornerstone Connections']!.add(item);
       }
-
-      // C. REAL TIME FAITH (Strict)
       else if (id.contains('rtf') || title.contains('real time faith') || 
                title.contains('colliding kingdoms') || id.contains('-rt')) {
         groups['Real Time Faith']!.add(item);
       }
-      
-      // D. JUNIOR / POWERPOINTS
       else if (id.contains('junior') || title.contains('junior') || 
                id.contains('powerpoints') || title.contains('powerpoints') ||
                id.contains('-jr') || id.contains('-pp')) {
         groups['Junior & PowerPoints']!.add(item);
       }
-      
-      // E. PRIMARY
       else if (id.contains('primary') || title.contains('primary') || id.contains('-pr')) {
         groups['Primary']!.add(item);
       }
-      
-      // F. KINDERGARTEN
       else if (id.contains('kindergarten') || title.contains('kindergarten') || id.contains('-kd')) {
         groups['Kindergarten']!.add(item);
       }
-
-      // G. BEGINNER & BABIES
       else if (id.contains('beginner') || title.contains('beginner') || 
                id.contains('babies') || title.contains('babies') ||
                title.contains('yaq') || 
@@ -119,8 +105,8 @@ class AliveInJesusScreen extends ConsumerWidget {
     return groups;
   }
 
-  // --- 2. HORIZONTAL SECTION (Netflix Style) ---
-  Widget _buildHorizontalSection(BuildContext context, String title, List<dynamic> items, Color primaryColor) {
+  // --- 2. HORIZONTAL SECTION ---
+  Widget _buildHorizontalSection(BuildContext context, String title, List<Quarterly> items, Color primaryColor) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -155,17 +141,9 @@ class AliveInJesusScreen extends ConsumerWidget {
                     children: [
                       Text(
                         "See All",
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: primaryColor.withOpacity(0.8),
-                        ),
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: primaryColor.withOpacity(0.8)),
                       ),
-                      Icon(
-                        Icons.chevron_right,
-                        size: 18,
-                        color: primaryColor.withOpacity(0.8),
-                      )
+                      Icon(Icons.chevron_right, size: 18, color: primaryColor.withOpacity(0.8))
                     ],
                   ),
                 ),
@@ -194,17 +172,44 @@ class AliveInJesusScreen extends ConsumerWidget {
     );
   }
 
-  // --- 3. CARD WIDGET ---
-  Widget _buildCard(BuildContext context, dynamic guide) {
-    final String imageUrl = guide.fullCoverUrl ?? guide.cover ?? ""; 
+  // --- 3. CARD WIDGET (FIXED MAPPING) ---
+  Widget _buildCard(BuildContext context, Quarterly guide) {
+    // ✅ FIX 1: Use fullCoverUrl getter from your model
+    final String imageUrl = guide.fullCoverUrl; 
     
     return GestureDetector(
       onTap: () {
-        final id = (guide.id ?? "").toString().toLowerCase();
-        if (id.contains('alive-in-jesus')) {
-           Navigator.push(context, MaterialPageRoute(builder: (_) => AliveInJesusDetailScreen(guideData: guide)));
+        final id = guide.id.toLowerCase();
+
+        bool useNewLogic = id.contains('alive-in-jesus') || 
+                           id.contains('cornerstone') || 
+                           id.contains('-cc') ||
+                           id.contains('real-time-faith') ||
+                           id.contains('-rt') ||
+                           id.contains('powerpoints') ||
+                           id.contains('-pp');
+
+        if (useNewLogic) {
+           // ✅ FIX 2: Manually map 'coverUrl' to 'cover' key 
+           // because the Detail Screen expects a Map with 'cover'.
+           final Map<String, dynamic> guideMap = {
+             'id': guide.id,
+             'title': guide.title,
+             'cover': guide.coverUrl, // Matches your model field
+             'fullCoverUrl': guide.fullCoverUrl, // Helper for safety
+             'description': guide.description,
+             'human_date': guide.humanDate,
+           };
+
+           Navigator.push(
+             context, 
+             MaterialPageRoute(builder: (_) => AliveInJesusDetailScreen(guideData: guideMap))
+           );
         } else {
-           Navigator.push(context, MaterialPageRoute(builder: (_) => LessonListScreen(quarterlyId: guide.id, quarterlyTitle: guide.title)));
+           Navigator.push(
+             context, 
+             MaterialPageRoute(builder: (_) => LessonListScreen(quarterlyId: guide.id, quarterlyTitle: guide.title))
+           );
         }
       },
       child: Column(
@@ -215,11 +220,7 @@ class AliveInJesusScreen extends ConsumerWidget {
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(12),
                 boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.1),
-                    blurRadius: 6,
-                    offset: const Offset(0, 3),
-                  )
+                  BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 6, offset: const Offset(0, 3))
                 ],
               ),
               child: ClipRRect(
@@ -229,39 +230,35 @@ class AliveInJesusScreen extends ConsumerWidget {
                   fit: BoxFit.cover,
                   width: double.infinity,
                   placeholder: (context, url) => Container(color: Colors.grey[200]),
-                  errorWidget: (context, url, error) => Container(
-                    color: Colors.grey[300],
-                    child: const Icon(Icons.broken_image, color: Colors.grey),
-                  ),
+                  errorWidget: (context, url, error) => Container(color: Colors.grey[300], child: const Icon(Icons.broken_image, color: Colors.grey)),
                 ),
               ),
             ),
           ),
           const SizedBox(height: 8),
           Text(
-            guide.title ?? "", 
+            guide.title, 
             maxLines: 2, 
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, height: 1.2),
           ),
           const SizedBox(height: 4),
-          if (guide.humanDate != null)
-             Text(
-               guide.humanDate!,
-               maxLines: 1,
-               overflow: TextOverflow.ellipsis,
-               style: TextStyle(color: Colors.grey[600], fontSize: 11),
-             )
+          Text(
+             guide.humanDate,
+             maxLines: 1,
+             overflow: TextOverflow.ellipsis,
+             style: TextStyle(color: Colors.grey[600], fontSize: 11),
+           )
         ],
       ),
     );
   }
 }
 
-// --- 4. "SEE ALL" SCREEN ---
+// --- 4. "SEE ALL" SCREEN (FIXED MAPPING) ---
 class SectionViewScreen extends StatelessWidget {
   final String title;
-  final List<dynamic> items;
+  final List<Quarterly> items; // Changed dynamic to Quarterly
   final Color appBarColor;
 
   const SectionViewScreen({
@@ -293,13 +290,33 @@ class SectionViewScreen extends StatelessWidget {
         itemCount: items.length,
         itemBuilder: (context, index) {
           final guide = items[index];
-          final String imageUrl = guide.fullCoverUrl ?? guide.cover ?? "";
+          // ✅ FIX 3: Use fullCoverUrl here too
+          final String imageUrl = guide.fullCoverUrl;
           
           return GestureDetector(
             onTap: () {
-               final id = (guide.id ?? "").toString().toLowerCase();
-               if (id.contains('alive-in-jesus')) {
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => AliveInJesusDetailScreen(guideData: guide)));
+               final id = guide.id.toLowerCase();
+
+               bool useNewLogic = id.contains('alive-in-jesus') || 
+                                  id.contains('cornerstone') || 
+                                  id.contains('-cc') ||
+                                  id.contains('real-time-faith') ||
+                                  id.contains('-rt') ||
+                                  id.contains('powerpoints') ||
+                                  id.contains('-pp');
+
+               if (useNewLogic) {
+                  // ✅ FIX 4: Mapping here as well
+                  final Map<String, dynamic> guideMap = {
+                     'id': guide.id,
+                     'title': guide.title,
+                     'cover': guide.coverUrl,
+                     'fullCoverUrl': guide.fullCoverUrl,
+                     'description': guide.description,
+                     'human_date': guide.humanDate,
+                   };
+
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => AliveInJesusDetailScreen(guideData: guideMap)));
                } else {
                   Navigator.push(context, MaterialPageRoute(builder: (_) => LessonListScreen(quarterlyId: guide.id, quarterlyTitle: guide.title)));
                }
@@ -311,13 +328,7 @@ class SectionViewScreen extends StatelessWidget {
                   child: Container(
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(12),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.1),
-                          blurRadius: 4,
-                          offset: const Offset(0, 2),
-                        )
-                      ],
+                      boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 4, offset: const Offset(0, 2))],
                     ),
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(12),
@@ -334,7 +345,7 @@ class SectionViewScreen extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(top: 8.0),
                   child: Text(
-                    guide.title ?? "", 
+                    guide.title, 
                     maxLines: 2, 
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, height: 1.2),

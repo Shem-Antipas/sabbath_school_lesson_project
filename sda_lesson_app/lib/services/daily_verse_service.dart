@@ -1,4 +1,4 @@
-import 'package:shared_preferences/shared_preferences.dart';
+import 'dart:math'; // Required for Random if needed
 
 class DailyVerse {
   final String text;
@@ -96,34 +96,33 @@ class DailyVerseService {
     ),
   ];
 
-  // --- 2. SMART GETTER (Handles Date Checking Logic Here) ---
+  // --- 2. CALCULATED GETTER (Stateless & Robust) ---
   static Future<DailyVerse> getTodayVerse() async {
-    final prefs = await SharedPreferences.getInstance();
+    // We don't need SharedPreferences anymore for the basic logic.
+    // We calculate the index based on the "Day of the Year".
+    
+    final DateTime now = DateTime.now();
+    
+    // Pick a fixed start date (Epoch). This ensures the math is consistent for everyone.
+    final DateTime epoch = DateTime(2024, 1, 1); 
+    
+    // Calculate how many days have passed since our start date
+    final int daysPassed = now.difference(epoch).inDays;
 
-    // 1. Get current saved state
-    String? lastDate = prefs.getString('verse_date');
-    int currentIndex = prefs.getInt('verse_index') ?? 0;
+    // Use Modulo (%) operator. 
+    // This loops the list automatically. 
+    // e.g. If daysPassed is 22 and list length is 21, it returns index 1.
+    int index = daysPassed.abs() % _allVerses.length;
 
-    // 2. Get today's actual date
-    final String todayString = DateTime.now().toIso8601String().split('T')[0];
+    return _allVerses[index];
+  }
 
-    // 3. Compare: If the saved date is NOT today, update the verse index
-    if (lastDate != todayString) {
-      // Move to the next verse
-      currentIndex = (currentIndex + 1) % _allVerses.length;
-
-      // Save the new state
-      await prefs.setInt('verse_index', currentIndex);
-      await prefs.setString('verse_date', todayString);
-    }
-
-    // 4. Safety Check (In case list size shrinks in updates)
-    if (currentIndex >= _allVerses.length) {
-      currentIndex = 0;
-      // Don't save 0 yet, just display it to be safe
-    }
-
-    return _allVerses[currentIndex];
+  // --- ALTERNATIVE: RANDOM ON EVERY REFRESH ---
+  // Use this method instead if you want a new verse *every time the app opens* // regardless of the date.
+  static Future<DailyVerse> getRandomVerse() async {
+    final random = Random();
+    int index = random.nextInt(_allVerses.length);
+    return _allVerses[index];
   }
 
   // --- 3. PLACEHOLDER ---

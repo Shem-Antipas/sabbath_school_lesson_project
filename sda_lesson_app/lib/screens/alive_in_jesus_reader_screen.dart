@@ -1,14 +1,12 @@
-// lib/screens/alive_in_jesus_reader_screen.dart
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_html/flutter_html.dart';
 import 'package:flutter_cached_pdfview/flutter_cached_pdfview.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../providers/data_providers.dart';
-import '../models/lesson_content.dart'; 
+import '../models/lesson_content.dart';
 
-class AliveInJesusReaderScreen extends ConsumerWidget {
+class AliveInJesusReaderScreen extends ConsumerStatefulWidget {
   final String lessonId;
   final String title;
   final String? pdfUrl;
@@ -21,74 +19,90 @@ class AliveInJesusReaderScreen extends ConsumerWidget {
   });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    // 1. Immediate PDF check (Passed from previous screen)
-    if (pdfUrl != null && pdfUrl!.isNotEmpty) {
-      return _buildPdfViewer(pdfUrl!);
+  ConsumerState<AliveInJesusReaderScreen> createState() => _AliveInJesusReaderScreenState();
+}
+
+class _AliveInJesusReaderScreenState extends ConsumerState<AliveInJesusReaderScreen> {
+  bool _forcePdfMode = false;
+
+  @override
+  Widget build(BuildContext context) {
+    // 1. If PDF is forced or passed explicitly, show it
+    if (_forcePdfMode || (widget.lessonId.isEmpty && widget.pdfUrl != null)) {
+      return _buildPdfViewer(widget.pdfUrl ?? "");
     }
 
-    final asyncContent = ref.watch(lessonContentProvider(lessonId));
+    final asyncContent = ref.watch(lessonContentProvider(widget.lessonId));
     const primaryColor = Color(0xFF06275C);
 
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
-        title: Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+        title: Text(widget.title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
         backgroundColor: primaryColor,
         foregroundColor: Colors.white,
         elevation: 0,
+        actions: [
+          asyncContent.maybeWhen(
+            data: (content) {
+              final hasPdf = (content.pdf != null && content.pdf!.isNotEmpty) || 
+                             (widget.pdfUrl != null && widget.pdfUrl!.isNotEmpty);
+              if (hasPdf) {
+                return IconButton(
+                  icon: const Icon(Icons.picture_as_pdf),
+                  tooltip: "View Original PDF",
+                  onPressed: () => setState(() => _forcePdfMode = true),
+                );
+              }
+              return const SizedBox.shrink();
+            },
+            orElse: () => const SizedBox.shrink(),
+          ),
+        ],
       ),
       body: asyncContent.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (err, stack) => Center(child: Padding(
-          padding: const EdgeInsets.all(20.0),
-          child: Text("Unable to load lesson content.\n$err", textAlign: TextAlign.center),
-        )),
+        error: (err, stack) => Center(child: Text("Error: $err")),
         data: (content) {
-          // 2. INTERNAL PDF CHECK (If API JSON contains a PDF link)
-          if (content.pdf != null && content.pdf!.isNotEmpty) {
-            return _buildPdfViewer(content.pdf!);
+          // 1. Identify what data we actually have from the parser
+          final bool hasDays = content.days != null && content.days!.isNotEmpty;
+          final bool hasText = content.content != null && content.content!.trim().isNotEmpty;
+          final bool hasPdf = content.pdf != null && content.pdf!.startsWith('http');
+
+          // ✅ PRIORITY 1: Table of Contents (TOC)
+          // If the lesson has sub-sections (Day 1, Day 2, etc.), show the list first.
+          // This fixes the "No days found" error in Beginner/Primary guides.
+          if (hasDays) {
+            return _buildTableOfContents(context, content.days!, primaryColor);
           }
 
-          // 3. DIRECT TEXT CONTENT CHECK
-          // Corrects the "empty days" issue by rendering the main 'content' string
-          if (content.content != null && content.content!.isNotEmpty) {
+          // ✅ PRIORITY 2: Native Text Content
+          // If there is no list, but there is a story/text, show the reader view.
+          if (hasText) {
             return _buildReaderView(content, primaryColor);
           }
 
-          // 4. TABLE OF CONTENTS / CHILDREN CHECK
-          // Handles Cornerstone/Youth Hubs by listing the sections (e.g., Scripture, Inside Story)
-          if (content.children != null && content.children!.isNotEmpty) {
-            return _buildTableOfContents(context, content.children!, primaryColor);
+          // ✅ PRIORITY 3: PDF Fallback
+          // If no text or list exists, auto-load the PDF if the URL is valid.
+          // This prevents trying to load internal IDs which causes the "Could not load PDF" error.
+          if (hasPdf) {
+            return _buildPdfViewer(content.pdf!);
+          } else if (widget.pdfUrl != null && widget.pdfUrl!.startsWith('http')) {
+             return _buildPdfViewer(widget.pdfUrl!);
           }
 
-          // 5. MULTI-DAY FALLBACK (Standard Adult Structure)
-          if (content.days != null && content.days!.isNotEmpty) {
-            final firstDay = content.days!.first;
-            final fallbackContent = LessonContent(
-              content: firstDay.content,
-              title: firstDay.title,
-              cover: content.cover,
-            );
-            return _buildReaderView(fallbackContent, primaryColor);
-          }
-
-          // 6. EMPTY STATE
+          // 4. Truly empty state
           return Center(
-            child: Padding(
-              padding: const EdgeInsets.all(40.0),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.menu_book_rounded, size: 64, color: Colors.grey[300]),
-                  const SizedBox(height: 16),
-                  const Text(
-                    "This section doesn't have text content yet.",
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.grey, fontSize: 15),
-                  ),
-                ],
-              ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.article_outlined, size: 64, color: Colors.grey[300]),
+                const SizedBox(height: 16),
+                const Text(
+                  "No readable content found.", 
+                  style: TextStyle(color: Colors.grey, fontWeight: FontWeight.w500)
+                ),
+              ],
             ),
           );
         },
@@ -99,55 +113,55 @@ class AliveInJesusReaderScreen extends ConsumerWidget {
   // --- VIEW: READER (HTML Content) ---
   Widget _buildReaderView(LessonContent content, Color primaryColor) {
     return SingleChildScrollView(
+      padding: const EdgeInsets.only(bottom: 50),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Safety check for cover images to prevent FlutterJNI decode errors
           if (content.cover != null && content.cover!.startsWith('http'))
             CachedNetworkImage(
               imageUrl: content.cover!,
               width: double.infinity,
               height: 220,
               fit: BoxFit.cover,
-              placeholder: (context, url) => Container(color: Colors.grey[200]),
-              errorWidget: (context, url, error) => const SizedBox.shrink(),
+              placeholder: (c, u) => Container(color: Colors.grey[200]),
+              errorWidget: (c, u, e) => const SizedBox.shrink(),
             ),
             
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 30),
+            padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 24),
             child: Column(
               children: [
                 Text(
-                  content.title ?? title,
+                  content.title ?? widget.title,
                   textAlign: TextAlign.center,
                   style: const TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                    fontFamily: 'Serif',
-                    color: Color(0xFF2C3E50),
-                    height: 1.2,
+                    fontSize: 24, 
+                    fontWeight: FontWeight.bold, 
+                    fontFamily: 'Serif', 
+                    color: Color(0xFF2C3E50)
                   ),
                 ),
                 const SizedBox(height: 10),
-                const Divider(color: Colors.blueGrey, thickness: 0.5, indent: 50, endIndent: 50),
-                const SizedBox(height: 20),
+                if (content.date != null && content.date!.isNotEmpty)
+                  Text(content.date!, style: const TextStyle(color: Colors.grey, fontWeight: FontWeight.bold)),
+                
+                const Divider(height: 30),
+
                 Html(
                   data: content.content ?? "",
                   style: {
                     "body": Style(
-                      fontSize: FontSize(18.5),
-                      lineHeight: LineHeight(1.7),
+                      fontSize: FontSize(18.0),
+                      lineHeight: LineHeight(1.6),
                       color: Colors.black87,
-                      textAlign: TextAlign.left,
+                      padding: HtmlPaddings.zero,
                       margin: Margins.zero,
                     ),
-                    "h1": Style(color: primaryColor, fontWeight: FontWeight.bold, fontSize: FontSize(22)),
-                    "h2": Style(color: const Color(0xFF8D6E63), margin: Margins.only(top: 20)),
+                    "h1": Style(color: primaryColor, fontSize: FontSize(22)),
+                    "h2": Style(color: primaryColor, fontSize: FontSize(20), margin: Margins.only(top: 20)),
                     "blockquote": Style(
-                      margin: Margins.only(left: 0, top: 10, bottom: 10),
-                      padding: HtmlPaddings.all(15),
-                      backgroundColor: Colors.grey[100],
-                      fontStyle: FontStyle.italic,
+                      backgroundColor: Colors.grey[100], 
+                      padding: HtmlPaddings.all(12),
                       border: Border(left: BorderSide(color: primaryColor, width: 4)),
                     ),
                   },
@@ -160,44 +174,37 @@ class AliveInJesusReaderScreen extends ConsumerWidget {
     );
   }
 
-  // --- VIEW: TABLE OF CONTENTS (Chapter List) ---
-  Widget _buildTableOfContents(BuildContext context, List<LessonSection> chapters, Color primaryColor) {
+  // --- VIEW: TABLE OF CONTENTS ---
+  Widget _buildTableOfContents(BuildContext context, List<Day> sections, Color primaryColor) {
     return ListView.separated(
-      padding: const EdgeInsets.symmetric(vertical: 20),
-      itemCount: chapters.length,
-      separatorBuilder: (context, index) => const Divider(height: 1, indent: 24, endIndent: 24),
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      itemCount: sections.length,
+      separatorBuilder: (_, __) => const Divider(height: 1),
       itemBuilder: (context, index) {
-        final chapter = chapters[index];
+        final section = sections[index];
         return ListTile(
-          contentPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
           leading: CircleAvatar(
             backgroundColor: primaryColor.withOpacity(0.1),
-            radius: 18,
-            child: Text("${index + 1}", style: TextStyle(color: primaryColor, fontSize: 13, fontWeight: FontWeight.bold)),
+            child: Text("${index + 1}", style: TextStyle(color: primaryColor, fontWeight: FontWeight.bold)),
           ),
-          title: Text(chapter.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-          subtitle: chapter.subtitle != null ? Text(chapter.subtitle!) : null,
-          trailing: const Icon(Icons.arrow_forward_ios, size: 14, color: Colors.grey),
+          title: Text(section.title, style: const TextStyle(fontWeight: FontWeight.bold)),
+          subtitle: (section.date.isNotEmpty) ? Text(section.date) : null,
+          trailing: const Icon(Icons.arrow_forward_ios, size: 14),
           onTap: () {
-            String newId = chapter.id;
-            
-            // Reconstruct nested ID (e.g., en/2026-01-cc/04 -> en/2026-01-cc/04/01)
-            if (!newId.contains('/')) {
-              final parts = lessonId.split('/');
-              if (parts.length >= 2) {
-                newId = "${parts[0]}/${parts[1]}/${chapter.id}";
-                
-                // If it's Cornerstone/Youth, Adventech text is often at the /01 index
-                if (!newId.contains('alive-in-jesus') && parts.length == 3) {
-                   newId = "$newId/01";
-                }
-              }
+            // ✅ IMPROVED RECURSION LOGIC
+            String targetId = section.id;
+            // Only append if it's not already a full path
+            if (!targetId.contains('/') || targetId.length < 5) {
+              targetId = "${widget.lessonId}/${section.id}";
             }
             
             Navigator.push(
               context,
               MaterialPageRoute(
-                builder: (context) => AliveInJesusReaderScreen(lessonId: newId, title: chapter.title),
+                builder: (context) => AliveInJesusReaderScreen(
+                  lessonId: targetId, 
+                  title: section.title
+                ),
               ),
             );
           },
@@ -210,9 +217,17 @@ class AliveInJesusReaderScreen extends ConsumerWidget {
   Widget _buildPdfViewer(String url) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(title, style: const TextStyle(fontSize: 14)),
+        title: Text(widget.title, style: const TextStyle(fontSize: 16)),
         backgroundColor: const Color(0xFF06275C),
         foregroundColor: Colors.white,
+        actions: [
+           if (_forcePdfMode)
+             TextButton.icon(
+               icon: const Icon(Icons.article, color: Colors.white),
+               label: const Text("Read Text", style: TextStyle(color: Colors.white)),
+               onPressed: () => setState(() => _forcePdfMode = false),
+             ),
+        ],
       ),
       body: const PDF(
         enableSwipe: true,
@@ -222,7 +237,7 @@ class AliveInJesusReaderScreen extends ConsumerWidget {
       ).cachedFromUrl(
         url,
         placeholder: (progress) => Center(child: Text('Loading PDF: $progress%')),
-        errorWidget: (error) => const Center(child: Text("Could not open PDF resource.")),
+        errorWidget: (error) => const Center(child: Text("Could not load PDF.")),
       ),
     );
   }
