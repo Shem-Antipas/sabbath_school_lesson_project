@@ -30,6 +30,7 @@ class BibleApiService {
   BibleApiService._internal();
 
   static Database? _database;
+  static Map<String, String> get englishNames => _englishNames;
 
   // ✅ 1. DEFINE TESTAMENT LISTS
   static const List<String> otBooks = [
@@ -279,29 +280,37 @@ class BibleApiService {
   }
 
   String _getStandardBookId(String inputName) {
-    String cleanInput = inputName.trim().toLowerCase();
-    
-    var match = _englishNames.entries.firstWhere(
-      (e) => e.key.toLowerCase() == cleanInput,
-      orElse: () => const MapEntry('', ''),
-    );
-    if (match.key.isNotEmpty) return match.key;
-
-    var luoMatch = _luoNames.entries.firstWhere(
-      (e) => e.value.toLowerCase() == cleanInput,
-      orElse: () => const MapEntry('', ''),
-    );
-    if (luoMatch.key.isNotEmpty) return luoMatch.key;
-
-    var swahiliMatch = _swahiliNames.entries.firstWhere(
-      (e) => e.value.toLowerCase() == cleanInput,
-      orElse: () => const MapEntry('', ''),
-    );
-    if (swahiliMatch.key.isNotEmpty) return swahiliMatch.key;
-
-    return inputName;
+  // Normalize input (e.g., "phil" or "Philippians")
+  String cleanInput = inputName.trim().replaceAll('.', '');
+  
+  // 1. Check if it's already a standard key (case-insensitive)
+  // This catches "Phil" or "Matt" directly
+  for (var key in _englishNames.keys) {
+    if (key.toLowerCase() == cleanInput.toLowerCase()) return key;
   }
 
+  // 2. Check English Names ("Philippians" -> "Phil")
+  var match = _englishNames.entries.firstWhere(
+    (e) => e.value.toLowerCase() == cleanInput.toLowerCase(),
+    orElse: () => const MapEntry('', ''),
+  );
+  if (match.key.isNotEmpty) return match.key;
+
+  // 3. Check Luo/Swahili Names
+  var luoMatch = _luoNames.entries.firstWhere(
+    (e) => e.value.toLowerCase() == cleanInput.toLowerCase(),
+    orElse: () => const MapEntry('', ''),
+  );
+  if (luoMatch.key.isNotEmpty) return luoMatch.key;
+
+  var swahiliMatch = _swahiliNames.entries.firstWhere(
+    (e) => e.value.toLowerCase() == cleanInput.toLowerCase(),
+    orElse: () => const MapEntry('', ''),
+  );
+  if (swahiliMatch.key.isNotEmpty) return swahiliMatch.key;
+
+  return inputName; // Fallback
+}
   Future<List<Map<String, dynamic>>> fetchBooks({BibleVersion version = BibleVersion.kjv}) async {
     final db = await _db; 
     final List<Map<String, dynamic>> rawMaps = await db.rawQuery('SELECT DISTINCT book FROM bible');

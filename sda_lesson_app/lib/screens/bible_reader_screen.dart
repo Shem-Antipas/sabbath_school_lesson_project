@@ -538,7 +538,7 @@ class _QuickNavContentState extends State<_QuickNavContent> {
 
   Widget _buildBody(bool isDark) {
     if (_mode == 0) return _buildBookList(isDark);
-    if (_mode == 1) return _buildGrid(isDark, count: _selectedBook!['chapters'] ?? 50, isChapters: true);
+    if (_mode == 1) return _buildGrid(isDark, count: _selectedBook!['chapters'] ?? 150, isChapters: true);
     return _buildGrid(isDark, count: _verseCountForChapter, isChapters: false);
   }
 
