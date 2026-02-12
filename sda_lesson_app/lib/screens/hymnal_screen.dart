@@ -184,8 +184,8 @@ class HymnalScreen extends ConsumerWidget {
     
     // Theme Colors
     final backgroundColor = isDark ? const Color(0xFF121212) : const Color(0xFFF7F4F2);
-    final brandColor = const Color(0xFF7D2D3B); 
-    final appBarTextColor = Colors.white;
+    const brandColor = Color(0xFF7D2D3B); 
+    const appBarTextColor = Colors.white;
 
     return Scaffold(
       backgroundColor: backgroundColor,

@@ -8,16 +8,43 @@ import '../models/quarterly.dart';
 import '../models/lesson_content.dart' as reader;
 import '../models/lesson.dart';
 
+// --- NEW STORAGE IMPORTS ---
+import '../database/db_helper.dart';
+import '../services/sync_service.dart';
+
 // --- API SERVICE PROVIDERS ---
 final apiProvider = Provider((ref) => ApiService());
 final youthApiProvider = Provider((ref) => YouthApiService()); 
 
 // ============================================================================
-// ✅ MAIN QUARTERLIES LIST (Adult, Youth, Children)
+// ✅ MAIN QUARTERLIES LIST (Combined Offline-First Logic)
 // ============================================================================
 final quarterlyListProvider = FutureProvider<List<Quarterly>>((ref) async {
   final api = ref.watch(apiProvider);
-  return api.getQuarterlies('en');
+  final db = DBHelper();
+  
+  try {
+    // 1. Try fetching from API
+    final remoteData = await api.getQuarterlies('en');
+    
+    // 2. Sync to local DB and download images in background
+    // Using .catchError ensures the UI remains responsive even if sync fails
+    SyncService.syncToLocal(remoteData).catchError((e) {
+      debugPrint("Background Sync Error: $e");
+    });
+    
+    return remoteData;
+  } catch (e) {
+    debugPrint("🌐 Network failed, falling back to Local Database...");
+    
+    // 3. If internet fails, return the locally stored data
+    final localData = await db.getStoredQuarterlies();
+    
+    if (localData.isEmpty) {
+      throw Exception("No internet connection and no cached data found.");
+    }
+    return localData;
+  }
 });
 
 // --- LESSON LIST (Standard - Adult/Cornerstone) ---
@@ -33,7 +60,7 @@ final lessonsProvider = FutureProvider.family<List<Lesson>, String>((
 final lessonListProvider = lessonsProvider;
 
 // ============================================================================
-// ✅ LESSON CONTENT PROVIDER (The Smart Router)
+// ✅ LESSON CONTENT PROVIDER (The Smart Router - Fully Restored)
 // ============================================================================
 final lessonContentProvider = FutureProvider.autoDispose
     .family<reader.LessonContent, String>((ref, lessonIndex) async {
@@ -46,15 +73,13 @@ final lessonContentProvider = FutureProvider.autoDispose
     debugPrint("📡 Requesting content for: $lessonIndex");
 
     reader.LessonContent content;
-
-    // ✅ LOGIC: Detect if this is a "Special" lesson type
-    // We convert to LowerCase to ensure we don't miss anything due to capitalization.
     final id = lessonIndex.toLowerCase();
 
+    // ✅ FULL LOGIC RESTORED
     bool isSpecialType = 
         // 1. ALIVE IN JESUS (All variants)
         id.contains('alive-in-jesus') ||
-        id.contains('aij') ||  // Catches zaij, yaij, etc.
+        id.contains('aij') ||
 
         // 2. CORNERSTONE & COLLEGIATE
         id.contains('-cc') || 
@@ -82,7 +107,7 @@ final lessonContentProvider = FutureProvider.autoDispose
         // 6. KINDERGARTEN
         id.contains('-kd') ||
         id.contains('kindergarten') ||
-        id.contains('-kg') || // Common typo variant
+        id.contains('-kg') || 
 
         // 7. BEGINNER
         id.contains('-bg') || 
@@ -101,25 +126,17 @@ final lessonContentProvider = FutureProvider.autoDispose
       content = await apiService.fetchLessonContent(lessonIndex);
     }
 
-    // Validation check
     if ((content.days?.isEmpty ?? true) && (content.content?.isEmpty ?? true) && (content.pdf?.isEmpty ?? true)) {
-      debugPrint("⚠️ Warning: Lesson content loaded but seems empty (No days, no text, no PDF).");
+      debugPrint("⚠️ Warning: Lesson content loaded but seems empty.");
     }
 
     return content;
-  } catch (e, stack) {
+  } catch (e) {
     debugPrint("❌ Provider Error for $lessonIndex: $e");
-
-    if (e.toString().contains("empty") ||
-        e.toString().contains("404") ||
-        e.toString().contains("500")) {
-      throw Exception(
-        "The study material for this date ($lessonIndex) is not yet available.",
-      );
+    if (e.toString().contains("404") || e.toString().contains("500")) {
+      throw Exception("Study material for this date is not yet available.");
     }
-    throw Exception(
-      "Failed to load study content. Please check your internet connection.",
-    );
+    throw Exception("Failed to load study content. Check your connection.");
   }
 });
 

@@ -96,28 +96,31 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         ], IosTextToSpeechAudioMode.defaultMode);
 
     flutterTts.setStartHandler(() {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _isSpeaking = true;
           _isPaused = false;
         });
+      }
     });
 
     flutterTts.setCompletionHandler(() {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _isSpeaking = false;
           _isPaused = false;
           _currentWordStart = 0;
         });
+      }
     });
 
     flutterTts.setErrorHandler((msg) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _isSpeaking = false;
           _isPaused = false;
         });
+      }
     });
 
     flutterTts.setProgressHandler((
@@ -183,11 +186,12 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     if (_isSpeaking && !_isPaused) {
       await _pause();
     } else {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _isSpeaking = true;
           _isPaused = false;
         });
+      }
       await flutterTts.speak(_cachedAudioText);
     }
   }
@@ -293,7 +297,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         decoration: BoxDecoration(
           color: bgColor,
           border: Border(top: BorderSide(color: Colors.grey.withOpacity(0.3))),
-          boxShadow: [
+          boxShadow: const [
             BoxShadow(
               color: Colors.black12,
               blurRadius: 4,
@@ -418,8 +422,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         final reader.LessonContent content = rawData;
         final List<reader.Day> daysList = content.days ?? [];
 
-        if (daysList.isEmpty)
+        if (daysList.isEmpty) {
           return _buildErrorBody(backgroundColor, "No days found.");
+        }
 
         final String currentDayId = widget.lessonIndex.split('/').last;
         final int activeDayIndex = daysList.indexWhere(
@@ -1247,7 +1252,7 @@ String _getApiBookId(String rawName) {
                         backgroundColor: Colors.blue[700],
                         foregroundColor: Colors.white,
                       ).copyWith(
-                        padding: MaterialStateProperty.all(
+                        padding: WidgetStateProperty.all(
                           const EdgeInsets.symmetric(
                             horizontal: 16,
                             vertical: 12,

@@ -596,50 +596,67 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }
 
   Widget _buildDonateCard(BuildContext context, bool isDark) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final primaryColor = colorScheme.primary;
-    final secondaryColor = colorScheme.secondary;
-    final textColor = colorScheme.onSurface;
-    final subTextColor = textColor.withOpacity(0.6);
-    final cardBg = isDark ? colorScheme.surfaceContainerHighest : Colors.white;
+    // Distinct Color Palette for Donation (Deep Purple & Gold)
+    const cardBgColor = Color(0xFF4A148C); // Deep Purple
+    const accentColor = Color(0xFFFFD700); // Gold
+    const textColor = Colors.white;
+    const subTextColor = Colors.white70;
 
     return Container(
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
-        color: cardBg,
-        borderRadius: BorderRadius.circular(20),
+        color: const Color.fromRGBO(255, 125, 45, 59),
+        borderRadius: BorderRadius.circular(24),
+        gradient: const LinearGradient(
+          colors: [Color(0xFF7D2D3B), Color.fromARGB(255, 55, 31, 162)], // Purple Gradient
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(isDark ? 0.2 : 0.05),
+            color: const Color(0xFF7D2D3B).withOpacity(0.4),
             blurRadius: 15,
-            offset: const Offset(0, 5),
+            offset: const Offset(0, 8),
           ),
         ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            "DONATE", 
-            style: TextStyle(
-              color: secondaryColor, 
-              fontWeight: FontWeight.bold, 
-              fontSize: 12, 
-              letterSpacing: 1.5
-            )
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.1),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.volunteer_activism, color: Color.fromARGB(255, 255, 255, 255), size: 24),
+              ),
+              const SizedBox(width: 12),
+              const Text(
+                "SUPPORT THE MINISTRY", 
+                style: TextStyle(
+                  color: Color.fromARGB(255, 255, 255, 255), 
+                  fontWeight: FontWeight.bold, 
+                  fontSize: 12, 
+                  letterSpacing: 1.5
+                )
+              ),
+            ],
           ),
-          const SizedBox(height: 10),
-          Text(
-            "Support the Ministry!",
+          const SizedBox(height: 16),
+          const Text(
+            "Your giving changes lives.",
             style: TextStyle(
               color: textColor,
               fontWeight: FontWeight.bold,
-              fontSize: 18,
+              fontSize: 20,
             ),
           ),
           const SizedBox(height: 8),
-          Text(
-            "Thanks to your donations, we’re able to keep developing and expanding what we offer.",
+          const Text(
+            "Help us develop more resources and reach more souls by supporting this ministry today.",
             style: TextStyle(
               color: subTextColor,
               fontSize: 14,
@@ -649,7 +666,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           const SizedBox(height: 24),
           SizedBox(
             width: double.infinity,
-            height: 48,
+            height: 50,
             child: ElevatedButton(
               onPressed: () {
                 Navigator.push(
@@ -658,12 +675,20 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 );
               },
               style: ElevatedButton.styleFrom(
-                backgroundColor: primaryColor, 
-                foregroundColor: colorScheme.onPrimary,
-                elevation: 0,
+                backgroundColor: const Color.fromARGB(255, 255, 255, 255), 
+                foregroundColor: const Color(0xFF7D2D3B),
+                elevation: 4,
+                shadowColor: Colors.black26,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
               ),
-              child: const Text("DONATE", style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: 1.0)),
+              child: const Text(
+                "GIVE NOW", 
+                style: TextStyle(
+                  fontWeight: FontWeight.bold, 
+                  letterSpacing: 1.0,
+                  fontSize: 16
+                )
+              ),
             ),
           ),
         ],
@@ -895,34 +920,40 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     );
   }
 
+// ✅ FIX: Robust Navigation Logic
   void _handleVerseNavigation(String reference) {
-    debugPrint("Attempting to parse reference: $reference");
+    debugPrint("Attempting to navigate to reference: $reference");
 
+    // 1. Try to parse the reference
     final parsed = parseBibleReference(reference);
 
     if (parsed != null) {
-      final String book = parsed['book'];
+      final String bookName = parsed['book'];
       final int chapter = parsed['chapter'];
       final int verse = parsed['verse'];
 
-      final String bookId = _getBookId(book);
-      final String chapterId = "$bookId.$chapter";
-      final String displayReference = "$book $chapter";
+      // 2. Get the ID required by your database (e.g., '1 John' -> '1JN')
+      final String bookId = _getBookId(bookName);
+      
+      // 3. Construct the ID. 
+      // NOTE: Ensure your BibleReaderScreen expects "1JN.3" format.
+      final String chapterId = "$bookId.$chapter"; 
 
-      debugPrint("Navigating to: $chapterId ($displayReference)");
+      debugPrint("Parsed successfully. Opening: $chapterId");
 
       Navigator.push(
         context,
         MaterialPageRoute(
           builder: (context) => BibleReaderScreen(
             chapterId: chapterId,
-            reference: displayReference,
-            targetVerse: verse,
+            reference: "$bookName $chapter", // Clean title for the app bar
+            targetVerse: verse, // Scroll to this verse
           ),
         ),
       );
     } else {
-      debugPrint("Parsing failed. Opening generic Bible Screen.");
+      debugPrint("Parsing failed for '$reference'. Opening generic Bible.");
+      // Fallback: Open Bible main screen if parsing fails
       Navigator.push(
         context,
         MaterialPageRoute(builder: (context) => const BibleScreen()),
@@ -930,60 +961,66 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     }
   }
 
+  // ✅ FIX: Robust String Parsing using Regex
   Map<String, dynamic>? parseBibleReference(String reference) {
     try {
       final cleanRef = reference.trim();
-      int lastSpaceIndex = cleanRef.lastIndexOf(' ');
-      if (lastSpaceIndex == -1) return null;
+      
+      // Regex to separate:
+      // Group 1: Book Name (Letters, spaces, optional starting numbers)
+      // Group 2: Chapter (Digits)
+      // Group 3: Verse (Digits, ignores ranges like -10)
+      // Example matches: "John 3:16", "1 John 1:9", "Song of Solomon 2:4"
+      final RegExp regex = RegExp(r'^([\d\w\s]+?)\s+(\d+):(\d+)');
+      final match = regex.firstMatch(cleanRef);
 
-      String book = cleanRef.substring(0, lastSpaceIndex).trim();
-      String location = cleanRef.substring(lastSpaceIndex + 1).trim();
+      if (match != null) {
+        String book = match.group(1)!.trim();
+        int chapter = int.parse(match.group(2)!);
+        int verse = int.parse(match.group(3)!);
 
-      if (book == "Psalm") {
-        book = "Psalms";
+        // Normalize special case names if necessary
+        if (book == "Psalm") book = "Psalms";
+        if (book == "Songs" || book == "Song") book = "Song of Solomon";
+
+        return {
+          'book': book,
+          'chapter': chapter,
+          'verse': verse,
+        };
       }
-
-      if (!location.contains(':')) return null;
-
-      List<String> parts = location.split(':');
-      String versePart = parts[1];
-      if (versePart.contains('-')) {
-        versePart = versePart.split('-')[0];
-      }
-
-      return {
-        'book': book,
-        'chapter': int.parse(parts[0]),
-        'verse': int.parse(versePart),
-      };
+      return null;
     } catch (e) {
-      debugPrint("Verse Parse Error: $e");
+      debugPrint("Regex Parse Error: $e");
       return null;
     }
   }
 
+  // ✅ FIX: Mapped to match BibleApiService keys exactly
   String _getBookId(String bookName) {
     final name = bookName.trim();
 
+    // Map Full English Names -> Database IDs (e.g. "Philippians" -> "Phil")
     final map = {
-      'Genesis': 'GEN', 'Exodus': 'EXOD', 'Leviticus': 'LEV', 'Numbers': 'NUM', 'Deuteronomy': 'DEU',
-      'Joshua': 'JOS', 'Judges': 'JDG', 'Ruth': 'RUT', '1 Samuel': '1SA', '2 Samuel': '2SA',
-      '1 Kings': '1KI', '2 Kings': '2KI', '1 Chronicles': '1CH', '2 Chronicles': '2CH',
-      'Ezra': 'EZR', 'Nehemiah': 'NEH', 'Esther': 'EST', 'Job': 'JOB',
-      'Psalms': 'PSA', 'Psalm': 'PSA', 'Proverbs': 'PRO', 'Ecclesiastes': 'ECC',
-      'Song of Solomon': 'SNG', 'Isaiah': 'ISA', 'Jeremiah': 'JER', 'Lamentations': 'LAM',
-      'Ezekiel': 'EZK', 'Daniel': 'DAN', 'Hosea': 'HOS', 'Joel': 'JOL', 'Amos': 'AMO',
-      'Obadiah': 'OBA', 'Jonah': 'JON', 'Micah': 'MIC', 'Nahum': 'NAM', 'Habakkuk': 'HAB',
-      'Zephaniah': 'ZEP', 'Haggai': 'HAG', 'Zechariah': 'ZEC', 'Malachi': 'MAL',
-      'Matthew': 'MAT', 'Mark': 'MRK', 'Luke': 'LUK', 'John': 'JHN', 'Acts': 'ACT',
-      'Romans': 'ROM', '1 Corinthians': '1CO', '2 Corinthians': '2CO', 'Galatians': 'GAL',
-      'Ephesians': 'EPH', 'Philippians': 'PHI', 'Colossians': 'COL', '1 Thessalonians': '1TH',
-      '2 Thessalonians': '2TH', '1 Timothy': '1TI', '2 Timothy': '2TI', 'Titus': 'TIT',
-      'Philemon': 'PHM', 'Hebrews': 'HEB', 'James': 'JAS', '1 Peter': '1PE', '2 Peter': '2PE',
-      '1 John': '1JN', '2 John': '2JN', '3 John': '3JN', 'Jude': 'JUD', 'Revelation': 'REV',
+      'Genesis': 'Gen', 'Exodus': 'Exod', 'Leviticus': 'Lev', 'Numbers': 'Num', 'Deuteronomy': 'Deut',
+      'Joshua': 'Josh', 'Judges': 'Judg', 'Ruth': 'Ruth', '1 Samuel': '1Sam', '2 Samuel': '2Sam',
+      '1 Kings': '1Kgs', '2 Kings': '2Kgs', '1 Chronicles': '1Chr', '2 Chronicles': '2Chr',
+      'Ezra': 'Ezra', 'Nehemiah': 'Neh', 'Esther': 'Esth', 'Job': 'Job',
+      'Psalms': 'Ps', 'Psalm': 'Ps', 'Proverbs': 'Prov', 'Ecclesiastes': 'Eccl',
+      'Song of Solomon': 'Song', 'Isaiah': 'Isa', 'Jeremiah': 'Jer', 'Lamentations': 'Lam',
+      'Ezekiel': 'Ezek', 'Daniel': 'Dan', 'Hosea': 'Hos', 'Joel': 'Joel', 'Amos': 'Amos',
+      'Obadiah': 'Obad', 'Jonah': 'Jonah', 'Micah': 'Mic', 'Nahum': 'Nah', 'Habakkuk': 'Hab',
+      'Zephaniah': 'Zeph', 'Haggai': 'Hag', 'Zechariah': 'Zech', 'Malachi': 'Mal',
+      'Matthew': 'Matt', 'Mark': 'Mark', 'Luke': 'Luke', 'John': 'John', 'Acts': 'Acts',
+      'Romans': 'Rom', '1 Corinthians': '1Cor', '2 Corinthians': '2Cor', 'Galatians': 'Gal',
+      'Ephesians': 'Eph', 'Philippians': 'Phil', 'Colossians': 'Col', '1 Thessalonians': '1Thess',
+      '2 Thessalonians': '2Thess', '1 Timothy': '1Tim', '2 Timothy': '2Tim', 'Titus': 'Titus',
+      'Philemon': 'Phlm', 'Hebrews': 'Heb', 'James': 'Jas', '1 Peter': '1Pet', '2 Peter': '2Pet',
+      '1 John': '1John', '2 John': '2John', '3 John': '3John', 'Jude': 'Jude', 'Revelation': 'Rev',
     };
 
-    return map[name] ?? (name.length >= 3 ? name.substring(0, 3).toUpperCase() : name.toUpperCase());
+    // Return the mapped ID, or title-case the input if not found (fallback)
+    return map[name] ?? (name.length > 1 ? name[0].toUpperCase() + name.substring(1) : name);
   }
 }
 class _SectionLabel extends StatelessWidget {

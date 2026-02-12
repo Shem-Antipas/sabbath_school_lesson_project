@@ -1,3 +1,6 @@
+// ✅ ADD THIS IMPORT AT THE VERY TOP
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
@@ -7,36 +10,37 @@ plugins {
 
 android {
     namespace = "adventist.study.hub"
-    
-    // ✅ SDK 36 required
+    // ✅ Keep this at 36 as requested by your plugins
     compileSdk = 36 
-    
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_1_8
-        targetCompatibility = JavaVersion.VERSION_1_8
+        isCoreLibraryDesugaringEnabled = true
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
     }
 
-    kotlinOptions {
-        jvmTarget = "1.8"
+    // ✅ Use the 'kotlin' extension to access compilerOptions if it fails inside 'android'
+    kotlin {
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_11)
+        }
     }
 
     defaultConfig {
         applicationId = "adventist.study.hub"
         minSdk = flutter.minSdkVersion
-        
-        // ✅ Target 35 is safe/stable for Play Store
-        targetSdk = 35 
-        
+        targetSdk = 35
         versionCode = flutter.versionCode
         versionName = flutter.versionName
-
+        multiDexEnabled = true 
+        
+        // ✅ CORRECT: This resolves the Firebase App Distribution ambiguity
         missingDimensionStrategy("default", "production")
     }
 
     buildTypes {
-        release {
+        getByName("release") {
             signingConfig = signingConfigs.getByName("debug")
         }
     }
@@ -47,8 +51,8 @@ flutter {
 }
 
 dependencies {
-    implementation("com.google.firebase:firebase-appdistribution-api-ktx:16.0.0-beta15")
-    
-    // 🚨 Uncomment this ONLY for testing distribution, comment out for Play Store
-    implementation("com.google.firebase:firebase-appdistribution:16.0.0-beta17")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    // ✅ Updated versions for better stability on Android 15/16
+    implementation("androidx.window:window:1.3.0")
+    implementation("androidx.window:window-java:1.3.0")
 }

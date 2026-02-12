@@ -56,10 +56,9 @@ class LessonContent {
         foundPdf = null; // Reset if it was just an ID
 
         // Check src (usually the best bet)
-        if (isValidUrl(json['src'])) foundPdf = json['src'];
-        
-        // Check target (only if it is a URL)
-        else if (isValidUrl(json['target'])) foundPdf = json['target'];
+        if (isValidUrl(json['src'])) {
+          foundPdf = json['src'];
+        } else if (isValidUrl(json['target'])) foundPdf = json['target'];
         
         else {
           final pdfs = getVal('pdfs');
@@ -89,11 +88,11 @@ class LessonContent {
       String? foundContent = getString('content');
       if (foundContent == null || foundContent.isEmpty) {
         foundContent = getString('markdown'); 
-        if (foundContent == null) foundContent = getString('description');
-        if (foundContent == null) foundContent = getString('story'); 
-        if (foundContent == null) foundContent = getString('body');
-        if (foundContent == null) foundContent = getString('text');
-        if (foundContent == null) foundContent = getString('introduction'); // Common in Intro lessons
+        foundContent ??= getString('description');
+        foundContent ??= getString('story'); 
+        foundContent ??= getString('body');
+        foundContent ??= getString('text');
+        foundContent ??= getString('introduction'); // Common in Intro lessons
       }
 
       // ======================================================
@@ -108,8 +107,9 @@ class LessonContent {
       final pagesVal = getVal('pages'); // Common in Beginner
       final itemsVal = getVal('items');
 
-      if (daysVal is List && daysVal.isNotEmpty) rawList = daysVal;
-      else if (childVal is List && childVal.isNotEmpty) rawList = childVal;
+      if (daysVal is List && daysVal.isNotEmpty) {
+        rawList = daysVal;
+      } else if (childVal is List && childVal.isNotEmpty) rawList = childVal;
       else if (sectVal is List && sectVal.isNotEmpty) rawList = sectVal;
       else if (pagesVal is List && pagesVal.isNotEmpty) rawList = pagesVal;
       else if (itemsVal is List && itemsVal.isNotEmpty) rawList = itemsVal;

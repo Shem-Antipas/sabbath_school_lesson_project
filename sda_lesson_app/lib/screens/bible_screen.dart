@@ -370,7 +370,7 @@ class _SearchResultsViewState extends State<_SearchResultsView> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final activeColor = const Color(0xFF7D2D3B);
+    const activeColor = Color(0xFF7D2D3B);
     final inactiveColor = isDark ? Colors.grey[800] : Colors.grey[200];
     final textColor = isDark ? Colors.white : Colors.black;
 

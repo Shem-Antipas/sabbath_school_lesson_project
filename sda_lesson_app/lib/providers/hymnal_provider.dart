@@ -172,7 +172,7 @@ class AudioNotifier extends StateNotifier<AudioState> {
   final AudioPlayer _player = AudioPlayer();
   
   // MIDI MAPPING LOGIC
-  Map<int, String> _midiFiles = {};
+  final Map<int, String> _midiFiles = {};
   bool _isMapLoaded = false;
 
   AudioNotifier(this.ref) : super(AudioState()) {

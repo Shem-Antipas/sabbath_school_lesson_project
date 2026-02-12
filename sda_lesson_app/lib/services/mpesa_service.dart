@@ -56,7 +56,7 @@ class MpesaService {
     } catch (e) {
       debugPrint("M-Pesa Error: $e");
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
+        const SnackBar(
           content: Text("Payment Failed. Check your internet or API Keys."), 
           backgroundColor: Colors.red
         ),

@@ -152,7 +152,7 @@ class _AliveInJesusReaderScreenState extends ConsumerState<AliveInJesusReaderScr
                   style: {
                     "body": Style(
                       fontSize: FontSize(18.0),
-                      lineHeight: LineHeight(1.6),
+                      lineHeight: const LineHeight(1.6),
                       color: Colors.black87,
                       padding: HtmlPaddings.zero,
                       margin: Margins.zero,

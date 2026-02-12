@@ -309,7 +309,7 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     setState(() {
       _audioQueue = chunks;
       _currentQueueIndex = 0;
-      _totalTextLength = fullText.length > 0 ? fullText.length : 1;
+      _totalTextLength = fullText.isNotEmpty ? fullText.length : 1;
       _playedTextLength = 0;
       _currentChunkProgress = 0;
       _showAudioPlayer = true;
@@ -431,8 +431,9 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     int totalItems = _currentViewItems.length;
     double localProgress = 0.0;
     if (totalItems > 0) localProgress = currentIndex / totalItems;
-    if (localProgress != _chapterProgress)
+    if (localProgress != _chapterProgress) {
       setState(() => _chapterProgress = localProgress.clamp(0.0, 1.0));
+    }
     _saveLastReadPosition(currentIndex);
   }
 
@@ -489,13 +490,14 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       _userHighlights.map((h) => h.toJson()).toList(),
     );
     await prefs.setString('highlights_${widget.bookMeta.id}', jsonString);
-    if (mounted)
+    if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text("Highlight saved!"),
           duration: Duration(milliseconds: 800),
         ),
       );
+    }
   }
 
   Future<void> _clearHighlightsForItem(int itemIndex) async {
@@ -568,10 +570,11 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
         _currentChapterIndex,
         resetScroll: widget.initialIndex == 0,
       );
-      if (widget.initialIndex > 0)
+      if (widget.initialIndex > 0) {
         WidgetsBinding.instance.addPostFrameCallback(
           (_) => _scrollToIndex(widget.initialIndex),
         );
+      }
     } catch (e) {
       debugPrint("Error loading book: $e");
       if (mounted) setState(() => _isLoading = false);
@@ -612,8 +615,9 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       int paraEnd = paraStart + paragraph.length;
       List<int> splitPoints = [];
       for (var r in fullBoldRanges) {
-        if (r.start > paraStart && r.start < paraEnd)
+        if (r.start > paraStart && r.start < paraEnd) {
           splitPoints.add(r.start - paraStart);
+        }
       }
       splitPoints.sort();
       List<String> boldSplitChunks = [];
@@ -654,7 +658,7 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
               sentenceCount = 0;
             }
           }
-          if (buffer.isNotEmpty)
+          if (buffer.isNotEmpty) {
             _addContentItem(
               tempItems,
               buffer.toString().trim(),
@@ -662,6 +666,7 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
               fullBoldRanges,
               currentGlobalOffset,
             );
+          }
         }
       }
       currentGlobalOffset += paragraph.length + 2;
@@ -677,14 +682,16 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
         _chapterProgress = 0.0;
       });
       if (resetScroll) {
-        if (_itemScrollController.isAttached)
+        if (_itemScrollController.isAttached) {
           _itemScrollController.jumpTo(index: 0);
+        }
       } else {
         final prefs = await SharedPreferences.getInstance();
         int savedScroll =
             prefs.getInt('last_read_scroll_${widget.bookMeta.id}') ?? 0;
-        if (_itemScrollController.isAttached)
+        if (_itemScrollController.isAttached) {
           _itemScrollController.jumpTo(index: savedScroll);
+        }
       }
     }
   }
@@ -754,8 +761,9 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       (index) => {'isBold': false, 'bgColor': null},
     );
     for (var r in item.boldRanges) {
-      for (int i = r.start; i < r.end && i < text.length; i++)
+      for (int i = r.start; i < r.end && i < text.length; i++) {
         charStyles[i]['isBold'] = true;
+      }
     }
     final myHighlights = _userHighlights.where(
       (h) => h.chapterIndex == _currentChapterIndex && h.itemIndex == itemIndex,
@@ -763,8 +771,9 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     for (var h in myHighlights) {
       int safeStart = h.startOffset.clamp(0, text.length);
       int safeEnd = h.endOffset.clamp(0, text.length);
-      for (int i = safeStart; i < safeEnd; i++)
+      for (int i = safeStart; i < safeEnd; i++) {
         charStyles[i]['bgColor'] = Color(int.parse(h.colorHex));
+      }
     }
     if (query != null && query.isNotEmpty) {
       String lowerText = text.toLowerCase();
@@ -891,7 +900,7 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
         decoration: BoxDecoration(
           color: bgColor,
           border: Border(top: BorderSide(color: Colors.grey.withOpacity(0.3))),
-          boxShadow: [
+          boxShadow: const [
             BoxShadow(
               color: Colors.black12,
               blurRadius: 4,
@@ -1310,7 +1319,7 @@ class FullScreenAudioPlayer extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 40),
               child: Container(
-                decoration: BoxDecoration(
+                decoration: const BoxDecoration(
                   boxShadow: [
                     BoxShadow(
                       color: Colors.black26,

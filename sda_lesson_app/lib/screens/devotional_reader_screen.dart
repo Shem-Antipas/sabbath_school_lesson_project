@@ -241,7 +241,7 @@ class _DevotionalReaderScreenState
     setState(() {
       _audioQueue = chunks;
       _currentQueueIndex = 0;
-      _totalTextLength = fullText.length > 0 ? fullText.length : 1;
+      _totalTextLength = fullText.isNotEmpty ? fullText.length : 1;
       _playedTextLength = 0;
       _currentChunkProgress = 0;
       _showAudioPlayer = true;
@@ -480,7 +480,7 @@ class _DevotionalReaderScreenState
         decoration: BoxDecoration(
           color: bgColor,
           border: Border(top: BorderSide(color: borderColor!)),
-          boxShadow: [
+          boxShadow: const [
             BoxShadow(
               color: Colors.black12,
               blurRadius: 4,
@@ -630,8 +630,9 @@ class _DevotionalReaderScreenState
               .toList();
           monthReadings.sort((a, b) => a.day.compareTo(b.day));
 
-          if (monthReadings.isEmpty)
+          if (monthReadings.isEmpty) {
             return const Center(child: Text("No content."));
+          }
 
           if (_isInit) {
             int initialIndex = monthReadings.indexWhere(
@@ -672,10 +673,11 @@ class _DevotionalReaderScreenState
                             : metrics.pixels / metrics.maxScrollExtent;
                         if ((progress - _readingProgress).abs() > 0.01) {
                           Future.microtask(() {
-                            if (mounted)
+                            if (mounted) {
                               setState(
                                 () => _readingProgress = progress.clamp(0.0, 1.0),
                               );
+                            }
                           });
                         }
                       }
@@ -1058,8 +1060,9 @@ class _DevotionalReaderScreenState
         sentenceCount = 0;
       }
     }
-    if (currentBuffer.isNotEmpty)
+    if (currentBuffer.isNotEmpty) {
       finalParagraphs.add(currentBuffer.toString().trim());
+    }
     return finalParagraphs;
   }
 
@@ -1136,7 +1139,7 @@ class FullScreenDevotionalPlayer extends StatelessWidget {
               child: Container(
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(20),
-                  boxShadow: [
+                  boxShadow: const [
                     BoxShadow(
                       color: Colors.black26,
                       blurRadius: 20,
@@ -1150,7 +1153,7 @@ class FullScreenDevotionalPlayer extends StatelessWidget {
                     coverImagePath, 
                     fit: BoxFit.cover,
                     errorBuilder: (context, error, stackTrace) => 
-                        Container(color: Colors.grey, child: Icon(Icons.book, size: 50, color: Colors.white)),
+                        Container(color: Colors.grey, child: const Icon(Icons.book, size: 50, color: Colors.white)),
                   ),
                 ),
               ),

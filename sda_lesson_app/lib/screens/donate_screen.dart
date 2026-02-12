@@ -8,52 +8,47 @@ class DonateScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // ✅ Use the current theme's color scheme
-    final colorScheme = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    // ✅ CUSTOM THEME COLORS (Deep Purple & Gold)
+    // We override the system theme here to ensure the branding pops.
+    const Color brandPurple = Color.fromARGB(255, 2, 4, 86); 
+    const Color brandGold = Color(0xFF7D2D3B);
     
-    // ✅ Automatically adjusts to light/dark mode
-    final Color primaryBrand = colorScheme.primary;
-    final Color secondaryBrand = colorScheme.secondary;
-    final Color surfaceColor = colorScheme.surface;
-    final Color onSurfaceColor = colorScheme.onSurface;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final Color bgColor = isDark ? const Color(0xFF121212) : const Color(0xFFF5F5F7);
+    final Color cardColor = isDark ? const Color(0xFF1E1E1E) : Colors.white;
+    final Color textColor = isDark ? Colors.white : const Color(0xFF2D2D2D);
 
     return Scaffold(
-      backgroundColor: surfaceColor,
+      backgroundColor: bgColor,
       appBar: AppBar(
-        title: Text(
+        title: const Text(
           "Support the Ministry", 
-          style: TextStyle(color: onSurfaceColor, fontWeight: FontWeight.bold)
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)
         ),
         centerTitle: true,
-        backgroundColor: surfaceColor,
+        backgroundColor: const Color.fromARGB(255, 2, 4, 86),
+        foregroundColor: Colors.white, // Forces white text/icons on AppBar
         elevation: 0,
-        iconTheme: IconThemeData(color: onSurfaceColor),
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 20),
         child: Column(
           children: [
             // --- HERO SECTION ---
             Container(
-              padding: const EdgeInsets.all(32),
-              decoration: BoxDecoration(
-                // ✅ Using a gradient derived from the theme's primary color
-                gradient: LinearGradient(
-                  colors: [
-                    primaryBrand,
-                    primaryBrand.withOpacity(0.8),
-                  ],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(24, 10, 24, 40),
+              decoration: const BoxDecoration(
+                color: Color.fromARGB(255, 2, 4, 86),
+                borderRadius: BorderRadius.only(
+                  bottomLeft: Radius.circular(30),
+                  bottomRight: Radius.circular(30),
                 ),
-                borderRadius: BorderRadius.circular(24),
                 boxShadow: [
                   BoxShadow(
-                    color: primaryBrand.withOpacity(0.2),
-                    blurRadius: 20,
-                    offset: const Offset(0, 10),
-                  ),
+                    color: Colors.black26,
+                    blurRadius: 10,
+                    offset: Offset(0, 5),
+                  )
                 ],
               ),
               child: Column(
@@ -61,18 +56,19 @@ class DonateScreen extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.15),
+                      color: Colors.white.withOpacity(0.1),
                       shape: BoxShape.circle,
                     ),
-                    child: Icon(Icons.favorite_rounded, size: 50, color: secondaryBrand),
+                    child: const Icon(Icons.volunteer_activism, size: 48, color: Color.fromARGB(255, 250, 250, 250)),
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 20),
                   const Text(
                     "Partner With Us",
                     style: TextStyle(
-                      fontSize: 24,
+                      fontSize: 26,
                       fontWeight: FontWeight.bold,
                       color: Colors.white,
+                      fontFamily: 'Serif', // Adds a touch of elegance
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -89,31 +85,42 @@ class DonateScreen extends StatelessWidget {
               ),
             ),
 
-            const SizedBox(height: 40),
+            const SizedBox(height: 30),
 
             // --- DONATION OPTIONS ---
-            _buildOptionCard(
-              context,
-              title: "Monthly Support",
-              subtitle: "Sustain the ministry with a recurring gift.",
-              buttonText: "DONATE MONTHLY",
-              isPrimary: true,
-              brandColor: primaryBrand,
-              cardColor: isDark ? colorScheme.surfaceContainerHighest : Colors.white,
-              textColor: onSurfaceColor,
-            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Column(
+                children: [
+                  _buildOptionCard(
+                    context,
+                    title: "Monthly Support",
+                    subtitle: "Sustain the ministry with a recurring gift.",
+                    buttonText: "DONATE MONTHLY",
+                    isPrimary: true,
+                    brandColor: const Color.fromARGB(255, 251, 251, 251),
+                    accentColor: const Color(0xFF7D2D3B),
+                    cardColor: cardColor,
+                    textColor: textColor,
+                    onTap: () => _openPaystackDonation(context),
+                  ),
 
-            const SizedBox(height: 20),
+                  const SizedBox(height: 20),
 
-            _buildOptionCard(
-              context,
-              title: "One-Time Gift",
-              subtitle: "Make a single contribution today.",
-              buttonText: "DONATE ONCE",
-              isPrimary: false,
-              brandColor: primaryBrand,
-              cardColor: isDark ? colorScheme.surfaceContainerHighest : Colors.white,
-              textColor: onSurfaceColor,
+                  _buildOptionCard(
+                    context,
+                    title: "One-Time Gift",
+                    subtitle: "Make a single contribution today.",
+                    buttonText: "DONATE ONCE",
+                    isPrimary: false,
+                    brandColor: const Color.fromARGB(255, 2, 4, 86),
+                    accentColor: const Color(0xFF7D2D3B), // A complementary accent for the secondary card
+                    cardColor: cardColor,
+                    textColor: textColor,
+                    onTap: () => _openPaystackDonation(context),
+                  ),
+                ],
+              ),
             ),
 
             const SizedBox(height: 40),
@@ -122,19 +129,19 @@ class DonateScreen extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.lock_outline_rounded, size: 16, color: onSurfaceColor.withOpacity(0.5)),
+                Icon(Icons.lock_outline_rounded, size: 16, color: textColor.withOpacity(0.5)),
                 const SizedBox(width: 8),
                 Text(
-                  "Secure Payment Processing",
+                  "Secure Payment via Paystack",
                   style: TextStyle(
-                    color: onSurfaceColor.withOpacity(0.5), 
+                    color: textColor.withOpacity(0.5), 
                     fontSize: 13, 
                     fontWeight: FontWeight.w500
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 30),
+            const SizedBox(height: 40),
           ],
         ),
       ),
@@ -148,8 +155,10 @@ class DonateScreen extends StatelessWidget {
     required String buttonText,
     required bool isPrimary,
     required Color brandColor,
+    required Color accentColor,
     required Color cardColor,
     required Color textColor,
+    required VoidCallback onTap,
   }) {
     return Container(
       padding: const EdgeInsets.all(24),
@@ -157,8 +166,8 @@ class DonateScreen extends StatelessWidget {
         color: cardColor,
         borderRadius: BorderRadius.circular(20),
         border: isPrimary 
-            ? Border.all(color: brandColor.withOpacity(0.5), width: 2)
-            : Border.all(color: textColor.withOpacity(0.05)),
+            ? Border.all(color: accentColor, width: 2) // Gold border for primary
+            : null,
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.05),
@@ -173,34 +182,41 @@ class DonateScreen extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: textColor,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: textColor,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    subtitle,
-                    style: TextStyle(fontSize: 13, color: textColor.withOpacity(0.6)),
-                  ),
-                ],
+                    const SizedBox(height: 4),
+                    Text(
+                      subtitle,
+                      style: TextStyle(fontSize: 13, color: textColor.withOpacity(0.6)),
+                    ),
+                  ],
+                ),
               ),
               if (isPrimary)
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                   decoration: BoxDecoration(
-                    color: brandColor.withOpacity(0.1),
+                    color: accentColor.withOpacity(0.2),
                     borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: accentColor),
                   ),
                   child: Text(
                     "POPULAR", 
-                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: brandColor),
+                    style: TextStyle(
+                      fontSize: 10, 
+                      fontWeight: FontWeight.bold, 
+                      color: Colors.orange[800] // Darker gold for text readability
+                    ),
                   ),
                 )
             ],
@@ -210,13 +226,15 @@ class DonateScreen extends StatelessWidget {
             width: double.infinity,
             height: 50,
             child: ElevatedButton(
-              onPressed: () => _openPaystackDonation(context),
+              onPressed: onTap,
               style: ElevatedButton.styleFrom(
-                backgroundColor: isPrimary ? brandColor : Colors.transparent,
-                foregroundColor: isPrimary ? Colors.white : brandColor,
-                elevation: isPrimary ? 2 : 0,
-                side: isPrimary ? null : BorderSide(color: brandColor, width: 1.5),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                // Logic: 
+                // Primary Card = Gold Button with Purple Text
+                // Secondary Card = Purple Button with White Text
+                backgroundColor: isPrimary ? accentColor : brandColor,
+                foregroundColor: isPrimary ? brandColor : Colors.white,
+                elevation: 2,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
               child: Text(
                 buttonText,
@@ -238,9 +256,11 @@ class DonateScreen extends StatelessWidget {
         throw 'Could not open donation page';
       }
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("Error: $e"), backgroundColor: Colors.red),
-      );
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text("Error: $e"), backgroundColor: Colors.red),
+        );
+      }
     }
   }
 }

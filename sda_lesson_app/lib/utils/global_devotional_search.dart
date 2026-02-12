@@ -46,8 +46,8 @@ class GlobalDevotionalSearchDelegate extends SearchDelegate {
     return ListView(
       children: [
         if (cleanQuery.isNotEmpty && bookMatches.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
             child: Text(
               "BOOKS",
               style: TextStyle(color: Colors.grey, fontWeight: FontWeight.bold),
@@ -102,8 +102,9 @@ class GlobalDevotionalSearchDelegate extends SearchDelegate {
   // 2. Results: Deep Search in ALL files
   @override
   Widget buildResults(BuildContext context) {
-    if (query.trim().isEmpty)
+    if (query.trim().isEmpty) {
       return const Center(child: Text("Please enter a keyword."));
+    }
 
     return FutureBuilder<List<GlobalSearchResult>>(
       future: _performGlobalSearch(query),
@@ -138,7 +139,7 @@ class GlobalDevotionalSearchDelegate extends SearchDelegate {
                 ),
               ),
               title: Text(
-                "${result.bookTitle}",
+                result.bookTitle,
                 style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
               ),
               subtitle: Column(

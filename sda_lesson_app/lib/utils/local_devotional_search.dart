@@ -52,10 +52,10 @@ class LocalDevotionalSearchDelegate extends SearchDelegate {
     
     // Show empty state if no query
     if (cleanQuery.isEmpty) {
-      return Center(
+      return const Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
-          children: const [
+          children: [
             Icon(Icons.search, size: 64, color: Colors.grey),
             SizedBox(height: 16),
             Text(

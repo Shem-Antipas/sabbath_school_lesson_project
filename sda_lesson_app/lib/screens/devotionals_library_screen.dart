@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/devotional_provider.dart';
 import 'devotional_daily_list_screen.dart';
 import '../utils/global_devotional_search.dart';

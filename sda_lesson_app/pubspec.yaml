@@ -39,13 +39,19 @@ dependencies:
   just_audio_background: ^0.0.1-beta.17
   flutter_html: ^3.0.0-beta.2
   flutter_cached_pdfview: ^0.4.2
-  
-  
+  path: ^1.9.0
+  flutter_cache_manager: ^3.3.1
+  connectivity_plus: ^6.0.0
   # Internationalization & Date Formatting
   intl: ^0.20.2
 
   # Payment Gateways
   mpesa_flutter_plugin: ^1.6.1  
+  wakelock_plus: ^1.4.0
+  flutter_local_notifications: ^20.1.0
+  timezone: ^0.10.1
+  flutter_timezone: ^5.0.1
+  
   # flutter_mpesa_stk: ^1.1.0  <-- You can remove this line if you are only using the plugin above
 
 # ✅ CRITICAL FIX: This must be at the ROOT level (No spaces at the start)

@@ -297,7 +297,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
       decoration: BoxDecoration(
         color: bgColor,
         border: Border(top: BorderSide(color: Colors.grey.withOpacity(0.3))),
-        boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 4, offset: Offset(0, -2))],
+        boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 4, offset: Offset(0, -2))],
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -456,7 +456,11 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
               final bgColor = isSelected ? selectionColor : (isTarget ? targetVerseColor : Colors.transparent);
 
               return GestureDetector(
-                onTap: () => setState(() { if (isSelected) _selectedIndices.remove(index); else _selectedIndices.add(index); }),
+                onTap: () => setState(() { if (isSelected) {
+                  _selectedIndices.remove(index);
+                } else {
+                  _selectedIndices.add(index);
+                } }),
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 300),
                   margin: const EdgeInsets.only(bottom: 8),

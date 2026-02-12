@@ -103,10 +103,10 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                       child: Center(
                         child: Text(
                           inputNumber.isEmpty ? "- - -" : inputNumber,
-                          style: TextStyle(
+                          style: const TextStyle(
                             fontSize: 36,
                             fontWeight: FontWeight.bold,
-                            color: const Color(0xFF7D2D3B),
+                            color: Color(0xFF7D2D3B),
                             letterSpacing: 4,
                           ),
                         ),
