@@ -23,6 +23,9 @@ final specificDayContentProvider =
       ref,
       lessonIndex,
     ) async {
+      // ✅ 1. Watch the language toggle
+      final lang = ref.watch(languageProvider);
+
       try {
         final directory = await getApplicationDocumentsDirectory();
         final fileName = "${lessonIndex.replaceAll('/', '_')}.json";
@@ -35,7 +38,9 @@ final specificDayContentProvider =
       } catch (e) {
         debugPrint("Cache read error: $e");
       }
-      return ref.read(apiProvider).fetchLessonContent(lessonIndex);
+      
+      // ✅ 2. Pass the language to the fetcher
+      return ref.read(apiProvider).fetchLessonContent(lessonIndex, language: lang);
     });
 
 class ReaderScreen extends ConsumerStatefulWidget {
@@ -881,7 +886,9 @@ void _showBibleVerse(
     reader.Day activeDay,
     bool isDark,
   ) {
-    // 1. IMPROVED PARSING: Handle ssv://, bible://, and standard web URLs
+    // ✅ GET THE CURRENT LANGUAGE
+    final String currentLang = ref.read(languageProvider); 
+
     final String sanitizedUrl = url
         .replaceAll('ssv://', 'https://ss.app/')
         .replaceAll('bible://', 'https://ss.app/');
@@ -889,36 +896,34 @@ void _showBibleVerse(
     final Uri? uri = Uri.tryParse(sanitizedUrl);
     if (uri == null) return;
 
-    // Extract reference from query or path
     String verseReference = uri.queryParameters['verse'] ??
         (uri.pathSegments.isNotEmpty ? uri.pathSegments.last : "");
     
-    // Decode and clean up the reference (e.g., "John+3:16" -> "John 3:16")
     verseReference = Uri.decodeComponent(verseReference).replaceAll('+', ' ').trim();
 
     if (verseReference.isEmpty) return;
 
-    final String version = uri.queryParameters['version'] ?? "NKJV";
+    // ✅ SELECT VERSION BASED ON LANGUAGE
+    // If language is sw, use SUV. Otherwise, use what's in the URL or NKJV.
+    final String version = currentLang == 'sw' 
+        ? "SUV" 
+        : (uri.queryParameters['version'] ?? "NKJV");
 
-    // 2. SHOW MODAL: Passing data to the BibleVerseSheet
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      barrierColor: Colors.black.withOpacity(0.5),
       builder: (context) {
-        // We call the class directly. Ensure BibleVerseSheet is defined 
-        // in this file or imported at the top.
         return BibleVerseSheet(
           reference: verseReference,
           version: version,
           activeDay: activeDay,
           isDark: isDark,
+          language: currentLang, // ✅ Pass the language here
         );
       },
     );
   }
-
   // ✅ HELPER: Builds the header for the Bible Popup
   Widget _buildPopupHeader(String title, String version, bool isDark) {
     return Padding(
@@ -1003,35 +1008,35 @@ void _showBibleVerse(
 /// ✅ LOGIC: Navigate to Bible Screen (Adventech Flow)
 void _navigateToBibleReader(String reference) {
   try {
-    // 1. Use the centralized Parser utility
-    // By using the Parser, "John 3:4, 16" pins Chapter 3 as the 'anchor'.
-    // The comma-separated '16' is ignored for navigation purposes.
+    // Get current language from the provider
+    final String currentLang = ref.read(languageProvider);
+
     final p = BibleReferenceParser.parse(reference, _getApiBookId);
     
-    if (p.isEmpty) {
-      debugPrint("Could not parse reference: $reference");
-      return;
-    }
+    if (p.isEmpty) return;
 
-    // 2. Extract strictly what we need for a Full Chapter view
     final String bookId = p['bookId'] ?? "";
     final int chapter = p['chapter'] ?? 1;
     final String fullName = p['fullName'] ?? p['bookId'] ?? "Bible";
 
-    // 3. Open the Chapter
-    // We pass verse '1' to satisfy the "Begin at Verse 1" requirement.
-    _openChapter(bookId, chapter, 1, fullName: fullName);
+    // ✅ Set the version based on language
+    final targetVersion = currentLang == 'sw' ? BibleVersion.suv : BibleVersion.nkjv;
 
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => BibleReaderScreen(
+          chapterId: "$bookId.$chapter",
+          reference: "$fullName $chapter",
+          targetVerse: 1,
+          version: targetVersion, // ✅ Pass version here
+        ),
+      ),
+    );
   } catch (e) {
     debugPrint("Navigation Error: $e");
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Could not open Bible location")),
-      );
-    }
   }
 }
-
 // ✅ SINGLE DEFINITION: Opens the actual Reader Screen
 // Ensure you have DELETED any other version of _openChapter in this file.
 void _openChapter(String bookId, int chapter, int verse, {String? fullName}) {
@@ -1571,6 +1576,7 @@ class BibleVerseSheet extends StatefulWidget {
   final String version;
   final reader.Day activeDay;
   final bool isDark;
+  final String language;
 
   const BibleVerseSheet({
     super.key,
@@ -1578,6 +1584,7 @@ class BibleVerseSheet extends StatefulWidget {
     required this.version,
     required this.activeDay,
     required this.isDark,
+    required this.language,
   });
 
   @override
@@ -1616,9 +1623,9 @@ class _BibleVerseSheetState extends State<BibleVerseSheet> {
   try {
     final api = BibleApiService();
     
-    // ✅ Use the Adventech-style Parser
+    // 1. ✅ Parse using our language-aware mapper
     final p = BibleReferenceParser.parse(refString, _getApiBookId);
-    if (p.isEmpty) return "<i>Invalid Reference</i>";
+    if (p.isEmpty) return "<i>Reference Not Found</i>";
 
     String bookId = p['bookId'];
     int chapter = p['chapter'];
@@ -1631,18 +1638,32 @@ class _BibleVerseSheetState extends State<BibleVerseSheet> {
           : "$fullName $chapter:$verseString");
     }
 
-    // ✅ Use the Expansion Helper for ranges and lists
     Set<int> targetVerses = BibleReferenceParser.expandVerseString(verseString);
 
-    // Fetch from Database
-    String chapterId = "$bookId.$chapter";
-    final BibleVersion apiVersion = BibleVersion.values.firstWhere(
-      (e) => e.name.toLowerCase() == widget.version.toLowerCase(),
-      orElse: () => BibleVersion.nkjv,
-    );
+    // 2. ✅ SELECT BIBLE VERSION BASED ON LANGUAGE
+    // Force SUV for Swahili, otherwise use widget version or default to NKJV
+    BibleVersion apiVersion;
+    if (widget.language == 'sw') {
+      apiVersion = BibleVersion.values.firstWhere(
+        (e) => e.name.toLowerCase() == 'suv', 
+        orElse: () => BibleVersion.nkjv
+      );
+    } else {
+      apiVersion = BibleVersion.values.firstWhere(
+        (e) => e.name.toLowerCase() == widget.version.toLowerCase(),
+        orElse: () => BibleVersion.nkjv,
+      );
+    }
 
+    // 3. Fetch from Database
+    String chapterId = "$bookId.$chapter";
     final verses = await api.fetchChapterVerses(chapterId, version: apiVersion);
-    if (verses.isEmpty) return "<i>No verses found for $fullName $chapter.</i>";
+    
+    if (verses.isEmpty) {
+      return widget.language == 'sw' 
+          ? "<i>Maandishi hayakupatikana kwa $fullName $chapter.</i>"
+          : "<i>No verses found for $fullName $chapter.</i>";
+    }
 
     StringBuffer buffer = StringBuffer();
     bool foundAny = false;
@@ -1656,36 +1677,65 @@ class _BibleVerseSheetState extends State<BibleVerseSheet> {
         buffer.write("<p><sup style='color:#7D2D3B; font-weight:bold; font-size:0.8em;'>$vNum</sup> ${v['text']}</p>");
       }
     }
-    return foundAny ? buffer.toString() : "<i>Verses not found.</i>";
+    
+    if (!foundAny) {
+       return widget.language == 'sw' ? "<i>Mistari haikupatikana.</i>" : "<i>Verses not found.</i>";
+    }
+    
+    return buffer.toString();
   } catch (e) {
-    return "<i>Error loading content.</i>";
+    debugPrint("Bible Fetch Error: $e");
+    return widget.language == 'sw' 
+        ? "<i>Hitilafu imetokea wakati wa kupakia.</i>" 
+        : "<i>Error loading content.</i>";
   }
 }
   String _getApiBookId(String rawName) {
-    String clean = rawName.toLowerCase().replaceAll('.', '').replaceAll(RegExp(r'\s+'), '');
-    final map = {
-      'genesis': 'Gen', 'exodus': 'Exod', 'leviticus': 'Lev', 'numbers': 'Num', 'deuteronomy': 'Deut',
-      'joshua': 'Josh', 'judges': 'Judg', 'ruth': 'Ruth', '1samuel': '1Sam', '2samuel': '2Sam',
-      '1kings': '1Kgs', '2kings': '2Kgs', '1chronicles': '1Chr', '2chronicles': '2Chr', 'ezra': 'Ezra',
-      'nehemiah': 'Neh', 'esther': 'Esth', 'job': 'Job', 'psalms': 'Ps', 'psalm': 'Ps', 'proverbs': 'Prov',
-      'ecclesiastes': 'Eccl', 'songofsolomon': 'Song', 'isaiah': 'Isa', 'jeremiah': 'Jer', 'lamentations': 'Lam',
-      'ezekiel': 'Ezek', 'daniel': 'Dan', 'hosea': 'Hos', 'joel': 'Joel', 'amos': 'Amos', 'obadiah': 'Obad',
-      'jonah': 'Jonah', 'micah': 'Mic', 'nahum': 'Nah', 'habakkuk': 'Hab', 'zephaniah': 'Zeph',
-      'haggai': 'Hag', 'zechariah': 'Zech', 'malachi': 'Mal',
-      'matthew': 'Matt', 'mark': 'Mark', 'luke': 'Luke', 'john': 'John', 'acts': 'Acts', 'romans': 'Rom',
-      '1corinthians': '1Cor', '2corinthians': '2Cor', 'galatians': 'Gal', 'ephesians': 'Eph',
-      'philippians': 'Phil', 'colossians': 'Col', '1thessalonians': '1Thess', '2thessalonians': '2Thess',
-      '1timothy': '1Tim', '2timothy': '2Tim', 'titus': 'Titus', 'philemon': 'Phlm', 'hebrews': 'Heb',
-      'james': 'Jas', '1peter': '1Pet', '2peter': '2Pet', '1john': '1John', '2john': '2John', '3john': '3John',
-      'jude': 'Jude', 'revelation': 'Rev',
-      'mic': 'Mic', 'phil': 'Phil', '1cor': '1Cor', '2cor': '2Cor', 'php': 'Phil', 'heb': 'Heb',
-      'rom': 'Rom', 'mat': 'Matt', 'rev': 'Rev', 'psa': 'Ps'
-    };
-    if (map.containsKey(clean)) return map[clean]!;
-    if (clean.length > 1) return clean[0].toUpperCase() + clean.substring(1);
-    return clean.toUpperCase();
-  }
+  // Clean the input: lowercase, remove dots, remove spaces
+  String clean = rawName.toLowerCase().replaceAll('.', '').replaceAll(RegExp(r'\s+'), '');
 
+  final map = {
+    // --- SWAHILI NAMES ---
+    'mwanzo': 'Gen', 'kutoka': 'Exod', 'mambo': 'Lev', 'walawi': 'Lev', 'hesabu': 'Num', 'kumbukumbu': 'Deut',
+    'yoshua': 'Josh', 'waamuzi': 'Judg', 'ruthi': 'Ruth', '1samweli': '1Sam', '2samweli': '2Sam',
+    '1wafalme': '1Kgs', '2wafalme': '2Kgs', '1mambo': '1Chr', '2mambo': '2Chr', 'ezra': 'Ezra',
+    'nehemia': 'Neh', 'esta': 'Esth', 'ayubu': 'Job', 'zaburi': 'Ps', 'mithali': 'Prov',
+    'mhubiri': 'Eccl', 'wimbo': 'Song', 'isaya': 'Isa', 'yeremia': 'Jer', 'maombolezo': 'Lam',
+    'ezekieli': 'Ezek', 'danieli': 'Dan', 'osea': 'Hos', 'yoeli': 'Joel', 'amosi': 'Amos', 'obadia': 'Obad',
+    'yona': 'Jonah', 'mika': 'Mic', 'nahumu': 'Nah', 'habakuki': 'Hab', 'sefania': 'Zeph',
+    'hagai': 'Hag', 'zakaria': 'Zech', 'malaki': 'Mal',
+    'mathayo': 'Matt', 'marko': 'Mark', 'luka': 'Luke', 'yohana': 'John', 'matendo': 'Acts', 'warumi': 'Rom',
+    '1wakorintho': '1Cor', '2wakorintho': '2Cor', 'wagalatia': 'Gal', 'waefeso': 'Eph',
+    'wafilipi': 'Phil', 'wakolosai': 'Col', '1wathesalonike': '1Thess', '2wathesalonike': '2Thess',
+    '1timotheo': '1Tim', '2timotheo': '2Tim', 'tito': 'Titus', 'filemoni': 'Phlm', 'waebrania': 'Heb',
+    'yakobo': 'Jas', '1petro': '1Pet', '2petro': '2Pet', '1yohana': '1John', '2yohana': '2John', '3yohana': '3John',
+    'yuda': 'Jude', 'ufunuo': 'Rev',
+
+    // --- ENGLISH & SHORT CODES (Existing) ---
+    'genesis': 'Gen', 'exodus': 'Exod', 'leviticus': 'Lev', 'numbers': 'Num', 'deuteronomy': 'Deut',
+    'joshua': 'Josh', 'judges': 'Judg', 'ruth': 'Ruth', '1samuel': '1Sam', '2samuel': '2Sam',
+    '1kings': '1Kgs', '2kings': '2Kgs', '1chronicles': '1Chr', '2chronicles': '2Chr', 'ezra': 'Ezra',
+    'nehemiah': 'Neh', 'esther': 'Esth', 'job': 'Job', 'psalms': 'Ps', 'psalm': 'Ps', 'proverbs': 'Prov',
+    'ecclesiastes': 'Eccl', 'songofsolomon': 'Song', 'isaiah': 'Isa', 'jeremiah': 'Jer', 'lamentations': 'Lam',
+    'ezekiel': 'Ezek', 'daniel': 'Dan', 'hosea': 'Hos', 'joel': 'Joel', 'amos': 'Amos', 'obadiah': 'Obad',
+    'jonah': 'Jonah', 'micah': 'Mic', 'nahum': 'Nah', 'habakkuk': 'Hab', 'zephaniah': 'Zeph',
+    'haggai': 'Hag', 'zechariah': 'Zech', 'malachi': 'Mal',
+    'matthew': 'Matt', 'mark': 'Mark', 'luke': 'Luke', 'john': 'John', 'acts': 'Acts', 'romans': 'Rom',
+    '1corinthians': '1Cor', '2corinthians': '2Cor', 'galatians': 'Gal', 'ephesians': 'Eph',
+    'philippians': 'Phil', 'colossians': 'Col', '1thessalonians': '1Thess', '2thessalonians': '2Thess',
+    '1timothy': '1Tim', '2timothy': '2Tim', 'titus': 'Titus', 'philemon': 'Phlm', 'hebrews': 'Heb',
+    'james': 'Jas', '1peter': '1Pet', '2peter': '2Pet', '1john': '1John', '2john': '2John', '3john': '3John',
+    'jude': 'Jude', 'revelation': 'Rev',
+    'mic': 'Mic', 'phil': 'Phil', '1cor': '1Cor', '2cor': '2Cor', 'php': 'Phil', 'heb': 'Heb',
+    'rom': 'Rom', 'mat': 'Matt', 'rev': 'Rev', 'psa': 'Ps'
+  };
+
+  if (map.containsKey(clean)) return map[clean]!;
+  
+  // Fallback for codes already in proper format
+  if (clean.length > 1) return clean[0].toUpperCase() + clean.substring(1);
+  return clean.toUpperCase();
+}
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -1803,31 +1853,38 @@ class _BibleVerseSheetState extends State<BibleVerseSheet> {
                       child: SizedBox(
                         width: double.infinity,
                         child: ElevatedButton.icon(
-                          icon: const Icon(Icons.menu_book_rounded),
-                          label: const Text("READ FULL CHAPTER"),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: widget.isDark ? Colors.blueGrey[800] : const Color(0xFFF5F5F5),
-                            foregroundColor: widget.isDark ? Colors.white : const Color(0xFF7D2D3B),
-                            elevation: 0,
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                          ),
-                          onPressed: () {
+  icon: const Icon(Icons.menu_book_rounded),
+  // ✅ Switch label text based on language
+  label: Text(widget.language == 'sw' ? "SOMA SURA NZIMA" : "READ FULL CHAPTER"),
+  style: ElevatedButton.styleFrom(
+    backgroundColor: widget.isDark ? Colors.blueGrey[800] : const Color(0xFFF5F5F5),
+    foregroundColor: widget.isDark ? Colors.white : const Color(0xFF7D2D3B),
+    elevation: 0,
+    padding: const EdgeInsets.symmetric(vertical: 14),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+  ),
+  onPressed: () {
     Navigator.pop(context);
-  
-  // ✅ Parse 'displayTitle' (e.g., "2 Timothy 4:21, 13")
-  final p = BibleReferenceParser.parse(displayTitle, _getApiBookId);
-  
-  if (p.isNotEmpty) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => BibleReaderScreen(
-          // ✅ Forces "2Tim.4" instead of picking up the "13"
-          chapterId: "${p['bookId']}.${p['chapter']}",
-          reference: "${p['fullName']} ${p['chapter']}",
-          targetVerse: 1, // ✅ Requirement: Always start at Verse 1
-              ),
+
+    // Parse 'displayTitle' (e.g., "Yohana 3:16")
+    final p = BibleReferenceParser.parse(displayTitle, _getApiBookId);
+
+    if (p.isNotEmpty) {
+      // ✅ Determine the correct Bible Version for the full reader screen
+      final targetVersion = widget.language == 'sw' 
+          ? BibleVersion.suv 
+          : BibleVersion.nkjv;
+
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => BibleReaderScreen(
+            chapterId: "${p['bookId']}.${p['chapter']}",
+            reference: "${p['fullName']} ${p['chapter']}",
+            targetVerse: 1, // Start at Verse 1
+            // ✅ PASS THE VERSION: This tells BibleReaderScreen which table to query
+            version: targetVersion,
+          )
             ),
           );
         }

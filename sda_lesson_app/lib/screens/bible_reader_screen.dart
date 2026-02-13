@@ -10,12 +10,14 @@ class BibleReaderScreen extends ConsumerStatefulWidget {
   final String chapterId;  
   final String reference;  
   final int? targetVerse;
+  final BibleVersion version;
 
   const BibleReaderScreen({
     super.key,
     required this.chapterId,
     required this.reference,
     this.targetVerse,
+    this.version = BibleVersion.nkjv,
   });
 
   @override
@@ -66,119 +68,134 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
     super.dispose();
   }
 
-  // ✅ INITIALIZE TTS ENGINE
-  Future<void> _initTts() async {
-    await flutterTts.setLanguage("en-US");
-    await flutterTts.setPitch(1.0);
-    await flutterTts.setSpeechRate(_speechRate);
+// ✅ 1. INITIALIZE TTS ENGINE
+Future<void> _initTts() async {
+  await flutterTts.setPitch(1.0);
+  await flutterTts.setSpeechRate(_speechRate);
 
-    // Ensure audio plays correctly on iOS
-    await flutterTts.setIosAudioCategory(IosTextToSpeechAudioCategory.playback,
-        [
-          IosTextToSpeechAudioCategoryOptions.defaultToSpeaker,
-          IosTextToSpeechAudioCategoryOptions.allowBluetooth,
-          IosTextToSpeechAudioCategoryOptions.allowBluetoothA2DP,
-        ],
-        IosTextToSpeechAudioMode.defaultMode
-    );
+  await flutterTts.setIosAudioCategory(IosTextToSpeechAudioCategory.playback,
+      [
+        IosTextToSpeechAudioCategoryOptions.defaultToSpeaker,
+        IosTextToSpeechAudioCategoryOptions.allowBluetooth,
+        IosTextToSpeechAudioCategoryOptions.allowBluetoothA2DP,
+      ],
+      IosTextToSpeechAudioMode.defaultMode
+  );
 
-    flutterTts.setStartHandler(() {
-      if(mounted) setState(() { _isSpeaking = true; _isPaused = false; });
-    });
+  flutterTts.setStartHandler(() {
+    if(mounted) setState(() { _isSpeaking = true; _isPaused = false; });
+  });
 
-    flutterTts.setCompletionHandler(() {
-      if(mounted) setState(() { _isSpeaking = false; _isPaused = false; });
-    });
+  flutterTts.setCompletionHandler(() {
+    if(mounted) setState(() { _isSpeaking = false; _isPaused = false; });
+  });
 
-    flutterTts.setErrorHandler((msg) {
-      if(mounted) setState(() { _isSpeaking = false; _isPaused = false; });
-    });
-  }
-
-  // ✅ CLEAN HTML/TEXT FOR TTS
+  flutterTts.setErrorHandler((msg) {
+    if(mounted) setState(() { _isSpeaking = false; _isPaused = false; });
+  });
+}
+// ✅ CLEAN HTML/TEXT FOR TTS
   String _cleanTextForTts(String text) {
     return text
-        .replaceAll(RegExp(r'<[^>]*>'), '') // Remove HTML tags
+        .replaceAll(RegExp(r'<[^>]*>'), '') // Removes all HTML tags
         .replaceAll('&nbsp;', ' ')
         .replaceAll('&amp;', ' and ')
+        .replaceAll('&quot;', '"')
         .replaceAll('&#8217;', "'")
         .replaceAll('&#8220;', '"')
         .replaceAll('&#8221;', '"');
   }
-
-  // ✅ PREPARE TEXT AND CACHE IT
+// ✅ PREPARE TEXT AND CACHE IT FOR TTS
   void _prepareAudioText() {
     if (_loadedVerses.isEmpty) return;
     StringBuffer buffer = StringBuffer();
     
-    // Add Chapter Title
+    // Add Chapter Title to the start of the audio
     buffer.write("$_currentReference. ");
 
-    // Add verses
+    // Add verses one by one
     for (var verse in _loadedVerses) {
       String text = verse['text'] ?? "";
-      String clean = _cleanTextForTts(text);
+      String clean = _cleanTextForTts(text); // Uses your existing cleaner
       buffer.write("$clean ");
     }
+    
     _cachedAudioText = buffer.toString();
   }
+// ✅ 2. DYNAMIC SPEAK FUNCTION (Now strictly unique)
+Future<void> _speak({bool isResume = false}) async {
+  if (_loadedVerses.isEmpty) _prepareAudioText();
+  if (_cachedAudioText.isEmpty) return;
 
-  // ✅ MAIN SPEAK FUNCTION
-  Future<void> _speak({bool isResume = false}) async {
-    // 1. Ensure we have text
-    if (_cachedAudioText.isEmpty) {
-      _prepareAudioText();
-    }
-    if (_cachedAudioText.isEmpty) return;
+  // Detect version to set correct voice language
+  final currentVersion = ref.read(bibleVersionProvider);
+  if (currentVersion == BibleVersion.swahili || currentVersion == BibleVersion.suv) {
+    await flutterTts.setLanguage("sw-TZ"); 
+  } else {
+    await flutterTts.setLanguage("en-US");
+  }
 
-    // 2. Update UI
+  setState(() {
+    _isSpeaking = true;
+    _isPaused = false;
+    _showAudioPlayer = true;
+  });
+
+  await flutterTts.speak(_cachedAudioText);
+}
+
+// ✅ 3. UNIQUE STOP & PAUSE
+Future<void> _stop() async {
+  await flutterTts.stop();
+  if(mounted) {
     setState(() {
-      _isSpeaking = true;
+      _isSpeaking = false;
       _isPaused = false;
-      _showAudioPlayer = true;
+      _showAudioPlayer = false; 
     });
-
-    // 3. Play
-    await flutterTts.speak(_cachedAudioText);
   }
+}
 
-  Future<void> _stop() async {
-    await flutterTts.stop();
-    if(mounted) {
-      setState(() {
-        _isSpeaking = false;
-        _isPaused = false;
-        _showAudioPlayer = false; // Close panel on stop (optional)
-      });
-    }
+Future<void> _pause() async {
+  await flutterTts.pause();
+  if(mounted) {
+    setState(() {
+      _isSpeaking = false;
+      _isPaused = true;
+    });
   }
+}
 
-  Future<void> _pause() async {
-    await flutterTts.pause();
-    if(mounted) {
-      setState(() {
-        _isSpeaking = false;
-        _isPaused = true;
-      });
-    }
+void _changeSpeed(double newRate) {
+  setState(() => _speechRate = newRate);
+  flutterTts.setSpeechRate(newRate);
+  if (_isSpeaking) {
+    _stop();
+    _speak(isResume: true);
   }
-
-  void _changeSpeed(double newRate) {
-    setState(() => _speechRate = newRate);
-    flutterTts.setSpeechRate(newRate);
-    if (_isSpeaking) {
-      _stop();
-      _speak(isResume: true);
-    }
-  }
+}
 
   void _loadContent() {
     if (_isSpeaking || _isPaused) _stop(); // Stop audio if chapter changes
     
+    // ✅ 1. Get the version from the state provider (for manual changes on this screen)
     final currentVersion = ref.read(bibleVersionProvider);
-    _versesFuture = _api.fetchChapterVerses(_currentChapterId, version: currentVersion);
-  }
+    
+    // ✅ 2. Logic: If the provider is set to default (KJV/NKJV) but the widget 
+    // was opened with a specific version (like Swahili), use the widget version.
+    final BibleVersion versionToUse = (currentVersion == BibleVersion.nkjv || currentVersion == BibleVersion.kjv) 
+        ? widget.version 
+        : currentVersion;
 
+    // ✅ 3. Update the provider to match so the UI shows the correct label
+    Future.microtask(() {
+      if (ref.read(bibleVersionProvider) != versionToUse) {
+        ref.read(bibleVersionProvider.notifier).state = versionToUse;
+      }
+    });
+
+    _versesFuture = _api.fetchChapterVerses(_currentChapterId, version: versionToUse);
+  }
   // ... (Navigation Helpers and Sheets remain unchanged) ...
   void _showQuickNavigationSheet() {
     showModalBottomSheet(

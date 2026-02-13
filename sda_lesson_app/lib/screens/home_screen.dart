@@ -29,6 +29,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final asyncQuarterlies = ref.watch(quarterlyListProvider);
+    // ✅ Watch the current language to update UI if needed
+    final currentLang = ref.watch(languageProvider); 
+
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final backgroundColor = isDark ? const Color(0xFF121212) : Colors.white;
 
@@ -61,6 +64,57 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         iconTheme: const IconThemeData(color: Colors.white),
         automaticallyImplyLeading: false,
         actions: [
+          // ✅ NEW: Language Switcher
+          if (!_isSearching)
+            PopupMenuButton<String>(
+              icon: const Icon(Icons.language, color: Colors.white),
+              tooltip: "Change Language",
+              onSelected: (String value) {
+                // This updates the provider, triggering a full app refresh!
+                ref.read(languageProvider.notifier).state = value;
+              },
+              itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
+                PopupMenuItem<String>(
+                  value: 'en',
+                  child: Row(
+                    children: [
+                      const Text("🇺🇸 ", style: TextStyle(fontSize: 20)), // Flag Emoji
+                      const SizedBox(width: 8),
+                      Text("English", 
+                        style: TextStyle(
+                          fontWeight: currentLang == 'en' ? FontWeight.bold : FontWeight.normal,
+                          color: currentLang == 'en' ? royalBlue : null,
+                        )
+                      ),
+                      if (currentLang == 'en') ...[
+                        const Spacer(),
+                        Icon(Icons.check, size: 18, color: royalBlue),
+                      ]
+                    ],
+                  ),
+                ),
+                PopupMenuItem<String>(
+                  value: 'sw',
+                  child: Row(
+                    children: [
+                      const Text("🇹🇿 ", style: TextStyle(fontSize: 20)), // Flag Emoji
+                      const SizedBox(width: 8),
+                      Text("Swahili",
+                        style: TextStyle(
+                          fontWeight: currentLang == 'sw' ? FontWeight.bold : FontWeight.normal,
+                          color: currentLang == 'sw' ? royalBlue : null,
+                        )
+                      ),
+                      if (currentLang == 'sw') ...[
+                        const Spacer(),
+                        Icon(Icons.check, size: 18, color: royalBlue),
+                      ]
+                    ],
+                  ),
+                ),
+              ],
+            ),
+
           IconButton(
             onPressed: () {
               setState(() {
@@ -90,8 +144,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             final id = (q.id ?? "").toString().toLowerCase();
             final title = q.title.toString().toLowerCase();
             
-            // REMOVED: final group = q.quarterlyGroup... (This was causing the error)
-
             // LIST OF KEYWORDS TO BAN FROM HOME SCREEN
             final bannedKeywords = [
               // Categories
@@ -100,9 +152,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               'alive in jesus', 'alive-in-jesus', 
               
               // Specific Titles seen in screenshots
-              'yaq',               // "Student YAQ1" (Beginner)
+              'yaq',                // "Student YAQ1" (Beginner)
               'colliding kingdoms', // Real Time Faith title
-              'teacher guide'      // Often usually for children's lessons
+              'teacher guide'       // Often usually for children's lessons
             ];
 
             // 1. Check Keywords in ID and Title
@@ -111,7 +163,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             }
             
             // 2. Check Specific ID Suffixes (Adventech Standard)
-            // These usually denote children's lessons
             if (id.contains('-bg') || // Beginner
                 id.contains('-kd') || // Kindergarten
                 id.contains('-pr') || // Primary
@@ -170,19 +221,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           return ListView(
             padding: const EdgeInsets.only(top: 20, bottom: 50),
             children: [
-              // Group 1: Standard Adult
-              if (adult.isNotEmpty)
-                _QuarterlySection(title: "Standard Adult", items: adult, seeAllColor: royalBlue),
-              
-              // Group 2: Easy Reading
-              if (easyReading.isNotEmpty)
-                _QuarterlySection(title: "Easy Reading", items: easyReading, seeAllColor: royalBlue),
-              
-              // Group 3: Inverse
-              if (inverse.isNotEmpty)
-                _QuarterlySection(title: "Inverse & Young Adult", items: inverse, seeAllColor: royalBlue),
-            ],
-          );
+              if (currentLang == 'sw') ...[
+      if (adult.isNotEmpty)
+        _buildSwahiliGrid(context, "Standard Adult", adult),
+      // Note: easyReading and inverse are skipped as they don't exist in Swahili
+    ]  
+              else ...[
+      if (adult.isNotEmpty)
+        _QuarterlySection(title: "Standard Adult", items: adult, seeAllColor: royalBlue),
+      if (easyReading.isNotEmpty)
+        _QuarterlySection(title: "Easy Reading", items: easyReading, seeAllColor: royalBlue),
+      if (inverse.isNotEmpty)
+        _QuarterlySection(title: "Inverse & Young Adult", items: inverse, seeAllColor: royalBlue),
+    ],
+  ],
+);
         },
         error: (err, stack) => Center(
           child: ConnectionErrorCard(onRetry: () => ref.refresh(quarterlyListProvider)),
@@ -192,7 +245,70 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 }
+Widget _buildSwahiliGrid(BuildContext context, String title, List<dynamic> items) {
+  final isDark = Theme.of(context).brightness == Brightness.dark;
+  final headerColor = isDark ? Colors.blue[200] : const Color(0xFF142042);
 
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 15),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              title.toUpperCase(),
+              style: TextStyle(
+                fontSize: 18, // Slightly larger for the main section
+                fontWeight: FontWeight.bold,
+                color: headerColor,
+                letterSpacing: 1.2,
+              ),
+            ),
+            // "See All" only shows if there are actually more than 6 lessons
+            if (items.length > 6)
+              TextButton(
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => SectionViewScreen(
+                      title: title, 
+                      items: items,
+                      appBarColor: const Color(0xFF142042),
+                    ))
+                  );
+                },
+                child: const Row(
+                  children: [
+                    Text("See All"),
+                    Icon(Icons.chevron_right, size: 20),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+      
+      GridView.builder(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(), 
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        // Limit to 6 items to keep the "Library" feel, or more if you want to fill the whole page
+        itemCount: items.length > 6 ? 6 : items.length,
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2,
+          crossAxisSpacing: 20,
+          mainAxisSpacing: 25,
+          childAspectRatio: 0.65, // Adjust for Swahili title length
+        ),
+        itemBuilder: (context, index) {
+          return QuarterlyCard(item: items[index]);
+        },
+      ),
+    ],
+  );
+}
 // --- HELPER WIDGETS ---
 
 class _QuarterlySection extends StatelessWidget {

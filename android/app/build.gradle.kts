@@ -1,3 +1,5 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
@@ -7,30 +9,42 @@ plugins {
 
 android {
     namespace = "adventist.study.hub"
-    compileSdk = 35  // Align with stable Android 15 for desugaring reliability
+    compileSdk = 36 
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
         isCoreLibraryDesugaringEnabled = true
-        sourceCompatibility = JavaVersion.VERSION_11  // Upgrade for persistent errors
+        // ✅ Culprit Fix: Must be VERSION_11 to match Kotlin
+        sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
 
+    // ✅ RECOMMENDED: Standard nesting for Kotlin 2.0+
     kotlinOptions {
         jvmTarget = "11"
     }
 
+    // OR if you prefer the compilerOptions DSL:
+    // compilerOptions {
+    //    jvmTarget.set(JvmTarget.JVM_11)
+    // }
+
     defaultConfig {
         applicationId = "adventist.study.hub"
-        minSdk = 21  // Keep as-is, but consider 23 if issues persist
+        // ✅ CHANGE: Hardcode to 21 for better compatibility with modern desugaring
+        minSdk = flutter.minSdkVersion 
         targetSdk = 35
         versionCode = flutter.versionCode
         versionName = flutter.versionName
-        multiDexEnabled = true  // Safety net for desugaring on minSdk 21
+        multiDexEnabled = true 
+        
+        missingDimensionStrategy("default", "production")
     }
 
     buildTypes {
         getByName("release") {
+            // Note: For actual Play Store releases, you'll eventually 
+            // change this to your release signing config.
             signingConfig = signingConfigs.getByName("debug")
         }
     }
@@ -41,7 +55,7 @@ flutter {
 }
 
 dependencies {
-    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")  // Latest compatible version
-    implementation("androidx.window:window:1.0.0")  // Prevent crashes on Android 12L+
-    implementation("androidx.window:window-java:1.0.0")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    implementation("androidx.window:window:1.3.0")
+    implementation("androidx.window:window-java:1.3.0")
 }

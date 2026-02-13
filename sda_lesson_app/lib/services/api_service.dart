@@ -59,23 +59,53 @@ class ApiService {
   }
 
   // 4. FETCH LESSONS
-  Future<List<Lesson>> fetchLessons(String quarterlyId) async {
+  Future<List<Lesson>> fetchLessons(String quarterlyId, {String language = 'en'}) async {
     try {
+      // 1. CLEAN THE ID (Adapted from your original code)
+      // Extracts "2025-01" from strings like "en/2025-01" or "sw-2025-01"
       String cleanId = quarterlyId.contains('/') ? quarterlyId.split('/').last : quarterlyId;
-      if (cleanId.startsWith('en-')) cleanId = cleanId.substring(3);
-      
-      String url = (baseUrl == _publicApi) 
-          ? '$baseUrl/en/quarterlies/$cleanId/index.json' 
-          : '$baseUrl/quarterly/en/$cleanId';
-          
-      final response = await _dio.get(url);
-      
-      var rawData = response.data;
-      if (rawData is String) rawData = json.decode(rawData);
-      Map<String, dynamic> data = Map<String, dynamic>.from(rawData);
 
-      return (data['lessons'] as List? ?? []).map((json) => Lesson.fromJson(json)).toList();
+      // Remove the specific language prefix if present (e.g., "sw-" or "en-")
+      if (cleanId.startsWith('$language-')) {
+        cleanId = cleanId.substring(language.length + 1); // +1 removes the dash
+      } 
+      // Safety: Always remove "en-" if it lingers (common in data)
+      else if (cleanId.startsWith('en-')) {
+        cleanId = cleanId.substring(3);
+      }
+      
+      // 2. BUILD URL (Using your original 'index.json' pattern)
+      // Old: .../en/quarterlies/$cleanId/index.json
+      // New: .../$language/quarterlies/$cleanId/index.json
+      final String url = "https://sabbath-school.adventech.io/api/v1/$language/quarterlies/$cleanId/index.json";
+      
+      debugPrint("📡 Fetching lessons from: $url");
+
+      final response = await http.get(Uri.parse(url));
+
+      // 3. CHECK FOR HTML ERROR (The "Safety Shield")
+      if (response.body.trim().startsWith('<')) {
+        debugPrint("❌ Received HTML instead of JSON. Language '$language' might be missing.");
+        
+        // Auto-fallback to English if Swahili fails
+        if (language != 'en') {
+           debugPrint("🔄 Falling back to English...");
+           return fetchLessons(quarterlyId, language: 'en');
+        }
+        throw Exception("Invalid content format.");
+      }
+
+      if (response.statusCode == 200) {
+        var rawData = json.decode(response.body);
+        Map<String, dynamic> data = Map<String, dynamic>.from(rawData);
+
+        // Map the 'lessons' list just like your original code did
+        return (data['lessons'] as List? ?? []).map((json) => Lesson.fromJson(json)).toList();
+      } else {
+        throw Exception('Failed to load lessons');
+      }
     } catch (e) {
+      debugPrint("❌ Error: $e");
       rethrow;
     }
   }
@@ -103,74 +133,50 @@ class ApiService {
     return null;
   }
 
-  // 6. FETCH LESSON CONTENT (Corrected)
-  Future<LessonContent> fetchLessonContent(String index) async {
-    String cleanIndex = index.startsWith('/') ? index.substring(1) : index;
-    List<String> parts = cleanIndex.split('/');
-    String url;
-    String lang = "en";
-    String quarterlyId = "";
-    String lessonId = "";
-
-    // CONSTRUCT URL
-    if (baseUrl == _publicApi && parts.length >= 3) {
-      lang = parts[0];
-      quarterlyId = parts[1];
-      lessonId = parts[2];
-      if (quarterlyId.startsWith('$lang-')) quarterlyId = quarterlyId.substring(lang.length + 1);
-
-      if (parts.length == 4) {
-        url = "$baseUrl/$lang/quarterlies/$quarterlyId/lessons/$lessonId/days/${parts[3]}/read/index.json";
-      } else {
-        url = "$baseUrl/$lang/quarterlies/$quarterlyId/lessons/$lessonId/index.json";
-      }
-    } else {
-      url = "$baseUrl/quarterly/$cleanIndex";
-    }
-
-    log("📡 Requesting content: $url");
-
-    try {
-      var response = await http.get(Uri.parse(url), headers: _headers);
-
-      // FALLBACK LOGIC
-      bool needsFallback = false;
-      if (response.statusCode != 200 || response.body.trim().startsWith('<')) {
-        needsFallback = true;
-      } else {
-        try {
-          final Map<String, dynamic> data = json.decode(response.body);
-          final tempContent = LessonContent.fromJson(data);
-          
-          // ✅ FIX: Removed '.children'. 
-          // Since the new model maps children -> days, checking 'days' is sufficient.
-          bool hasContent = (tempContent.content?.isNotEmpty ?? false) || 
-                            (tempContent.pdf?.isNotEmpty ?? false) || 
-                            (tempContent.days?.isNotEmpty ?? false);
-
-          if (!hasContent) needsFallback = true;
-        } catch (e) {
-          needsFallback = true;
-        }
-      }
-
-      // TRY RESOURCE API FALLBACK
-      if (needsFallback && parts.length >= 3) {
-        String resourceUrl = "$baseUrl/$lang/resources/$quarterlyId/$lessonId/index.json";
-        log("🔄 Switching to Resource API: $resourceUrl");
-        final resResponse = await http.get(Uri.parse(resourceUrl), headers: _headers);
-        if (resResponse.statusCode == 200 && !resResponse.body.trim().startsWith('<')) {
-           response = resResponse;
-        }
-      }
-
-      if (response.statusCode == 200) {
-         if (response.body.trim().startsWith('<')) return LessonContent(days: [], title: "Content Unavailable");
-         return LessonContent.fromJson(json.decode(response.body));
-      }
-      return LessonContent(days: [], title: "Error ${response.statusCode}");
-    } catch (e) {
-      return LessonContent(days: [], title: "Connection Error");
-    }
+Future<LessonContent> fetchLessonContent(String index, {String language = 'en'}) async {
+  // 1. THE NUCLEAR STRIKE: Force replace "en/" with the chosen "language/"
+  // This takes "en/2026-01/03/01" and forces it to "sw/2026-01/03/01"
+  String fixedIndex = index;
+  if (index.startsWith('en/')) {
+    fixedIndex = index.replaceFirst('en/', '$language/');
+  } else if (!index.startsWith('$language/')) {
+    // If it doesn't start with the right language, prepend it
+    fixedIndex = '$language/$index';
   }
+
+  // 2. LOG IT SO WE CAN SEE THE ATTACK
+  debugPrint("🎯 FORCE OVERRIDE: Original [$index] -> Target [$fixedIndex]");
+
+  // 3. CONSTRUCT THE URL USING THE FIXED INDEX
+  // We use your original working logic: split it and build the path
+  List<String> parts = fixedIndex.split('/');
+  String url = "";
+  const baseUrl = "https://sabbath-school.adventech.io/api/v1";
+
+  if (parts.length >= 4) {
+    // Language / Quarterly / Lesson / Day
+    url = "$baseUrl/${parts[0]}/quarterlies/${parts[1]}/lessons/${parts[2]}/days/${parts[3]}/read/index.json";
+  } else if (parts.length == 3) {
+    // Language / Quarterly / Lesson
+    url = "$baseUrl/${parts[0]}/quarterlies/${parts[1]}/lessons/${parts[2]}/index.json";
+  }
+
+  debugPrint("🚀 [ATTEMPTING URL] $url");
+
+  try {
+    var response = await http.get(Uri.parse(url));
+
+    if (response.statusCode != 200 || response.body.trim().startsWith('<')) {
+      if (language != 'en') {
+        debugPrint("🔄 Swahili missing at this path, falling back to English...");
+        return fetchLessonContent(index, language: 'en');
+      }
+      return LessonContent(days: [], title: "Content Unavailable");
+    }
+
+    return LessonContent.fromJson(json.decode(response.body));
+  } catch (e) {
+    return LessonContent(days: [], title: "Connection Error");
+  }
+}
 }

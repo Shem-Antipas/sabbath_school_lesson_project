@@ -8,6 +8,7 @@ import 'package:sqflite/sqflite.dart';
 enum BibleVersion {
   kjv('KJV (King James)', 'bible', ''), 
   luo('Dholuo', 'verses_luo', 'assets/bibles/luo.json'),
+  suv('Swahili Union Version', 'verses_swahili', 'assets/bibles/swahili.json'),
   swahili('Swahili', 'verses_swahili', 'assets/bibles/swahili.json'),
   niv('NIV (New Int. Version)', 'verses_niv', 'assets/bibles/niv.json'),
   nkjv('NKJV (New King James)', 'verses_nkjv', 'assets/bibles/nkjv.json'),

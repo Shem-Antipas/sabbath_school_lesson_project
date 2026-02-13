@@ -17,15 +17,30 @@ final apiProvider = Provider((ref) => ApiService());
 final youthApiProvider = Provider((ref) => YouthApiService()); 
 
 // ============================================================================
+// ✅ 1. NEW: LANGUAGE PROVIDER (State Management)
+// ============================================================================
+// This holds the current language ('en' or 'sw'). 
+// Defaults to 'en'.
+final languageProvider = StateProvider<String>((ref) => 'en');
+
+// ============================================================================
 // ✅ MAIN QUARTERLIES LIST (Combined Offline-First Logic)
 // ============================================================================
 final quarterlyListProvider = FutureProvider<List<Quarterly>>((ref) async {
   final api = ref.watch(apiProvider);
   final db = DBHelper();
+
+  // ✅ 2. WATCH THE LANGUAGE
+  // By watching 'languageProvider', this FutureProvider will automatically 
+  // RESTART and fetch new data whenever the language changes.
+  final lang = ref.watch(languageProvider);
   
   try {
-    // 1. Try fetching from API
-    final remoteData = await api.getQuarterlies('en');
+    debugPrint("🔄 Fetching Quarterlies for language: $lang");
+
+    // 1. Try fetching from API using the selected language
+    // We pass 'lang' dynamically instead of hardcoding 'en'
+    final remoteData = await api.getQuarterlies(lang);
     
     // 2. Sync to local DB and download images in background
     // Using .catchError ensures the UI remains responsive even if sync fails
@@ -53,77 +68,74 @@ final lessonsProvider = FutureProvider.family<List<Lesson>, String>((
   quarterlyId,
 ) async {
   final api = ref.watch(apiProvider);
-  return api.fetchLessons(quarterlyId);
+  
+  // ✅ 1. WATCH LANGUAGE
+  // Get the current language ('en' or 'sw')
+  final lang = ref.watch(languageProvider); 
+
+  // ✅ 2. PASS LANGUAGE TO API
+  // You need to update your fetchLessons method to accept the language
+  return api.fetchLessons(quarterlyId, language: lang);
 });
 
 // ✅ ALIAS: So DashboardScreen can find 'lessonListProvider'
 final lessonListProvider = lessonsProvider;
 
 // ============================================================================
-// ✅ LESSON CONTENT PROVIDER (The Smart Router - Fully Restored)
-// ============================================================================
 final lessonContentProvider = FutureProvider.autoDispose
     .family<reader.LessonContent, String>((ref, lessonIndex) async {
+  
   final apiService = ref.watch(apiProvider);
   final youthApiService = ref.watch(youthApiProvider); 
+
+  // ✅ 1. WATCH LANGUAGE
+  final lang = ref.watch(languageProvider);
 
   ref.keepAlive(); 
 
   try {
-    debugPrint("📡 Requesting content for: $lessonIndex");
+    debugPrint("📡 Requesting content for: $lessonIndex (Lang: $lang)");
 
-    reader.LessonContent content;
+    reader.LessonContent content; // ✅ FIXED: Added 'reader.' prefix
     final id = lessonIndex.toLowerCase();
 
-    // ✅ FULL LOGIC RESTORED
+    // ✅ 2. DEFINE 'isSpecialType'
     bool isSpecialType = 
-        // 1. ALIVE IN JESUS (All variants)
         id.contains('alive-in-jesus') ||
         id.contains('aij') ||
-
-        // 2. CORNERSTONE & COLLEGIATE
         id.contains('-cc') || 
         id.contains('cornerstone') ||
         id.contains('-cq') || 
         id.contains('collegiate') ||
-
-        // 3. REAL TIME FAITH
         id.contains('-rt') || 
         id.contains('real-time') ||
         id.contains('realtime') ||
-
-        // 4. JUNIOR & POWERPOINTS
         id.contains('-pp') ||
         id.contains('powerpoints') ||
         id.contains('-jr') || 
         id.contains('junior') ||
         id.contains('teens') ||
-
-        // 5. PRIMARY
         id.contains('-primary') ||
         id.contains('primary') ||
         id.contains('-pr') || 
-
-        // 6. KINDERGARTEN
         id.contains('-kd') ||
         id.contains('kindergarten') ||
         id.contains('-kg') || 
-
-        // 7. BEGINNER
         id.contains('-bg') || 
         id.contains('beginner') ||
         id.contains('beginners') ||
-
-        // 8. OTHERS
         id.contains('inverse') ||
         id.contains('inv');
 
+    // ✅ 3. ROUTING LOGIC
     if (isSpecialType) {
-      debugPrint("🔄 Routing to YouthApiService for specialized content ($id)...");
+      debugPrint("🔄 Routing to YouthApiService ($id)...");
       content = await youthApiService.fetchLessonContent(lessonIndex);
     } else {
       debugPrint("➡️ Routing to Standard ApiService ($id)...");
-      content = await apiService.fetchLessonContent(lessonIndex);
+      
+      // ✅ 4. PASS LANGUAGE
+      content = await apiService.fetchLessonContent(lessonIndex, language: lang);
     }
 
     if ((content.days?.isEmpty ?? true) && (content.content?.isEmpty ?? true) && (content.pdf?.isEmpty ?? true)) {
@@ -139,7 +151,6 @@ final lessonContentProvider = FutureProvider.autoDispose
     throw Exception("Failed to load study content. Check your connection.");
   }
 });
-
 final navIndexProvider = StateProvider<int>((ref) => 0);
 
 // ============================================================================
