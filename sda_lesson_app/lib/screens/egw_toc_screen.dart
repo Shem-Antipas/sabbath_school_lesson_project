@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/book_meta.dart';
+import '../services/egw_api_service.dart'; // ✅ Import API Service
 import 'egw_book_detail_screen.dart';
 
 class EGWTableOfContentsScreen extends StatefulWidget {
@@ -14,6 +15,7 @@ class EGWTableOfContentsScreen extends StatefulWidget {
 }
 
 class _EGWTableOfContentsScreenState extends State<EGWTableOfContentsScreen> {
+  final EgwApiService _apiService = EgwApiService(); // ✅ API Service Instance
   List<dynamic> _chapters = [];
   bool _isLoading = true;
 
@@ -23,15 +25,31 @@ class _EGWTableOfContentsScreenState extends State<EGWTableOfContentsScreen> {
     _loadChapters();
   }
 
+  /// 📥 Load Chapters (Hybrid: Local vs API)
   Future<void> _loadChapters() async {
+    setState(() => _isLoading = true);
+    
     try {
-      final String response = await rootBundle.loadString(widget.bookMeta.filePath);
-      final Map<String, dynamic> data = json.decode(response);
-      
-      setState(() {
-        _chapters = data['chapters'];
-        _isLoading = false;
-      });
+      if (widget.bookMeta.filePath.isNotEmpty) {
+        // A. LOCAL BOOK: Load from Assets
+        final String response = await rootBundle.loadString(widget.bookMeta.filePath);
+        final Map<String, dynamic> data = json.decode(response);
+        if (mounted) {
+          setState(() {
+            _chapters = data['chapters'];
+            _isLoading = false;
+          });
+        }
+      } else {
+        // B. API BOOK: Fetch from Web
+        final toc = await _apiService.fetchTableOfContents(widget.bookMeta.id);
+        if (mounted) {
+          setState(() {
+            _chapters = toc;
+            _isLoading = false;
+          });
+        }
+      }
     } catch (e) {
       debugPrint("Error loading TOC: $e");
       if (mounted) setState(() => _isLoading = false);
@@ -48,27 +66,31 @@ class _EGWTableOfContentsScreenState extends State<EGWTableOfContentsScreen> {
     final avatarBgColor = isDark ? Colors.grey[800] : const Color(0xFF06275C).withOpacity(0.1);
     final avatarTextColor = isDark ? Colors.white : const Color(0xFF06275C);
 
+    // Only allow deep search for Local books (where we have full content)
+    final bool canSearch = widget.bookMeta.filePath.isNotEmpty;
+
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.bookMeta.title),
         backgroundColor: appBarColor,
         foregroundColor: Colors.white,
         actions: [
-          IconButton(
-            icon: const Icon(Icons.search),
-            tooltip: "Search in this book",
-            onPressed: () {
-              if (!_isLoading && _chapters.isNotEmpty) {
-                showSearch(
-                  context: context,
-                  delegate: EGWBookSearchDelegate(
-                    bookMeta: widget.bookMeta, 
-                    chapters: _chapters
-                  ),
-                );
-              }
-            },
-          ),
+          if (canSearch) // ✅ Hide search for API books to prevent errors
+            IconButton(
+              icon: const Icon(Icons.search),
+              tooltip: "Search in this book",
+              onPressed: () {
+                if (!_isLoading && _chapters.isNotEmpty) {
+                  showSearch(
+                    context: context,
+                    delegate: EGWBookSearchDelegate(
+                      bookMeta: widget.bookMeta, 
+                      chapters: _chapters
+                    ),
+                  );
+                }
+              },
+            ),
         ],
       ),
       body: _isLoading
@@ -77,6 +99,11 @@ class _EGWTableOfContentsScreenState extends State<EGWTableOfContentsScreen> {
               itemCount: _chapters.length,
               itemBuilder: (context, index) {
                 final chapter = _chapters[index];
+                
+                // Handle API vs Local key differences
+                final String title = chapter['title'] ?? "Chapter ${index + 1}";
+                final String number = "${chapter['chapter_number'] ?? chapter['chapter'] ?? (index + 1)}";
+
                 return Column(
                   children: [
                     ListTile(
@@ -84,15 +111,16 @@ class _EGWTableOfContentsScreenState extends State<EGWTableOfContentsScreen> {
                       leading: CircleAvatar(
                         backgroundColor: avatarBgColor,
                         child: Text(
-                          "${chapter['chapter_number']}",
+                          number,
                           style: TextStyle(
                             color: avatarTextColor, 
-                            fontWeight: FontWeight.bold
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14,
                           ),
                         ),
                       ),
                       title: Text(
-                        chapter['title'],
+                        title,
                         style: TextStyle(
                           fontWeight: FontWeight.w600,
                           color: textColor, 
@@ -120,7 +148,7 @@ class _EGWTableOfContentsScreenState extends State<EGWTableOfContentsScreen> {
   }
 }
 
-// --- SEARCH DELEGATE ---
+// --- SEARCH DELEGATE (Local Books Only) ---
 class EGWBookSearchDelegate extends SearchDelegate {
   final BookMeta bookMeta;
   final List<dynamic> chapters;
@@ -153,27 +181,19 @@ class EGWBookSearchDelegate extends SearchDelegate {
     List<Map<String, dynamic>> results = [];
 
     // --- EXACT INDEX MATCHING LOGIC ---
-    // We must mimic exactly how EGWBookDetailScreen breaks down items.
-    // 1. Header
-    // 2. Paragraphs split by \n\n
-    // 3. Chunks split by Bold Tags
-    // 4. Chunks split by Sentence Count (8 sentences rule)
-    
     int globalItemIndex = 0;
 
     for (var chapter in chapters) {
       // 1. Header (counts as 1 item)
       globalItemIndex++;
 
-      // Parsing Logic (Copied from Detail Screen)
+      // Parsing Logic
       String rawContent = chapter['content'] ?? "";
       
-      // Parse HTML to get ranges
       var parsed = _parseHtmlContent(rawContent);
       String fullCleanText = parsed['text'];
       List<RangeStyle> fullBoldRanges = parsed['boldRanges'];
 
-      // Split paragraphs
       List<String> hardParagraphs = fullCleanText.split('\n\n');
       int currentGlobalOffset = 0;
 
@@ -327,7 +347,7 @@ class EGWBookSearchDelegate extends SearchDelegate {
   }
 }
 
-// Needed to avoid errors in this file, even though it's defined in the detail screen file
+// Simple class to support local parsing
 class RangeStyle {
   final int start;
   final int end;

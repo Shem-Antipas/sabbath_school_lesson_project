@@ -1,21 +1,21 @@
 import 'package:flutter/material.dart';
-import '../providers/devotional_provider.dart';
+import '../providers/devotional_provider.dart'; // ✅ Import new provider model
 import '../screens/devotional_reader_screen.dart';
 
 class LocalDevotionalSearchDelegate extends SearchDelegate {
-  final List<DevotionalDay> allReadings;
+  // ✅ NOW ACCEPTS API DATA (DevotionalReading)
+  final List<DevotionalReading> allReadings;
   final String bookId;
   final String bookTitle;
-  final String coverImagePath; // ✅ Added to support Reader Screen
+  final String coverImagePath;
 
   LocalDevotionalSearchDelegate({
     required this.allReadings,
     required this.bookId,
     required this.bookTitle,
-    required this.coverImagePath, // ✅ Required in constructor
+    required this.coverImagePath,
   });
 
-  // ✅ Theme Support for Search Bar
   @override
   ThemeData appBarTheme(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -29,17 +29,20 @@ class LocalDevotionalSearchDelegate extends SearchDelegate {
         hintStyle: TextStyle(color: isDark ? Colors.grey : Colors.black54),
         border: InputBorder.none,
       ),
-      textSelectionTheme: TextSelectionThemeData(
-        cursorColor: isDark ? Colors.white : Colors.black,
-      ),
-      textTheme: TextTheme(
-        titleLarge: TextStyle(
-          color: isDark ? Colors.white : Colors.black87,
-          fontSize: 18,
-        ),
-      ),
     );
   }
+
+  @override
+  List<Widget>? buildActions(BuildContext context) => [
+        if (query.isNotEmpty)
+          IconButton(icon: const Icon(Icons.clear), onPressed: () => query = ''),
+      ];
+
+  @override
+  Widget? buildLeading(BuildContext context) => IconButton(
+        icon: const Icon(Icons.arrow_back),
+        onPressed: () => close(context, null),
+      );
 
   @override
   Widget buildResults(BuildContext context) => _buildList(context);
@@ -49,29 +52,18 @@ class LocalDevotionalSearchDelegate extends SearchDelegate {
 
   Widget _buildList(BuildContext context) {
     final cleanQuery = query.toLowerCase().trim();
-    
-    // Show empty state if no query
+
     if (cleanQuery.isEmpty) {
-      return const Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.search, size: 64, color: Colors.grey),
-            SizedBox(height: 16),
-            Text(
-              "Search titles or content...",
-              style: TextStyle(color: Colors.grey, fontSize: 16),
-            ),
-          ],
-        ),
-      );
+      return const Center(child: Text("Search this book..."));
     }
 
-    // Filter results
-    final results = allReadings.where((day) {
-      return day.title.toLowerCase().contains(cleanQuery) ||
-          day.content.toLowerCase().contains(cleanQuery) || 
-          day.verse.toLowerCase().contains(cleanQuery);
+    // ✅ Search Logic using new API Model properties
+    final results = allReadings.where((reading) {
+      return reading.title.toLowerCase().contains(cleanQuery) ||
+             reading.verse.toLowerCase().contains(cleanQuery) ||
+             // Note: 'content' is just an ID now until clicked, 
+             // so we mainly search Titles & Verses here.
+             reading.content.toLowerCase().contains(cleanQuery); 
     }).toList();
 
     if (results.isEmpty) {
@@ -79,7 +71,6 @@ class LocalDevotionalSearchDelegate extends SearchDelegate {
     }
 
     return ListView.separated(
-      padding: const EdgeInsets.symmetric(vertical: 8),
       itemCount: results.length,
       separatorBuilder: (c, i) => const Divider(),
       itemBuilder: (context, index) {
@@ -90,24 +81,22 @@ class LocalDevotionalSearchDelegate extends SearchDelegate {
             style: const TextStyle(fontWeight: FontWeight.w600),
           ),
           subtitle: Text(
-            _getSnippet(item.content, cleanQuery),
-            maxLines: 2,
+            item.verse.isNotEmpty ? item.verse : "Daily Reading",
+            maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: Theme.of(context).brightness == Brightness.dark ? Colors.grey[400] : Colors.grey[700]),
           ),
           onTap: () {
-            // ✅ Navigate to Reader with Image & Highlight
             Navigator.push(
               context,
               MaterialPageRoute(
                 builder: (context) => DevotionalReaderScreen(
                   bookId: bookId,
                   bookTitle: bookTitle,
-                  coverImagePath: coverImagePath, // ✅ PASSED HERE
+                  coverImagePath: coverImagePath,
                   monthIndex: item.month,
                   monthName: _getMonthName(item.month),
                   initialDay: item.day,
-                  searchQuery: query, // ✨ Highlight Logic
+                  searchQuery: query,
                 ),
               ),
             );
@@ -117,57 +106,11 @@ class LocalDevotionalSearchDelegate extends SearchDelegate {
     );
   }
 
-  // Helper to extract a relevant snippet of text around the search term
-  String _getSnippet(String text, String query) {
-    if (query.isEmpty) return text;
-    
-    int idx = text.toLowerCase().indexOf(query.toLowerCase());
-    
-    // If not found in content (maybe found in title), just show start of content
-    if (idx == -1) {
-      return text.length > 80 ? "${text.substring(0, 80)}..." : text;
-    }
-
-    // Calculate start and end indices for the snippet
-    int start = (idx - 20).clamp(0, text.length);
-    int end = (idx + query.length + 60).clamp(0, text.length);
-    
-    String snippet = text.substring(start, end);
-    
-    // Add ellipses if truncated
-    if (start > 0) snippet = "...$snippet";
-    if (end < text.length) snippet = "$snippet...";
-    
-    return snippet;
-  }
-
   String _getMonthName(int m) {
     const months = [
-      'January',
-      'February',
-      'March',
-      'April',
-      'May',
-      'June',
-      'July',
-      'August',
-      'September',
-      'October',
-      'November',
-      'December',
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
     ];
     return (m >= 1 && m <= 12) ? months[m - 1] : "";
   }
-
-  @override
-  List<Widget>? buildActions(BuildContext context) => [
-    if (query.isNotEmpty)
-      IconButton(icon: const Icon(Icons.clear), onPressed: () => query = ''),
-  ];
-
-  @override
-  Widget? buildLeading(BuildContext context) => IconButton(
-    icon: const Icon(Icons.arrow_back),
-    onPressed: () => close(context, null),
-  );
 }

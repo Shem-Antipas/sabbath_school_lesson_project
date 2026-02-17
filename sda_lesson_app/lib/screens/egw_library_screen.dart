@@ -1,13 +1,14 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart'; // For rootBundle
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/favorites_provider.dart';
 import '../providers/theme_provider.dart';
-import '../models/book_meta.dart'; 
-import 'egw_toc_screen.dart'; 
+import '../models/book_meta.dart';
+import '../services/egw_api_service.dart'; // ✅ Uses the new API Service
+import '../services/analytics_service.dart';
 import 'egw_book_detail_screen.dart';
-import '../services/analytics_service.dart'; // ✅ Imported
+import 'egw_toc_screen.dart';
 
 // --- PROVIDER FOR FILTERING ---
 final showFavoritesOnlyProvider = StateProvider<bool>((ref) => false);
@@ -21,29 +22,53 @@ class EGWLibraryScreen extends ConsumerStatefulWidget {
 }
 
 class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
+  final EgwApiService _apiService = EgwApiService();
+  
   List<BookMeta> _allBooks = [];
   bool _isLoading = true;
 
   @override
   void initState() {
     super.initState();
-    _loadIndex();
+    _fetchLibrary();
   }
 
-  // Load the list of books from assets
-  Future<void> _loadIndex() async {
+  /// 📡 Fetch Books from API and convert to BookMeta
+  Future<void> _fetchLibrary() async {
+    setState(() => _isLoading = true);
+
     try {
-      final String response = await rootBundle.loadString('assets/data/books_index.json');
-      final List<dynamic> data = json.decode(response);
-      
+      // 1. Fetch from API
+      // This uses the "Allowlist" filter we added to the service
+      final List<dynamic> apiBooks = await _apiService.fetchBooks();
+
+      // 2. Convert JSON to BookMeta
+      List<BookMeta> mappedBooks = apiBooks.map((json) {
+        String code = json['code'] ?? '';
+        
+        // Map 'code' to local asset image if available
+        // Ensure you have images like 'assets/images/egw/SC.jpg'
+        String coverPath = "assets/images/egw/$code.jpg";
+
+        return BookMeta(
+          id: json['book_id'].toString(), // ✅ API ID
+          title: json['title'] ?? 'Unknown Title',
+          author: "Ellen G. White",
+          coverImage: coverPath,
+          // ✅ EMPTY filePath tells DetailScreen to use API fetching
+          filePath: "", 
+          tags: [code], 
+        );
+      }).toList();
+
       if (mounted) {
         setState(() {
-          _allBooks = data.map((json) => BookMeta.fromJson(json)).toList();
+          _allBooks = mappedBooks;
           _isLoading = false;
         });
       }
     } catch (e) {
-      debugPrint("Error loading index: $e");
+      debugPrint("Error fetching library: $e");
       if (mounted) setState(() => _isLoading = false);
     }
   }
@@ -63,15 +88,17 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
         : _allBooks;
 
     double width = MediaQuery.of(context).size.width;
-    int columnCount = width > 900 ? 4 : (width > 600 ? 3 : 2);
+    // Responsive Grid logic
+    int columnCount = width > 900 ? 5 : (width > 600 ? 4 : 3);
+    double aspectRatio = 0.65; // Taller tiles for book covers
 
     return WillPopScope(
       onWillPop: () async {
         if (showOnlyFavorites) {
           ref.read(showFavoritesOnlyProvider.notifier).state = false;
-          return false; 
+          return false;
         }
-        return true; 
+        return true;
       },
       child: Scaffold(
         appBar: AppBar(
@@ -87,7 +114,7 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
                     ref.read(showFavoritesOnlyProvider.notifier).state = false;
                   },
                 )
-              : null, 
+              : null,
           
           actions: [
             IconButton(
@@ -112,25 +139,35 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
             ),
           ],
         ),
-        body: _isLoading 
+        body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 1200),
                 child: displayedBooks.isEmpty
                     ? Center(
-                        child: Text(
-                          showOnlyFavorites 
-                            ? "No favorites yet." 
-                            : "No books found.",
-                          style: const TextStyle(fontSize: 16),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.library_books, size: 60, color: Colors.grey[400]),
+                            const SizedBox(height: 10),
+                            Text(
+                              showOnlyFavorites ? "No favorites yet." : "No books found.",
+                              style: const TextStyle(fontSize: 16, color: Colors.grey),
+                            ),
+                            if (!showOnlyFavorites)
+                              TextButton(
+                                onPressed: _fetchLibrary, 
+                                child: const Text("Retry Connection")
+                              )
+                          ],
                         ),
                       )
                     : GridView.builder(
                         padding: const EdgeInsets.all(16),
                         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                           crossAxisCount: columnCount,
-                          childAspectRatio: 0.7, 
+                          childAspectRatio: aspectRatio,
                           crossAxisSpacing: 15,
                           mainAxisSpacing: 15,
                         ),
@@ -161,12 +198,13 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
 
     return GestureDetector(
       onTap: () {
-        // ✅ ANALYTICS: Track opening a book from the library
+        // ✅ ANALYTICS: Track opening
         AnalyticsService().logReadEgw(
-          bookTitle: book.title, 
-          chapterTitle: "Table of Contents" // Default context
+          bookTitle: book.title,
+          chapterTitle: "Table of Contents",
         );
 
+        // ✅ FIX: Navigate to TABLE OF CONTENTS, not directly to the book
         Navigator.push(
           context,
           MaterialPageRoute(
@@ -179,12 +217,12 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
           Container(
             decoration: BoxDecoration(
               color: isDark ? Colors.grey[850] : Colors.white,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(8),
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withOpacity(isDark ? 0.3 : 0.1),
-                  blurRadius: 6,
-                  offset: const Offset(0, 4),
+                  blurRadius: 4,
+                  offset: const Offset(0, 2),
                 ),
               ],
             ),
@@ -192,43 +230,43 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Expanded(
-                  flex: 4, 
                   child: ClipRRect(
-                    borderRadius: const BorderRadius.only(
-                      topLeft: Radius.circular(12),
-                      topRight: Radius.circular(12),
-                    ),
+                    borderRadius: const BorderRadius.vertical(top: Radius.circular(8)),
                     child: Image.asset(
                       book.coverImage,
                       fit: BoxFit.cover,
                       errorBuilder: (context, error, stackTrace) {
                         return Container(
-                          color: Colors.grey[800],
-                          child: const Icon(Icons.book, color: Colors.white70, size: 40),
+                          color: const Color(0xFF06275C),
+                          child: Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(8.0),
+                              child: Text(
+                                book.tags.isNotEmpty ? book.tags.first : "EGW",
+                                style: const TextStyle(
+                                  color: Colors.white70, 
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 24
+                                ),
+                              ),
+                            ),
+                          ),
                         );
                       },
                     ),
                   ),
                 ),
-                Expanded(
-                  flex: 1,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(
-                          book.title,
-                          textAlign: TextAlign.center,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 14,
-                            color: isDark ? Colors.white : const Color(0xFF06275C),
-                          ),
-                        ),
-                      ],
+                Padding(
+                  padding: const EdgeInsets.all(8.0),
+                  child: Text(
+                    book.title,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12,
+                      color: isDark ? Colors.white : const Color(0xFF06275C),
                     ),
                   ),
                 ),
@@ -236,24 +274,21 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
             ),
           ),
           Positioned(
-            top: 5,
-            right: 5,
-            child: Container(
-              decoration: BoxDecoration(
-                color: Colors.black.withOpacity(0.5),
-                shape: BoxShape.circle,
-              ),
-              child: IconButton(
-                iconSize: 20,
-                constraints: const BoxConstraints(minWidth: 35, minHeight: 35),
-                padding: EdgeInsets.zero,
-                icon: Icon(
+            top: 4,
+            right: 4,
+            child: GestureDetector(
+              onTap: () => ref.read(favoritesProvider.notifier).toggleFavorite(book.id),
+              child: Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: Colors.black.withOpacity(0.6),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
                   isFavorited ? Icons.favorite : Icons.favorite_border,
+                  size: 16,
                   color: isFavorited ? Colors.redAccent : Colors.white,
                 ),
-                onPressed: () => ref
-                    .read(favoritesProvider.notifier)
-                    .toggleFavorite(book.id),
               ),
             ),
           ),
@@ -263,7 +298,7 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
   }
 }
 
-// --- GLOBAL SEARCH DELEGATE ---
+// --- SEARCH DELEGATE ---
 class EGWSearchDelegate extends SearchDelegate {
   final List<BookMeta> books;
   EGWSearchDelegate(this.books);
@@ -304,12 +339,11 @@ class EGWSearchDelegate extends SearchDelegate {
             final String chapterTitle = result['chapterTitle'];
             final String snippet = result['snippet'];
             
-            // ✅ FIX: Use the Chapter Index and Local Index
             final int chapterIdx = result['chapterIndex'];
             final int localIdx = result['localIndex'];
 
             return ListTile(
-              leading: Image.asset(book.coverImage, width: 30, fit: BoxFit.cover),
+              leading: Image.asset(book.coverImage, width: 30, fit: BoxFit.cover, errorBuilder: (_,__,___)=> const Icon(Icons.book)),
               title: Text(book.title),
               subtitle: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -320,16 +354,13 @@ class EGWSearchDelegate extends SearchDelegate {
               ),
               isThreeLine: true,
               onTap: () {
-                // ✅ ANALYTICS
-                // AnalyticsService().logReadEgw(...) 
-
                 Navigator.push(
                   context,
                   MaterialPageRoute(
                     builder: (context) => EGWBookDetailScreen(
                       bookMeta: book,
-                      initialChapterIndex: chapterIdx, // Load specific chapter
-                      initialIndex: localIdx,          // Scroll to specific paragraph
+                      initialChapterIndex: chapterIdx, 
+                      initialIndex: localIdx,          
                       searchQuery: query,
                     ),
                   ),
@@ -364,11 +395,15 @@ class EGWSearchDelegate extends SearchDelegate {
               itemBuilder: (context, index) {
                 final book = results[index];
                 return ListTile(
-                  leading: Image.asset(book.coverImage, width: 30),
+                  leading: Image.asset(book.coverImage, width: 30, errorBuilder: (_,__,___)=> const Icon(Icons.book)),
                   title: Text(book.title),
                   onTap: () {
-                     // Navigate to TOC
-                     // Navigator.push(...)
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => EGWBookDetailScreen(bookMeta: book),
+                      ),
+                    );
                   },
                 );
               },
@@ -426,17 +461,34 @@ class EGWSearchDelegate extends SearchDelegate {
       'book': book,
       'chapterTitle': chapterTitle,
       'snippet': snippet,
-      'chapterIndex': chapterIndex, // The Chapter to load
-      'localIndex': localIndex,     // The exact item index within that chapter
+      'chapterIndex': chapterIndex, 
+      'localIndex': localIndex,     
     });
   }
 
-  // --- UPDATED SEARCH LOGIC: CALCULATES LOCAL INDEX ---
+  // --- UPDATED SEARCH LOGIC ---
   Future<List<Map<String, dynamic>>> _searchAllBooks(BuildContext context, String query) async {
     List<Map<String, dynamic>> searchResults = [];
     String lowerQuery = query.toLowerCase();
 
+    // 1. First, add Title Matches
     for (var book in books) {
+      if (book.title.toLowerCase().contains(lowerQuery)) {
+        searchResults.add({
+          'book': book,
+          'chapterTitle': 'Book Title Match',
+          'snippet': book.title,
+          'chapterIndex': 0,
+          'localIndex': 0,
+        });
+      }
+    }
+
+    // 2. Then, Deep Search Content (ONLY FOR LOCAL BOOKS)
+    for (var book in books) {
+      // ✅ SAFETY CHECK: If no file path (API book), skip deep search to avoid crash
+      if (book.filePath.isEmpty) continue;
+
       try {
         final String response = await rootBundle.loadString(book.filePath);
         final Map<String, dynamic> data = json.decode(response);
@@ -446,19 +498,14 @@ class EGWSearchDelegate extends SearchDelegate {
           String rawContent = chapters[i]['content'] ?? "";
           String title = chapters[i]['title'] ?? "";
 
-          // ✅ KEY CHANGE: Reset Local Index for every chapter
-          // In the Detail Screen, every chapter starts at index 0
+          // Reset Local Index for every chapter (matches Detail Screen logic)
           int localItemIndex = 0; 
+          localItemIndex++; // Header is item 0
 
-          // 1. Header (Item 0)
-          localItemIndex++; 
-
-          // 2. Parse Content (Exact logic from Detail Screen)
           var parsed = _parseHtmlContent(rawContent);
           String fullCleanText = parsed['text'];
           List<RangeStyle> fullBoldRanges = parsed['boldRanges'];
 
-          // 3. Split Paragraphs (Double Newline)
           List<String> hardParagraphs = fullCleanText.split('\n\n');
           int currentGlobalOffset = 0;
 
@@ -471,7 +518,6 @@ class EGWSearchDelegate extends SearchDelegate {
             int chunkStart = currentGlobalOffset;
             int chunkEnd = chunkStart + paragraph.length;
 
-            // 4. Split by Bold Ranges
             List<int> splitPoints = [];
             for (var r in fullBoldRanges) {
               if (r.start > chunkStart && r.start < chunkEnd) {
@@ -488,7 +534,6 @@ class EGWSearchDelegate extends SearchDelegate {
             }
             boldSplitChunks.add(paragraph.substring(previousSplit).trim());
 
-            // 5. Split by Sentence Count (8-sentence rule)
             for (String chunk in boldSplitChunks) {
               if (chunk.isEmpty) continue;
 
@@ -496,13 +541,11 @@ class EGWSearchDelegate extends SearchDelegate {
               List<String> sentences = chunk.split(sentenceSplit);
               
               if (sentences.length <= 8) {
-                // This chunk is a single BookItem
                 if (chunk.toLowerCase().contains(lowerQuery)) {
                   _addResult(searchResults, chunk, localItemIndex, title, book, lowerQuery, i);
                 }
-                localItemIndex++; // ✅ Increment Local Index
+                localItemIndex++; 
               } else {
-                // Chop longer paragraphs
                 StringBuffer buffer = StringBuffer();
                 int sentenceCount = 0;
                 for (String s in sentences) {
@@ -515,7 +558,7 @@ class EGWSearchDelegate extends SearchDelegate {
                      if (subChunk.toLowerCase().contains(lowerQuery)) {
                         _addResult(searchResults, subChunk, localItemIndex, title, book, lowerQuery, i);
                      }
-                     localItemIndex++; // ✅ Increment Local Index
+                     localItemIndex++; 
                      buffer.clear();
                      sentenceCount = 0;
                    }
@@ -525,7 +568,7 @@ class EGWSearchDelegate extends SearchDelegate {
                   if (subChunk.toLowerCase().contains(lowerQuery)) {
                      _addResult(searchResults, subChunk, localItemIndex, title, book, lowerQuery, i);
                   }
-                  localItemIndex++; // ✅ Increment Local Index
+                  localItemIndex++; 
                 }
               }
             }
@@ -540,7 +583,7 @@ class EGWSearchDelegate extends SearchDelegate {
   }
 }
 
-// Minimal class to support logic in this file
+// Minimal class support
 class RangeStyle {
   final int start;
   final int end;

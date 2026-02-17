@@ -95,6 +95,7 @@ flutter:
     - assets/branding.png
     - assets/data/
     - assets/midi/
+    - assets/images/egw/
 
 flutter_launcher_icons:
   android: "launcher_icon"

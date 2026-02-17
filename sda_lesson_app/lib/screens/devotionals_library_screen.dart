@@ -1,10 +1,80 @@
 import 'package:flutter/material.dart';
-import '../providers/devotional_provider.dart';
+import '../services/egw_api_service.dart';
 import 'devotional_daily_list_screen.dart';
 import '../utils/global_devotional_search.dart';
 
-class DevotionalsLibraryScreen extends StatelessWidget {
+// ✅ Local Model to handle API Data
+class DevotionalBook {
+  final String id;
+  final String title;
+  final String code;
+  final String imagePath;
+
+  DevotionalBook({
+    required this.id,
+    required this.title,
+    required this.code,
+    required this.imagePath,
+  });
+}
+
+class DevotionalsLibraryScreen extends StatefulWidget {
   const DevotionalsLibraryScreen({super.key});
+
+  @override
+  State<DevotionalsLibraryScreen> createState() => _DevotionalsLibraryScreenState();
+}
+
+class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
+  final EgwApiService _apiService = EgwApiService();
+  
+  List<DevotionalBook> _books = [];
+  bool _isLoading = true;
+
+  // ✅ STRICT ALLOWLIST: Known EGW Devotional Codes
+  // This prevents standard books from mixing into this library.
+  // ✅ Added 'NL' to the list based on your latest screenshot
+  static const List<String> _devotionalCodes = [
+    'AG', 'CTr', 'CC', 'FLB', 'HP', 'LHU', 'Mar', 'ML', 
+    'NL', 'OHC', 'RC', 'TDG', 'TMK', 'UL', 'YRP', 'OFC',
+  ];
+
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchDevotionals();
+  }
+
+  
+  Future<void> _fetchDevotionals() async {
+    if (!mounted) return;
+    setState(() => _isLoading = true);
+
+    try {
+      final List<dynamic> booksData = await _apiService.fetchAllDevotionals();
+
+      final mappedBooks = booksData.map((item) {
+        String code = item['code'] ?? '';
+        return DevotionalBook(
+          id: item['book_id'].toString(),
+          title: item['title'] ?? 'Unknown',
+          code: code,
+          imagePath: "assets/images/egw/$code.jpg",
+        );
+      }).toList();
+
+      if (mounted) {
+        setState(() {
+          _books = mappedBooks;
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      debugPrint("UI Error: $e");
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -32,34 +102,44 @@ class DevotionalsLibraryScreen extends StatelessWidget {
             onPressed: () {
               showSearch(
                 context: context,
-                delegate: GlobalDevotionalSearchDelegate(),
+                delegate: GlobalDevotionalSearchDelegate(_books),
               );
             },
           ),
         ],
       ),
-      body: GridView.builder(
-        padding: const EdgeInsets.all(16),
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 2,
-          childAspectRatio: 0.65, 
-          crossAxisSpacing: 16,
-          mainAxisSpacing: 16,
-        ),
-        itemCount: availableDevotionals.length,
-        itemBuilder: (context, index) {
-          final book = availableDevotionals[index];
-          return _buildBookCard(context, book, isDark);
-        },
-      ),
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : _books.isEmpty
+              ? Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.library_books, size: 60, color: Colors.grey[400]),
+                      const SizedBox(height: 10),
+                      Text("No devotionals found.", style: TextStyle(color: textColor)),
+                      TextButton(onPressed: _fetchDevotionals, child: const Text("Retry"))
+                    ],
+                  ),
+                )
+              : GridView.builder(
+                  padding: const EdgeInsets.all(16),
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 2,
+                    childAspectRatio: 0.65, 
+                    crossAxisSpacing: 16,
+                    mainAxisSpacing: 16,
+                  ),
+                  itemCount: _books.length,
+                  itemBuilder: (context, index) {
+                    final book = _books[index];
+                    return _buildBookCard(context, book, isDark);
+                  },
+                ),
     );
   }
 
-  Widget _buildBookCard(
-    BuildContext context,
-    DevotionalBookInfo book,
-    bool isDark,
-  ) {
+  Widget _buildBookCard(BuildContext context, DevotionalBook book, bool isDark) {
     return GestureDetector(
       onTap: () {
         Navigator.push(
@@ -84,23 +164,23 @@ class DevotionalsLibraryScreen extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // 1. IMAGE SECTION
             Expanded(
               child: ClipRRect(
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(12),
-                ),
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
                 child: Image.asset(
                   book.imagePath,
                   fit: BoxFit.cover,
                   errorBuilder: (context, error, stackTrace) {
                     return Container(
                       color: const Color(0xFF5D4037),
-                      child: const Center(
-                        child: Icon(
-                          Icons.menu_book,
-                          size: 40,
-                          color: Colors.white24,
+                      child: Center(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Icon(Icons.menu_book, size: 30, color: Colors.white24),
+                            const SizedBox(height: 4),
+                            Text(book.code, style: const TextStyle(color: Colors.white24, fontWeight: FontWeight.bold)),
+                          ],
                         ),
                       ),
                     );
@@ -108,8 +188,6 @@ class DevotionalsLibraryScreen extends StatelessWidget {
                 ),
               ),
             ),
-
-            // 2. TITLE SECTION
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
               child: Text(
@@ -119,7 +197,7 @@ class DevotionalsLibraryScreen extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: isDark ? Colors.white : Colors.black87,
-                  fontSize: 15,
+                  fontSize: 14,
                   fontWeight: FontWeight.w600,
                   height: 1.2,
                 ),
@@ -136,21 +214,11 @@ class DevotionalsLibraryScreen extends StatelessWidget {
 // SCREEN 2: MONTH SELECTION
 // -----------------------------------------------------------------------------
 class MonthSelectionScreen extends StatelessWidget {
-  final DevotionalBookInfo book;
+  final DevotionalBook book;
 
   final List<String> months = const [
-    'January',
-    'February',
-    'March',
-    'April',
-    'May',
-    'June',
-    'July',
-    'August',
-    'September',
-    'October',
-    'November',
-    'December',
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December',
   ];
 
   const MonthSelectionScreen({super.key, required this.book});
@@ -164,7 +232,7 @@ class MonthSelectionScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: bgColor,
       appBar: AppBar(
-        title: Text(book.title, style: TextStyle(color: textColor)),
+        title: Text(book.title, style: TextStyle(color: textColor, fontSize: 18)),
         backgroundColor: bgColor,
         elevation: 0,
         centerTitle: true,
@@ -176,15 +244,8 @@ class MonthSelectionScreen extends StatelessWidget {
         separatorBuilder: (c, i) => const Divider(),
         itemBuilder: (context, index) {
           return ListTile(
-            title: Text(
-              months[index],
-              style: TextStyle(fontSize: 18, color: textColor),
-            ),
-            trailing: const Icon(
-              Icons.arrow_forward_ios,
-              size: 16,
-              color: Colors.grey,
-            ),
+            title: Text(months[index], style: TextStyle(fontSize: 16, color: textColor)),
+            trailing: const Icon(Icons.arrow_forward_ios, size: 14, color: Colors.grey),
             onTap: () {
               Navigator.push(
                 context,
@@ -192,7 +253,7 @@ class MonthSelectionScreen extends StatelessWidget {
                   builder: (context) => DevotionalDailyListScreen(
                     bookId: book.id,
                     bookTitle: book.title,
-                    coverImagePath: book.imagePath, // ✅ PASSED IMAGE PATH HERE
+                    coverImagePath: book.imagePath,
                     monthIndex: index + 1,
                     monthName: months[index],
                   ),

@@ -1,10 +1,8 @@
-import 'dart:convert';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../services/egw_api_service.dart';
 
-// --- 1. DATA MODEL ---
-class DevotionalDay {
-  final String id;
+// --- DATA MODEL ---
+class DevotionalReading {
   final int month;
   final int day;
   final String title;
@@ -12,8 +10,7 @@ class DevotionalDay {
   final String verseRef;
   final String content;
 
-  DevotionalDay({
-    required this.id,
+  DevotionalReading({
     required this.month,
     required this.day,
     required this.title,
@@ -21,173 +18,91 @@ class DevotionalDay {
     required this.verseRef,
     required this.content,
   });
+}
 
-  factory DevotionalDay.fromJson(Map<String, dynamic> json) {
-    try {
-      // Helper to safely parse int from String or Int
-      int parseInt(dynamic value) {
-        if (value is int) return value;
-        if (value is String) return int.tryParse(value) ?? 1;
-        return 1;
-      }
+// --- PROVIDER ---
+final devotionalContentProvider = FutureProvider.family<List<DevotionalReading>, String>((ref, bookId) async {
+  final apiService = EgwApiService();
+  
+  // 1. Fetch the Table of Contents (TOC) for this book
+  final toc = await apiService.fetchTableOfContents(bookId);
 
-      return DevotionalDay(
-        id: json['id']?.toString() ?? '',
-        month: parseInt(json['month']),
-        day: parseInt(json['day']),
-        title: json['title']?.toString() ?? 'No Title',
-        verse: json['verse']?.toString() ?? '',
-        // Matches the "verse_ref" key from Python script
-        verseRef: json['verse_ref']?.toString() ?? '',
-        content: json['content']?.toString() ?? '',
-      );
-    } catch (e) {
-      print("⚠️ Error parsing reading ID: ${json['id']} -> $e");
-      // Return a placeholder so the app doesn't crash entirely
-      return DevotionalDay(
-        id: 'error',
-        month: 1,
-        day: 1,
-        title: 'Error Loading Day',
-        verse: '',
-        verseRef: '',
-        content: 'There was an error loading this content.',
-      );
+  // 2. Filter for actual daily readings
+  // Devotionals usually have 365 chapters. We skip Prefaces/Indexes.
+  // We assume chapters with valid numbers (1-365) are the readings.
+  // Or, simply exclude known non-content types.
+  
+  List<dynamic> validChapters = [];
+  
+  for (var item in toc) {
+    // Basic filter: Check if it has a 'chapter_id' or 'id'
+    // and ideally isn't a "Preface"
+    String title = item['title'] ?? "";
+    if (!title.toLowerCase().contains("preface") && 
+        !title.toLowerCase().contains("foreword") &&
+        !title.toLowerCase().contains("contents")) {
+      validChapters.add(item);
     }
   }
-}
 
-// --- 2. BOOK INFO ---
-class DevotionalBookInfo {
-  final String id;
-  final String title;
-  final String imagePath;
+  // 3. Map Chapters to Calendar (Jan 1 to Dec 31)
+  List<DevotionalReading> readings = [];
+  
+  // Standard non-leap year days per month
+  final daysInMonth = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  
+  int currentMonthIndex = 0; // 0 = Jan
+  int currentDay = 1;
 
-  DevotionalBookInfo(this.id, this.title, this.imagePath);
-}
+  // We process up to 365 chapters. 
+  // If the book has more, they might be appendixes.
+  // If fewer, the loop stops early.
+  int limit = validChapters.length > 365 ? 365 : validChapters.length;
 
-final List<DevotionalBookInfo> availableDevotionals = [
-  DevotionalBookInfo(
-    'ctr',
-    'Christ Triumphant',
-    'assets/images/devotionals/ctr_cover.png',
-  ),
-  DevotionalBookInfo(
-    'maranatha',
-    'Maranatha',
-    'assets/images/devotionals/mar_cover.png',
-  ),
-  DevotionalBookInfo(
-    'cc',
-    'Conflict and Courage',
-    'assets/images/devotionals/cc_cover.png',
-  ),
-  DevotionalBookInfo(
-    'flb',
-    'The Faith I Live By',
-    'assets/images/devotionals/flb_cover.png',
-  ),
-  DevotionalBookInfo(
-    'fh',
-    'From the Heart',
-    'assets/images/devotionals/fh_cover.png',
-  ),
-  DevotionalBookInfo(
-    'ag',
-    'God’s Amazing Grace',
-    'assets/images/devotionals/ag_cover.png',
-  ),
-  DevotionalBookInfo(
-    'hb',
-    'Homeward Bound',
-    'assets/images/devotionals/hb_cover.png',
-  ),
-  DevotionalBookInfo(
-    'hp',
-    'In Heavenly Places',
-    'assets/images/devotionals/hp_cover.png',
-  ),
-  DevotionalBookInfo(
-    'blj',
-    'To Be Like Jesus',
-    'assets/images/devotionals/blj_cover.png',
-  ),
-  DevotionalBookInfo(
-    'lhu',
-    'Lift Him Up',
-    'assets/images/devotionals/lhu_cover.png',
-  ),
-  DevotionalBookInfo(
-    'ofc',
-    'Our Father Cares',
-    'assets/images/devotionals/ofc_cover.png',
-  ),
-  DevotionalBookInfo(
-    'ohc',
-    'Our High Calling',
-    'assets/images/devotionals/ohc_cover.png',
-  ),
-  DevotionalBookInfo(
-    'rc',
-    'Reflecting Christ',
-    'assets/images/devotionals/rc_cover.png',
-  ),
-  DevotionalBookInfo(
-    'sd',
-    'Sons and Daughters of God',
-    'assets/images/devotionals/sd_cover.png',
-  ),
-  DevotionalBookInfo(
-    'tdg',
-    'This Day With God',
-    'assets/images/devotionals/tdg_cover.png',
-  ),
-  DevotionalBookInfo(
-    'tmk',
-    'That I May Know Him',
-    'assets/images/devotionals/tmk_cover.png',
-  ),
-  DevotionalBookInfo(
-    'ul',
-    'The Upward Look',
-    'assets/images/devotionals/ul_cover.png',
-  ),
-  DevotionalBookInfo(
-    'yrp',
-    'Ye Shall Receive Power',
-    'assets/images/devotionals/yrp_cover.png',
-  ),
-  // Add other books here...
-];
+  for (int i = 0; i < limit; i++) {
+    final chapterMeta = validChapters[i];
+    
+    // Determine the ID to fetch content
+    int chapterId = 0;
+    if (chapterMeta['id'] != null) {
+      chapterId = int.tryParse(chapterMeta['id'].toString()) ?? 0;
+    } else if (chapterMeta['chapter_id'] != null) {
+       chapterId = int.tryParse(chapterMeta['chapter_id'].toString()) ?? 0;
+    }
 
-// --- 3. THE PROVIDER (With Robust Error Handling) ---
-final devotionalContentProvider =
-    FutureProvider.family<List<DevotionalDay>, String>((ref, bookId) async {
-      try {
-        // Correct path based on your folder structure
-        final path = 'assets/json/devotionals/$bookId.json';
-        // print("📂 Loading: $path");
+    // Lazy Fetching Note:
+    // Ideally, we don't fetch full text for ALL 365 days at once (too slow).
+    // For the "List Screen", we only need Titles.
+    // We will fetch the full TEXT only when the user clicks "Read".
+    // BUT, your current UI expects all data. 
+    // To make the list load fast, we will populate the content with a placeholder
+    // and modify the Reader to fetch the specific chapter text if missing.
+    
+    // However, to keep it simple for now and match your structure:
+    // We will create the Reading object. The Reader Screen is responsible 
+    // for fetching the actual HTML content if it's large.
+    
+    readings.add(DevotionalReading(
+      month: currentMonthIndex + 1, // 1-12
+      day: currentDay,
+      title: chapterMeta['title'] ?? "Daily Reading",
+      verse: "", // API TOC doesn't usually have the verse snippet
+      verseRef: "",
+      content: chapterId.toString(), // STORE ID HERE TO FETCH LATER
+    ));
 
-        final String response = await rootBundle.loadString(path);
+    // Advance Calendar
+    currentDay++;
+    if (currentDay > daysInMonth[currentMonthIndex]) {
+      currentDay = 1;
+      currentMonthIndex++;
+      if (currentMonthIndex > 11) break; // End of year
+    }
+  }
 
-        if (response.isEmpty) {
-          print("❌ Error: JSON file is empty");
-          return [];
-        }
+  return readings;
+});
 
-        final List<dynamic> data = json.decode(response);
-
-        // Safely map data to objects
-        final List<DevotionalDay> readings = [];
-        for (var item in data) {
-          readings.add(DevotionalDay.fromJson(item));
-        }
-
-        // print("✅ Successfully loaded ${readings.length} readings.");
-        return readings;
-      } catch (e, stack) {
-        print("❌ FATAL ERROR loading '$bookId': $e");
-        print(stack);
-        return [];
-      }
-    });
+// --- UPDATED READER LOGIC ---
+// You need a separate provider or logic in the Reader Screen to fetch 
+// the single chapter text using the 'content' (which is now the chapterID).
