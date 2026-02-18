@@ -87,7 +87,7 @@ class _DevotionalReaderScreenState
   PageController? _pageController;
   late int _currentDay;
   bool _isInit = true;
-  double _readingProgress = 0.0;
+  final ValueNotifier<double> _progressNotifier = ValueNotifier(0.0);
   double _fontSize = 18.0;
 
   final GlobalKey _highlightKey = GlobalKey();
@@ -201,46 +201,45 @@ class _DevotionalReaderScreenState
     }
 
     try {
-      // 2. Fetch HTML from API (metadata.content holds the Chapter ID)
       int chapterId = int.tryParse(metadata.content) ?? 0;
-      if (chapterId == 0) return metadata; // Should not happen if ID logic is correct
+      
+      // Edge case: content is already text
+      if (chapterId == 0 && metadata.content.length > 10) return metadata;
+      if (chapterId == 0) return metadata; 
 
+      // 2. API Call
       String rawHtml = await _apiService.fetchChapterContent(widget.bookId, chapterId);
 
-      // 3. Parse HTML to separate Verse, Ref, and Body
-      final parsed = _parseDevotionalHtml(rawHtml);
+  
+      final parsed = _parseDevotionalHtml(rawHtml, metadata.title);
 
-      // 4. Create new Reading object with full text
       final fullReading = DevotionalReading(
         month: metadata.month,
         day: metadata.day,
         title: metadata.title,
         verse: parsed['verse'] ?? "",
-        verseRef: parsed['ref'] ?? "",
+        verseRef: parsed['bibleRef'] ?? "", // Acts 2:1
+        egwRef: parsed['egwRef'] ?? "",     // Letter 12, 1890
         content: parsed['body'] ?? "",
       );
 
-      // 5. Store in Cache
       _contentCache[metadata.day] = fullReading;
       return fullReading;
 
     } catch (e) {
       debugPrint("Error fetching day content: $e");
-      return metadata; // Return metadata on fail so app doesn't crash
+      return metadata; 
     }
   }
 
-  // ✅ NEW: HTML PARSER
-  Map<String, String> _parseDevotionalHtml(String html) {
-    // Basic parser to try and extract verse/ref if styled specifically
-    // EGW API often puts verse in <p class="verse"> or just at the top
-    
-    // 1. Clean basic tags
+Map<String, String> _parseDevotionalHtml(String html, String title) {
+    // 1. Clean HTML
     String cleaned = html
-        .replaceAll(RegExp(r'<h\d>.*?</h\d>'), '') // Remove titles included in body
+        .replaceAll(RegExp(r'<h\d>.*?</h\d>'), '')
         .replaceAll(RegExp(r'<br\s*/?>'), '\n')
         .replaceAll(RegExp(r'</p>'), '\n\n')
-        .replaceAll(RegExp(r'<[^>]*>'), ''); // Strip remaining tags
+        .replaceAll(RegExp(r'<[^>]*>'), '')
+        .trim();
     
     cleaned = cleaned
         .replaceAll('&nbsp;', ' ')
@@ -250,35 +249,93 @@ class _DevotionalReaderScreenState
         .replaceAll('&#8220;', '"')
         .replaceAll('&#8221;', '"');
 
-    // 2. Simple heuristic: 
-    // Usually line 1 is Verse, Line 2 is Ref, Rest is body.
     List<String> lines = cleaned.split('\n').where((s) => s.trim().isNotEmpty).toList();
-    
-    String verse = "";
-    String ref = "";
-    String body = "";
 
+    // 2. Remove Duplicate Title
     if (lines.isNotEmpty) {
-      // If we have data, let's assume standard formatting. 
-      // Sometimes API gives Ref then Verse, or Verse then Ref.
-      // We'll treat the first short-ish paragraph as verse/ref area.
-      
-      // NOTE: This is a best-effort parser. 
-      // If lines[0] looks like a reference (has numbers and colon), treat as ref.
-      
-      if (lines.length > 2) {
-        verse = lines[0];
-        ref = lines[1];
-        body = lines.sublist(2).join("\n\n");
-      } else {
-        body = lines.join("\n\n");
+      String firstLineNorm = lines[0].toLowerCase().trim();
+      String titleNorm = title.toLowerCase().trim();
+      if (firstLineNorm == titleNorm || firstLineNorm.contains(titleNorm) || titleNorm.contains(firstLineNorm)) {
+        lines.removeAt(0);
       }
     }
 
-    return {'verse': verse, 'ref': ref, 'body': body};
+    String verse = "";
+    String bibleRef = "";
+    String egwRef = "";
+    String body = "";
+
+    // 3. SMART SORTING
+    if (lines.isNotEmpty) {
+      // Line 1 is always the Verse text
+      verse = lines[0]; 
+      int bodyStartIndex = 1;
+
+      // Check Line 2 (Index 1)
+      if (lines.length > 1) {
+        String line2 = lines[1];
+        if (_isBibleRef(line2)) {
+          bibleRef = line2;
+          bodyStartIndex = 2;
+        } else if (_isEgwRef(line2)) {
+          egwRef = line2;
+          bodyStartIndex = 2;
+        }
+      }
+
+      // Check Line 3 (Index 2)
+      // Only check this if we already found a reference in Line 2.
+      // Sometimes we have: [Verse] -> [Bible Ref] -> [EGW Source] -> [Body]
+      if (lines.length > bodyStartIndex) {
+        String line3 = lines[bodyStartIndex];
+        
+        // If we found a Bible Ref previously, check if the NEXT line is an EGW Ref
+        if (bibleRef.isNotEmpty && egwRef.isEmpty && _isEgwRef(line3)) {
+          egwRef = line3;
+          bodyStartIndex++;
+        }
+      }
+
+      // Assign remaining lines to Body
+      if (lines.length > bodyStartIndex) {
+        body = lines.sublist(bodyStartIndex).join("\n\n");
+      }
+    }
+
+    return {'verse': verse, 'bibleRef': bibleRef, 'egwRef': egwRef, 'body': body};
   }
 
+  // ✅ HELPER: Detects Bible Verses (Look for numbers and colon)
+  // Example: "Acts 2:1", "John 3:16"
+  bool _isBibleRef(String text) {
+    if (text.length > 100) return false;
+    return RegExp(r'\d+:\d+').hasMatch(text);
+  }
 
+  // ✅ HELPER: Detects EGW Sources (Letters, Manuscripts, Years)
+  // Example: "Letter 12, 1890", "Review and Herald, May 3"
+  bool _isEgwRef(String text) {
+    if (text.length > 150) return false;
+    final lower = text.toLowerCase();
+    
+    // Check keywords
+    if (lower.contains("letter") || 
+        lower.contains("manuscript") || 
+        lower.contains("ms") || 
+        lower.contains("vol") ||
+        lower.contains("review") || 
+        lower.contains("signs") ||
+        lower.contains("testimony")) {
+      return true;
+    }
+
+    // Check Year format (18xx or 19xx)
+    if (RegExp(r'\b(18|19)\d{2}\b').hasMatch(text)) {
+      return true;
+    }
+
+    return false;
+  }
   // ✅ UPDATED PREPARE AUDIO
   void _prepareAudioPanel() {
     if (_showAudioPlayer) {
@@ -611,7 +668,6 @@ class _DevotionalReaderScreenState
   // --- UI BUILDING ---
   @override
   Widget build(BuildContext context) {
-    // 1. Get the list of IDs from the Provider
     final asyncData = ref.watch(devotionalContentProvider(widget.bookId));
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -660,7 +716,6 @@ class _DevotionalReaderScreenState
           IconButton(
             icon: const Icon(Icons.share),
             onPressed: () {
-               // ✅ Updated Share to use Cache
                final reading = _contentCache[_currentDay];
                if (reading != null) {
                   _shareContent(reading, widget.bookTitle);
@@ -706,50 +761,63 @@ class _DevotionalReaderScreenState
                     setState(() {
                       _currentDay = newDay;
                       _currentSelection = null;
-                      _readingProgress = 0.0;
+                      _progressNotifier.value = 0.0;// Reset bar on page swipe
                     });
                     if (_isSpeaking || _isPaused) _stop();
                     _saveReadingProgress(_currentDay);
                   }
                 },
                 itemBuilder: (context, index) {
-                  // ✅ GET METADATA (Contains ID in 'content')
                   final metadata = monthReadings[index];
                   
-                  // ✅ USE FUTURE BUILDER TO FETCH FULL TEXT ON DEMAND
+                  // ⚡️ LAZY LOADING IMPLEMENTATION
                   return FutureBuilder<DevotionalReading>(
                     future: _fetchFullContent(metadata),
                     builder: (context, snapshot) {
+                      
+                      // 1. Loading State
                       if (snapshot.connectionState == ConnectionState.waiting) {
-                        return const Center(child: CircularProgressIndicator());
+                        return Center(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const CircularProgressIndicator(),
+                              const SizedBox(height: 16),
+                              Text("Loading ${metadata.title}...", style: TextStyle(color: textColor)),
+                            ],
+                          ),
+                        );
                       }
                       
+                      // 2. Error State
                       if (snapshot.hasError) {
-                        return Center(child: Text("Error loading day: ${snapshot.error}"));
+                        return Center(child: Text("Error: ${snapshot.error}", style: TextStyle(color: textColor)));
                       }
 
-                      // ✅ USE FULL DATA (With Verse & Body)
+                      // 3. Success State
                       final reading = snapshot.data ?? metadata;
                       final List<String> cleanParagraphs = _reflowText(reading.content);
 
-                      return NotificationListener<ScrollNotification>(
-                        onNotification: (ScrollNotification notification) {
+                      // ✅ FIXED SCROLL LISTENER
+                      // 1. Use ScrollUpdateNotification (fires only when moving)
+                      // 2. Removed Future.microtask (updates immediately)
+                      return NotificationListener<ScrollUpdateNotification>(
+                        onNotification: (notification) {
                           if (notification.metrics.axis == Axis.vertical) {
                             final metrics = notification.metrics;
-                            final progress = metrics.maxScrollExtent == 0
-                                ? 1.0
-                                : metrics.pixels / metrics.maxScrollExtent;
-                            if ((progress - _readingProgress).abs() > 0.01) {
-                              Future.microtask(() {
-                                if (mounted) {
-                                  setState(
-                                    () => _readingProgress = progress.clamp(0.0, 1.0),
-                                  );
-                                }
-                              });
+                            
+                            double newProgress = 0.0;
+                            
+                            // Prevent division by zero
+                            if (metrics.maxScrollExtent > 0) {
+                              newProgress = metrics.pixels / metrics.maxScrollExtent;
+                            } else {
+                              newProgress = 1.0; // Content fits on screen (full bar)
                             }
+                            
+                           _progressNotifier.value = newProgress.clamp(0.0, 1.0);
                           }
-                          return false;
+                          return false; // Allow scroll to continue normally
                         },
                         child: SingleChildScrollView(
                           padding: _showAudioPlayer
@@ -769,30 +837,17 @@ class _DevotionalReaderScreenState
                                 ),
                               ),
                               const SizedBox(height: 24),
+                              
                               if (reading.verse.isNotEmpty)
                                 Stack(
                                   children: [
                                     Container(
-                                      margin: const EdgeInsets.only(bottom: 30),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 20,
-                                        vertical: 25,
-                                      ),
+                                      margin: const EdgeInsets.only(bottom: 20),
+                                      padding: const EdgeInsets.fromLTRB(20, 25, 20, 25),
                                       decoration: BoxDecoration(
                                         color: isDark ? Colors.grey[850] : const Color(0xFFF9F9F9),
                                         borderRadius: BorderRadius.circular(12),
-                                        border: Border.all(
-                                          color: isDark
-                                              ? Colors.teal.withOpacity(0.3)
-                                              : Colors.grey.shade300,
-                                        ),
-                                        boxShadow: [
-                                          BoxShadow(
-                                            color: Colors.black.withOpacity(0.05),
-                                            blurRadius: 10,
-                                            offset: const Offset(0, 4),
-                                          ),
-                                        ],
+                                        border: Border.all(color: isDark ? Colors.teal.withOpacity(0.3) : Colors.grey.shade300),
                                       ),
                                       child: Column(
                                         children: [
@@ -800,36 +855,50 @@ class _DevotionalReaderScreenState
                                             reading.verse,
                                             textAlign: TextAlign.center,
                                             style: TextStyle(
+                                              fontFamily: 'Georgia',
                                               fontStyle: FontStyle.italic,
                                               fontSize: _fontSize,
                                               color: verseColor,
                                               height: 1.6,
-                                              fontFamily: 'Georgia',
                                             ),
                                           ),
-                                          const SizedBox(height: 15),
-                                          Text(
-                                            reading.verseRef.isNotEmpty ? "- ${reading.verseRef}" : "",
-                                            style: TextStyle(
-                                              fontWeight: FontWeight.bold,
-                                              fontSize: _fontSize - 2,
-                                              color: isDark ? Colors.teal[200] : Colors.teal[800],
+                                          if (reading.verseRef.isNotEmpty) ...[
+                                            const SizedBox(height: 10),
+                                            Align(
+                                              alignment: Alignment.centerRight,
+                                              child: Text(
+                                                reading.verseRef,
+                                                style: TextStyle(
+                                                  fontWeight: FontWeight.bold,
+                                                  fontSize: _fontSize - 4,
+                                                  color: Colors.grey[600],
+                                                ),
+                                              ),
                                             ),
-                                          ),
+                                          ]
                                         ],
                                       ),
                                     ),
-                                    Positioned(
-                                      top: 10,
-                                      left: 10,
-                                      child: Icon(
-                                        Icons.format_quote,
-                                        color: Colors.grey.withOpacity(0.2),
-                                        size: 40,
-                                      ),
-                                    ),
+                                    Positioned(top: 10, left: 10, child: Icon(Icons.format_quote, color: Colors.grey.withOpacity(0.2), size: 40)),
                                   ],
                                 ),
+
+                              if (reading.egwRef.isNotEmpty)
+                                Container(
+                                  width: double.infinity,
+                                  margin: const EdgeInsets.only(bottom: 24, left: 8, right: 8),
+                                  child: Text(
+                                    reading.egwRef,
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontStyle: FontStyle.italic,
+                                      fontWeight: FontWeight.w600,
+                                      color: isDark ? Colors.tealAccent : Colors.teal[800],
+                                      fontSize: _fontSize - 2,
+                                    ),
+                                  ),
+                                ),
+
                               ...List.generate(cleanParagraphs.length, (paraIndex) {
                                 final paraText = cleanParagraphs[paraIndex];
                                 final bool containsSearch =
@@ -917,30 +986,37 @@ class _DevotionalReaderScreenState
                   );
                 },
               ),
+              // ✅ PROGRESS BAR (Synced to Scroll)
               Positioned(
                 right: 2,
                 top: 0,
                 bottom: 0,
-                child: Container(
-                  width: 6,
-                  margin: const EdgeInsets.symmetric(vertical: 4),
-                  decoration: BoxDecoration(
-                    color: isDark ? Colors.grey[800] : Colors.grey[300],
-                    borderRadius: BorderRadius.circular(3),
-                  ),
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    child: FractionallySizedBox(
-                      heightFactor: _readingProgress == 0 ? 0.02 : _readingProgress,
-                      widthFactor: 1.0,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: colorScheme.primary,
-                          borderRadius: BorderRadius.circular(3),
+                child: ValueListenableBuilder<double>(
+                  valueListenable: _progressNotifier,
+                  builder: (context, value, child) {
+                    return Container(
+                      width: 6,
+                      margin: const EdgeInsets.symmetric(vertical: 4),
+                      decoration: BoxDecoration(
+                        color: isDark ? Colors.grey[800] : Colors.grey[300],
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                      child: Align(
+                        alignment: Alignment.topCenter,
+                        child: FractionallySizedBox(
+                          // Ensure minimal visibility (0.05) so user sees the bar exists
+                          heightFactor: value <= 0.05 ? 0.05 : value, 
+                          widthFactor: 1.0,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: colorScheme.primary,
+                              borderRadius: BorderRadius.circular(3),
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                  ),
+                    );
+                  },
                 ),
               ),
             ],
@@ -949,7 +1025,6 @@ class _DevotionalReaderScreenState
       ),
     );
   }
-
   // ✅ HELPER: Bottom Navigation
   Widget _buildBottomNavigation(
     BuildContext context,
@@ -1028,17 +1103,97 @@ class _DevotionalReaderScreenState
     Color? baseColor,
     bool isDark,
   ) {
+    // 1. Initialize Styles
     List<Map<String, dynamic>> charStyles = List.generate(
       text.length,
-      (index) => {'bgColor': null},
+      (index) => {
+        'bgColor': null,
+        'color': baseColor,
+        'fontWeight': FontWeight.normal,
+      },
     );
-    final myHighlights = _userHighlights.where(
-      (h) =>
-          h.bookId == widget.bookId &&
-          h.month == widget.monthIndex &&
-          h.day == _currentDay &&
-          h.paragraphIndex == paraIndex,
+
+    final citationColor = isDark ? Colors.tealAccent : Colors.teal[800];
+    final citationWeight = FontWeight.w700;
+
+    // -----------------------------------------------------------
+    // 📚 MASTER LIST OF EGW BOOKS (Add more as needed)
+    // -----------------------------------------------------------
+    const List<String> egwBooks = [
+      "The Desire of Ages", "Desire of Ages", "DA",
+      "The Great Controversy", "Great Controversy", "GC",
+      "Patriarchs and Prophets", "Patriarchs & Prophets", "PP",
+      "Prophets and Kings", "Prophets & Kings", "PK",
+      "The Acts of the Apostles", "Acts of the Apostles", "AA",
+      "The Ministry of Healing", "Ministry of Healing", "MH",
+      "Steps to Christ", "SC",
+      "Christ's Object Lessons", "COL",
+      "Education", "Ed",
+      "Early Writings", "EW",
+      "Testimonies for the Church", "Testimonies", "1T", "2T", "3T", "4T", "5T", "6T", "7T", "8T", "9T",
+      "Selected Messages", "1SM", "2SM", "3SM",
+      "Counsels on Diet and Foods", "CDF",
+      "Counsels on Stewardship", "CS",
+      "Evangelism", "Ev",
+      "Gospel Workers", "GW",
+      "Life Sketches", "LS",
+      "Thoughts from the Mount of Blessing", "MB",
+      "Messages to Young People", "MYP",
+      "Spiritual Gifts", 
+      "Review and Herald", "RH",
+      "Signs of the Times", "ST",
+      "Youth's Instructor", "YI",
+      "Manuscript Releases", "MR",
+      "Letter", "Lt", "Ms", "Manuscript" // Generic references
+    ];
+
+    // -----------------------------------------------------------
+    // 🔍 REGEX 1: EGW CITATIONS (Book Title + Page Number)
+    // -----------------------------------------------------------
+    // We join the list into a massive OR pattern: (Book A|Book B|Book C)
+    // It looks for: [Book Name] followed optionally by "Vol X" then a comma/space and [Page Num]
+    final bookPattern = egwBooks.map((b) => RegExp.escape(b)).join('|');
+    final egwRegex = RegExp(
+      r'\b(' + bookPattern + r')(?:,\s*Vol\.\s*\d+)?(?:,\s*|\s+)(\d+(?:-\d+)?)',
+      caseSensitive: false, 
     );
+
+    for (final match in egwRegex.allMatches(text)) {
+      for (int i = match.start; i < match.end; i++) {
+        charStyles[i]['color'] = citationColor;
+        charStyles[i]['fontWeight'] = citationWeight;
+      }
+    }
+
+    // -----------------------------------------------------------
+    // 🔍 REGEX 2: BIBLE CITATIONS
+    // -----------------------------------------------------------
+    // Looks for: "John 3:16", "1 Cor 13:4"
+    final bibleRegex = RegExp(r'\b((?:1|2|3|I|II|III)\s?)?[A-Z][a-z]+\s\d+:\d+(?:-\d+)?');
+    for (final match in bibleRegex.allMatches(text)) {
+      for (int i = match.start; i < match.end; i++) {
+        charStyles[i]['color'] = citationColor;
+        charStyles[i]['fontWeight'] = citationWeight;
+      }
+    }
+
+    // -----------------------------------------------------------
+    // 🔍 REGEX 3: BRACKETED CITATIONS [Luke 2:10]
+    // -----------------------------------------------------------
+    final bracketRegex = RegExp(r'\[.*?\]');
+    for (final match in bracketRegex.allMatches(text)) {
+      for (int i = match.start; i < match.end; i++) {
+        charStyles[i]['color'] = citationColor;
+        charStyles[i]['fontWeight'] = citationWeight;
+      }
+    }
+
+    // -----------------------------------------------------------
+    // 🖍️ APPLY USER HIGHLIGHTS & SEARCH (Standard Logic)
+    // -----------------------------------------------------------
+    final myHighlights = _userHighlights.where((h) =>
+        h.bookId == widget.bookId && h.month == widget.monthIndex &&
+        h.day == _currentDay && h.paragraphIndex == paraIndex);
 
     for (var h in myHighlights) {
       int safeStart = h.startOffset.clamp(0, text.length);
@@ -1053,70 +1208,74 @@ class _DevotionalReaderScreenState
       String lowerQuery = query.toLowerCase();
       int matchIndex = lowerText.indexOf(lowerQuery);
       while (matchIndex != -1) {
-        for (
-          int i = matchIndex;
-          i < matchIndex + lowerQuery.length && i < text.length;
-          i++
-        ) {
-          charStyles[i]['bgColor'] = isDark
-              ? Colors.tealAccent.withOpacity(0.5)
-              : Colors.yellow;
+        for (int i = matchIndex; i < matchIndex + lowerQuery.length && i < text.length; i++) {
+          charStyles[i]['bgColor'] = isDark ? Colors.tealAccent.withOpacity(0.5) : Colors.yellow;
         }
-        matchIndex = lowerText.indexOf(
-          lowerQuery,
-          matchIndex + lowerQuery.length,
-        );
+        matchIndex = lowerText.indexOf(lowerQuery, matchIndex + lowerQuery.length);
       }
     }
 
+    // -----------------------------------------------------------
+    // 🏗️ BUILD SPANS
+    // -----------------------------------------------------------
     List<TextSpan> spans = [];
     if (text.isEmpty) return spans;
+    
     int currentStart = 0;
     var currentStyle = charStyles[0];
 
     for (int i = 1; i < text.length; i++) {
       var style = charStyles[i];
-      if (style['bgColor'] != currentStyle['bgColor']) {
-        spans.add(
-          TextSpan(
+      bool hasChanged = style['bgColor'] != currentStyle['bgColor'] ||
+                        style['color'] != currentStyle['color'] ||
+                        style['fontWeight'] != currentStyle['fontWeight'];
+
+      if (hasChanged) {
+        spans.add(TextSpan(
             text: text.substring(currentStart, i),
             style: TextStyle(
-              color: baseColor,
-              backgroundColor: currentStyle['bgColor'] as Color?,
-            ),
-          ),
-        );
+              backgroundColor: currentStyle['bgColor'],
+              color: currentStyle['color'],
+              fontWeight: currentStyle['fontWeight'],
+            )));
         currentStart = i;
         currentStyle = style;
       }
     }
-    spans.add(
-      TextSpan(
+    spans.add(TextSpan(
         text: text.substring(currentStart),
         style: TextStyle(
-          color: baseColor,
-          backgroundColor: currentStyle['bgColor'] as Color?,
-        ),
-      ),
-    );
+          backgroundColor: currentStyle['bgColor'],
+          color: currentStyle['color'],
+          fontWeight: currentStyle['fontWeight'],
+        )));
     return spans;
   }
-
   List<String> _reflowText(String rawContent) {
-    // Basic clean up first
     String cleanContent = rawContent
         .replaceAll(RegExp(r'<br\s*/?>'), '\n')
         .replaceAll(RegExp(r'</p>'), '\n\n')
-        .replaceAll(RegExp(r'<[^>]*>'), ''); // Remove other tags
+        .replaceAll(RegExp(r'<[^>]*>'), ''); // Strip tags
         
     cleanContent = cleanContent
+        // 1. Remove standard footnote markers [1], (1)
         .replaceAll(RegExp(r'\[\d+\]'), '')
         .replaceAll(RegExp(r'\(\d+\)'), '')
-        .replaceAll(RegExp(r'\s+'), ' ');
+        // 2. ✅ NEW: Remove stuck footnote numbers (e.g. "sake.9The" -> "sake. The")
+        // Looks for: Period, followed by digits, followed by a Capital Letter
+        .replaceAllMapped(RegExp(r'\.(\d+)([A-Z])'), (match) {
+           return '. ${match.group(2)}'; // Replaces ".9T" with ". T"
+        })
+        // 3. Remove digits stuck to start of words generally
+        .replaceAllMapped(RegExp(r'(?<=[a-z])(\d+)([A-Z])'), (match) {
+           return ' ${match.group(2)}'; 
+        })
+        .replaceAll(RegExp(r'\s+'), ' '); // Collapse whitespace
 
     List<String> finalParagraphs = [];
     StringBuffer currentBuffer = StringBuffer();
     int sentenceCount = 0;
+    // ... rest of the method (sentence splitting logic) ...
     RegExp sentenceSplit = RegExp(r'(?<=[.!?])\s+');
     List<String> allSentences = cleanContent.split(sentenceSplit);
 

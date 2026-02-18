@@ -8,7 +8,9 @@ class DevotionalReading {
   final String title;
   final String verse;
   final String verseRef;
-  final String content;
+  final String egwRef;
+  final String content; // Stores the Chapter ID initially
+  
 
   DevotionalReading({
     required this.month,
@@ -17,6 +19,7 @@ class DevotionalReading {
     required this.verse,
     required this.verseRef,
     required this.content,
+    this.egwRef = ""
   });
 }
 
@@ -24,71 +27,77 @@ class DevotionalReading {
 final devotionalContentProvider = FutureProvider.family<List<DevotionalReading>, String>((ref, bookId) async {
   final apiService = EgwApiService();
   
-  // 1. Fetch the Table of Contents (TOC) for this book
+  // 1. Fetch the Table of Contents (TOC)
   final toc = await apiService.fetchTableOfContents(bookId);
 
-  // 2. Filter for actual daily readings
-  // Devotionals usually have 365 chapters. We skip Prefaces/Indexes.
-  // We assume chapters with valid numbers (1-365) are the readings.
-  // Or, simply exclude known non-content types.
-  
-  List<dynamic> validChapters = [];
-  
-  for (var item in toc) {
-    // Basic filter: Check if it has a 'chapter_id' or 'id'
-    // and ideally isn't a "Preface"
-    String title = item['title'] ?? "";
-    if (!title.toLowerCase().contains("preface") && 
-        !title.toLowerCase().contains("foreword") &&
-        !title.toLowerCase().contains("contents")) {
-      validChapters.add(item);
-    }
-  }
-
-  // 3. Map Chapters to Calendar (Jan 1 to Dec 31)
   List<DevotionalReading> readings = [];
   
-  // Standard non-leap year days per month
   final daysInMonth = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  final monthNames = [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"
+  ];
   
   int currentMonthIndex = 0; // 0 = Jan
   int currentDay = 1;
 
-  // We process up to 365 chapters. 
-  // If the book has more, they might be appendixes.
-  // If fewer, the loop stops early.
-  int limit = validChapters.length > 365 ? 365 : validChapters.length;
+  for (var item in toc) {
+    String title = (item['title'] ?? "").toString().trim();
+    String lowerTitle = title.toLowerCase();
 
-  for (int i = 0; i < limit; i++) {
-    final chapterMeta = validChapters[i];
-    
-    // Determine the ID to fetch content
-    int chapterId = 0;
-    if (chapterMeta['id'] != null) {
-      chapterId = int.tryParse(chapterMeta['id'].toString()) ?? 0;
-    } else if (chapterMeta['chapter_id'] != null) {
-       chapterId = int.tryParse(chapterMeta['chapter_id'].toString()) ?? 0;
+    // 🛑 1. SKIP NON-CONTENT ITEMS (Headers, Prefaces)
+    if (monthNames.contains(title) || 
+        lowerTitle.contains("preface") || 
+        lowerTitle.contains("foreword") ||
+        lowerTitle.contains("introduction") ||
+        lowerTitle == "contents") {
+      continue;
     }
 
-    // Lazy Fetching Note:
-    // Ideally, we don't fetch full text for ALL 365 days at once (too slow).
-    // For the "List Screen", we only need Titles.
-    // We will fetch the full TEXT only when the user clicks "Read".
-    // BUT, your current UI expects all data. 
-    // To make the list load fast, we will populate the content with a placeholder
-    // and modify the Reader to fetch the specific chapter text if missing.
+    // 🔄 2. SMART SYNC (Fixes the Calendar Mismatch)
+    // If title is "March 1...", force calendar to March 1.
+    for (int m = 0; m < monthNames.length; m++) {
+      String mName = monthNames[m];
+      RegExp dateRegex = RegExp("$mName\\s+(\\d{1,2})\\b", caseSensitive: false);
+      final match = dateRegex.firstMatch(title);
+      if (match != null) {
+        currentMonthIndex = m;
+        currentDay = int.parse(match.group(1)!);
+        break;
+      }
+    }
+
+    // 🔑 3. ID EXTRACTION (The Fix for "0" Content)
+    // We must check 'para_id' because many devotionals hide the ID there (e.g., "1227.45")
+    int chapterId = 0;
     
-    // However, to keep it simple for now and match your structure:
-    // We will create the Reading object. The Reader Screen is responsible 
-    // for fetching the actual HTML content if it's large.
+    if (item['id'] != null) {
+      chapterId = int.tryParse(item['id'].toString()) ?? 0;
+    } 
     
+    // Check para_id (The Smoking Gun Fix)
+    if (chapterId == 0 && item['para_id'] != null) {
+       String pId = item['para_id'].toString();
+       if (pId.contains('.')) {
+         // "1227.45" -> 45
+         chapterId = int.tryParse(pId.split('.')[1]) ?? 0;
+       } else {
+         chapterId = int.tryParse(pId) ?? 0;
+       }
+    }
+    
+    if (chapterId == 0 && item['chapter_id'] != null) {
+       chapterId = int.tryParse(item['chapter_id'].toString()) ?? 0;
+    }
+
+    // Add valid reading
     readings.add(DevotionalReading(
-      month: currentMonthIndex + 1, // 1-12
+      month: currentMonthIndex + 1,
       day: currentDay,
-      title: chapterMeta['title'] ?? "Daily Reading",
-      verse: "", // API TOC doesn't usually have the verse snippet
+      title: title,
+      verse: "", 
       verseRef: "",
-      content: chapterId.toString(), // STORE ID HERE TO FETCH LATER
+      content: chapterId.toString(), // Store ID to fetch later
     ));
 
     // Advance Calendar
@@ -96,13 +105,9 @@ final devotionalContentProvider = FutureProvider.family<List<DevotionalReading>,
     if (currentDay > daysInMonth[currentMonthIndex]) {
       currentDay = 1;
       currentMonthIndex++;
-      if (currentMonthIndex > 11) break; // End of year
+      if (currentMonthIndex > 11) currentMonthIndex = 0;
     }
   }
 
   return readings;
 });
-
-// --- UPDATED READER LOGIC ---
-// You need a separate provider or logic in the Reader Screen to fetch 
-// the single chapter text using the 'content' (which is now the chapterID).

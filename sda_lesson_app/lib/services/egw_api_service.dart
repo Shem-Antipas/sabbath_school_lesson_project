@@ -229,50 +229,74 @@ class EgwApiService {
     return [];
   }
   Future<List<dynamic>> fetchAllDevotionals() async {
+    print('📖 Fetching Devotional Books with Pagination...');
+
+    // 1. Define your Allowlist
+    const List<String> devotionalCodes = [
+      'AG', 'CTr', 'CC', 'FLB', 'HP', 'LHU', 'Mar', 'ML', 
+      'NL', 'OHC', 'RC', 'TDG', 'TMK', 'UL', 'YRP', 'OFC',
+      // Add any missing codes here
+    ];
+
+    List<dynamic> allBooks = [];
+    String? nextUrl = '$_baseUrl/content/books?lang=en&limit=100'; // Start with 100 per page
+
     try {
-      final token = await _getAccessToken();
-      // We hit the 'collections' endpoint instead of a flat book list
-      // This is often where the API groups devotionals together
-      final uri = Uri.parse('$_baseUrl/content/books');
+      // 2. Loop until there are no more pages
+      while (nextUrl != null) {
+        // Rate limit protection (polite to the server)
+        await Future.delayed(const Duration(milliseconds: 100)); 
 
-      final response = await http.get(
-        uri.replace(queryParameters: {
-          'lang': 'en',
-          'limit': '1000', // Increase limit even further
-        }),
-        headers: {
-          'Authorization': 'Bearer $token',
-          'Accept': 'application/json',
-        },
-      );
+        final token = await _getAccessToken();
+        
+        // Ensure we print what we are fetching
+        print("📡 Fetching: $nextUrl");
 
-      if (response.statusCode == 200) {
+        final response = await http.get(
+          Uri.parse(nextUrl!),
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Accept': 'application/json',
+          },
+        );
+
+        if (response.statusCode != 200) {
+          print('❌ Error fetching page: ${response.statusCode}');
+          break;
+        }
+
         final data = json.decode(response.body);
-        final List<dynamic> allBooks = data['results'] ?? [];
 
-        final devotionals = allBooks.where((book) {
-          final String code = (book['code'] ?? '').toString().toUpperCase();
-          final String title = (book['title'] ?? '').toString().toLowerCase();
-          final String type = (book['type'] ?? '').toString().toLowerCase();
-          
-          // ✅ STRATEGY 1: Check our known codes
-          bool isKnownCode = _devotionalCodes.contains(code);
-          
-          // ✅ STRATEGY 2: Check if the title mentions 'Devotional'
-          bool isDevotionalTitle = title.contains('devotional');
+        // 3. Extract Books (Handle 'results' vs 'rows')
+        List<dynamic> pageBooks = [];
+        if (data['results'] != null) {
+          pageBooks = data['results'];
+        } else if (data['rows'] != null) {
+          pageBooks = data['rows'];
+        }
 
-          // ✅ STRATEGY 3: Check if 'type' is 'devotional'
-          bool isDevotionalType = type == 'devotional';
-
-          return isKnownCode || isDevotionalTitle || isDevotionalType;
-        }).toList();
-
-        debugPrint("📊 DEEP SEARCH: Found ${devotionals.length} items.");
-        return devotionals;
+        allBooks.addAll(pageBooks);
+        
+        // 4. Check for Next Page
+        // The API returns a 'next' field with the URL for the next page, or null if done.
+        nextUrl = data['next']; 
+        
+        print('   → Loaded ${pageBooks.length} books (Total: ${allBooks.length})');
       }
-      return [];
+
+      print("✅ Finished fetching. Total Library Size: ${allBooks.length}");
+
+      // 5. Client-Side Filtering
+      final devotionals = allBooks.where((book) {
+        final code = (book['code'] ?? '').toString().toUpperCase();
+        return devotionalCodes.contains(code);
+      }).toList();
+
+      print('✅ Filtered down to ${devotionals.length} devotionals.');
+      return devotionals;
+
     } catch (e) {
-      debugPrint("❌ Deep Search Error: $e");
+      print('❌ Error in pagination loop: $e');
       return [];
     }
   }
