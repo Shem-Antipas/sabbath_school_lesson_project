@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:hive_flutter/hive_flutter.dart';
 import '../models/book_meta.dart';
 import '../services/egw_api_service.dart'; // ✅ Import API Service
 import 'egw_book_detail_screen.dart';
@@ -11,7 +12,8 @@ class EGWTableOfContentsScreen extends StatefulWidget {
   const EGWTableOfContentsScreen({super.key, required this.bookMeta});
 
   @override
-  State<EGWTableOfContentsScreen> createState() => _EGWTableOfContentsScreenState();
+  State<EGWTableOfContentsScreen> createState() =>
+      _EGWTableOfContentsScreenState();
 }
 
 class _EGWTableOfContentsScreenState extends State<EGWTableOfContentsScreen> {
@@ -28,11 +30,13 @@ class _EGWTableOfContentsScreenState extends State<EGWTableOfContentsScreen> {
   /// 📥 Load Chapters (Hybrid: Local vs API)
   Future<void> _loadChapters() async {
     setState(() => _isLoading = true);
-    
+
     try {
       if (widget.bookMeta.filePath.isNotEmpty) {
         // A. LOCAL BOOK: Load from Assets
-        final String response = await rootBundle.loadString(widget.bookMeta.filePath);
+        final String response = await rootBundle.loadString(
+          widget.bookMeta.filePath,
+        );
         final Map<String, dynamic> data = json.decode(response);
         if (mounted) {
           setState(() {
@@ -42,7 +46,27 @@ class _EGWTableOfContentsScreenState extends State<EGWTableOfContentsScreen> {
         }
       } else {
         // B. API BOOK: Fetch from Web
-        final toc = await _apiService.fetchTableOfContents(widget.bookMeta.id);
+        final Box cacheBox = await Hive.openBox('devotionals_cache');
+        final String tocKey = 'egw_toc_list_${widget.bookMeta.id}';
+        List<dynamic> toc = [];
+
+        if (cacheBox.containsKey(tocKey)) {
+          final dynamic cached = cacheBox.get(tocKey);
+          if (cached is String) {
+            final decoded = jsonDecode(cached);
+            if (decoded is List) toc = decoded;
+          } else if (cached is List) {
+            toc = cached;
+          }
+        }
+
+        if (toc.isEmpty) {
+          toc = await _apiService.fetchTableOfContents(widget.bookMeta.id);
+          if (toc.isNotEmpty) {
+            await cacheBox.put(tocKey, jsonEncode(toc));
+          }
+        }
+
         if (mounted) {
           setState(() {
             _chapters = toc;
@@ -59,11 +83,13 @@ class _EGWTableOfContentsScreenState extends State<EGWTableOfContentsScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    
+
     final appBarColor = isDark ? Colors.grey[900] : const Color(0xFF06275C);
     final textColor = isDark ? Colors.white : Colors.black87;
     final iconColor = isDark ? Colors.white70 : Colors.grey;
-    final avatarBgColor = isDark ? Colors.grey[800] : const Color(0xFF06275C).withOpacity(0.1);
+    final avatarBgColor = isDark
+        ? Colors.grey[800]
+        : const Color(0xFF06275C).withOpacity(0.1);
     final avatarTextColor = isDark ? Colors.white : const Color(0xFF06275C);
 
     // Only allow deep search for Local books (where we have full content)
@@ -84,8 +110,8 @@ class _EGWTableOfContentsScreenState extends State<EGWTableOfContentsScreen> {
                   showSearch(
                     context: context,
                     delegate: EGWBookSearchDelegate(
-                      bookMeta: widget.bookMeta, 
-                      chapters: _chapters
+                      bookMeta: widget.bookMeta,
+                      chapters: _chapters,
                     ),
                   );
                 }
@@ -99,21 +125,25 @@ class _EGWTableOfContentsScreenState extends State<EGWTableOfContentsScreen> {
               itemCount: _chapters.length,
               itemBuilder: (context, index) {
                 final chapter = _chapters[index];
-                
+
                 // Handle API vs Local key differences
                 final String title = chapter['title'] ?? "Chapter ${index + 1}";
-                final String number = "${chapter['chapter_number'] ?? chapter['chapter'] ?? (index + 1)}";
+                final String number =
+                    "${chapter['chapter_number'] ?? chapter['chapter'] ?? (index + 1)}";
 
                 return Column(
                   children: [
                     ListTile(
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 5),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 5,
+                      ),
                       leading: CircleAvatar(
                         backgroundColor: avatarBgColor,
                         child: Text(
                           number,
                           style: TextStyle(
-                            color: avatarTextColor, 
+                            color: avatarTextColor,
                             fontWeight: FontWeight.bold,
                             fontSize: 14,
                           ),
@@ -123,10 +153,14 @@ class _EGWTableOfContentsScreenState extends State<EGWTableOfContentsScreen> {
                         title,
                         style: TextStyle(
                           fontWeight: FontWeight.w600,
-                          color: textColor, 
+                          color: textColor,
                         ),
                       ),
-                      trailing: Icon(Icons.arrow_forward_ios, size: 14, color: iconColor),
+                      trailing: Icon(
+                        Icons.arrow_forward_ios,
+                        size: 14,
+                        color: iconColor,
+                      ),
                       onTap: () {
                         Navigator.push(
                           context,
@@ -139,7 +173,11 @@ class _EGWTableOfContentsScreenState extends State<EGWTableOfContentsScreen> {
                         );
                       },
                     ),
-                    Divider(height: 1, indent: 70, color: isDark ? Colors.grey[800] : Colors.grey[300]), 
+                    Divider(
+                      height: 1,
+                      indent: 70,
+                      color: isDark ? Colors.grey[800] : Colors.grey[300],
+                    ),
                   ],
                 );
               },
@@ -189,7 +227,7 @@ class EGWBookSearchDelegate extends SearchDelegate {
 
       // Parsing Logic
       String rawContent = chapter['content'] ?? "";
-      
+
       var parsed = _parseHtmlContent(rawContent);
       String fullCleanText = parsed['text'];
       List<RangeStyle> fullBoldRanges = parsed['boldRanges'];
@@ -199,7 +237,7 @@ class EGWBookSearchDelegate extends SearchDelegate {
 
       for (String paragraph in hardParagraphs) {
         if (paragraph.trim().isEmpty) {
-          currentGlobalOffset += paragraph.length + 2; 
+          currentGlobalOffset += paragraph.length + 2;
           continue;
         }
 
@@ -229,37 +267,55 @@ class EGWBookSearchDelegate extends SearchDelegate {
 
           RegExp sentenceSplit = RegExp(r'(?<=[.?!])\s+');
           List<String> sentences = chunk.split(sentenceSplit);
-          
+
           if (sentences.length <= 8) {
             // This is one item
-            _checkAndAddResult(results, chunk, globalItemIndex, chapter['title'], lowerQuery);
+            _checkAndAddResult(
+              results,
+              chunk,
+              globalItemIndex,
+              chapter['title'],
+              lowerQuery,
+            );
             globalItemIndex++;
           } else {
-             // Chop it up
-             StringBuffer buffer = StringBuffer();
-             int sentenceCount = 0;
-             for (String s in sentences) {
-                 buffer.write(s.trim());
-                 buffer.write(" "); 
-                 sentenceCount++;
-                 
-                 if (sentenceCount >= 8 || buffer.length > 800) {
-                   String subChunk = buffer.toString().trim();
-                   _checkAndAddResult(results, subChunk, globalItemIndex, chapter['title'], lowerQuery);
-                   globalItemIndex++;
-                   
-                   buffer.clear();
-                   sentenceCount = 0;
-                 }
-             }
-             if (buffer.isNotEmpty) {
-               String subChunk = buffer.toString().trim();
-               _checkAndAddResult(results, subChunk, globalItemIndex, chapter['title'], lowerQuery);
-               globalItemIndex++;
-             }
+            // Chop it up
+            StringBuffer buffer = StringBuffer();
+            int sentenceCount = 0;
+            for (String s in sentences) {
+              buffer.write(s.trim());
+              buffer.write(" ");
+              sentenceCount++;
+
+              if (sentenceCount >= 8 || buffer.length > 800) {
+                String subChunk = buffer.toString().trim();
+                _checkAndAddResult(
+                  results,
+                  subChunk,
+                  globalItemIndex,
+                  chapter['title'],
+                  lowerQuery,
+                );
+                globalItemIndex++;
+
+                buffer.clear();
+                sentenceCount = 0;
+              }
+            }
+            if (buffer.isNotEmpty) {
+              String subChunk = buffer.toString().trim();
+              _checkAndAddResult(
+                results,
+                subChunk,
+                globalItemIndex,
+                chapter['title'],
+                lowerQuery,
+              );
+              globalItemIndex++;
+            }
           }
         }
-        currentGlobalOffset += paragraph.length + 2; 
+        currentGlobalOffset += paragraph.length + 2;
       }
     }
 
@@ -272,7 +328,10 @@ class EGWBookSearchDelegate extends SearchDelegate {
       itemBuilder: (context, index) {
         final result = results[index];
         return ListTile(
-          title: Text(result['chapterTitle'], style: const TextStyle(fontWeight: FontWeight.bold)),
+          title: Text(
+            result['chapterTitle'],
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
           subtitle: Text(result['snippet']),
           onTap: () {
             // Pass the PRECISE calculated index
@@ -281,7 +340,7 @@ class EGWBookSearchDelegate extends SearchDelegate {
               MaterialPageRoute(
                 builder: (context) => EGWBookDetailScreen(
                   bookMeta: bookMeta,
-                  initialIndex: result['initialIndex'], 
+                  initialIndex: result['initialIndex'],
                   searchQuery: query,
                 ),
               ),
@@ -293,20 +352,21 @@ class EGWBookSearchDelegate extends SearchDelegate {
   }
 
   void _checkAndAddResult(
-    List<Map<String, dynamic>> results, 
-    String text, 
-    int index, 
-    String title, 
-    String lowerQuery
+    List<Map<String, dynamic>> results,
+    String text,
+    int index,
+    String title,
+    String lowerQuery,
   ) {
     if (text.toLowerCase().contains(lowerQuery)) {
       int matchIndex = text.toLowerCase().indexOf(lowerQuery);
       int start = (matchIndex - 20).clamp(0, text.length);
       int end = (matchIndex + 60).clamp(0, text.length);
-      String snippet = "...${text.substring(start, end).replaceAll('\n', ' ')}...";
+      String snippet =
+          "...${text.substring(start, end).replaceAll('\n', ' ')}...";
 
       results.add({
-        'initialIndex': index, 
+        'initialIndex': index,
         'chapterTitle': title,
         'snippet': snippet,
       });
@@ -318,14 +378,14 @@ class EGWBookSearchDelegate extends SearchDelegate {
     String processed = rawHtml
         .replaceAll('<br>', '\n')
         .replaceAll('<br/>', '\n')
-        .replaceAll(RegExp(r'\n\s*\n'), '\n\n'); 
+        .replaceAll(RegExp(r'\n\s*\n'), '\n\n');
 
     List<RangeStyle> boldRanges = [];
     StringBuffer cleanBuffer = StringBuffer();
     RegExp boldExp = RegExp(r'<b>(.*?)</b>', dotAll: true);
-    
+
     String remaining = processed;
-    while(remaining.isNotEmpty) {
+    while (remaining.isNotEmpty) {
       Match? match = boldExp.firstMatch(remaining);
       if (match != null) {
         cleanBuffer.write(remaining.substring(0, match.start));
@@ -340,10 +400,7 @@ class EGWBookSearchDelegate extends SearchDelegate {
       }
     }
 
-    return {
-      'text': cleanBuffer.toString(),
-      'boldRanges': boldRanges,
-    };
+    return {'text': cleanBuffer.toString(), 'boldRanges': boldRanges};
   }
 }
 
@@ -354,5 +411,10 @@ class RangeStyle {
   final bool isBold;
   final Color? backgroundColor;
 
-  RangeStyle({required this.start, required this.end, this.isBold = false, this.backgroundColor});
+  RangeStyle({
+    required this.start,
+    required this.end,
+    this.isBold = false,
+    this.backgroundColor,
+  });
 }

@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:hive_flutter/hive_flutter.dart';
 import '../providers/favorites_provider.dart';
 import '../providers/theme_provider.dart';
 import '../models/book_meta.dart';
@@ -23,14 +25,151 @@ class EGWLibraryScreen extends ConsumerStatefulWidget {
 
 class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
   final EgwApiService _apiService = EgwApiService();
-  
+  static const String _egwManifestPrefix = 'egw_download_manifest_';
+
   List<BookMeta> _allBooks = [];
   bool _isLoading = true;
+  Set<String> _downloadedBooks = {};
+  Set<String> _downloadingBooks = {};
+  Set<String> _pausedBooks = {};
+  Set<String> _stopRequestedBooks = {};
+  Map<String, double> _downloadProgress = {};
+  Map<String, Map<String, dynamic>> _downloadManifests = {};
 
   @override
   void initState() {
     super.initState();
+    _loadDownloadedStatus();
     _fetchLibrary();
+  }
+
+  Future<void> _loadDownloadedStatus() async {
+    final Box cacheBox = await Hive.openBox('devotionals_cache');
+    final Set<String> completed = {};
+    final Map<String, Map<String, dynamic>> manifests = {};
+
+    for (final dynamic key in cacheBox.keys) {
+      if (key is! String || !key.startsWith(_egwManifestPrefix)) continue;
+      final dynamic rawManifest = cacheBox.get(key);
+      if (rawManifest is! Map) continue;
+      final String bookId = key.substring(_egwManifestPrefix.length);
+      final manifest = Map<String, dynamic>.from(rawManifest);
+      manifests[bookId] = manifest;
+      if (manifest['isComplete'] == true) {
+        completed.add(bookId);
+      }
+    }
+
+    if (mounted) {
+      setState(() {
+        _downloadedBooks = completed;
+        _downloadManifests = manifests;
+      });
+    }
+  }
+
+  List<Map<String, dynamic>> _flattenTocEntries(List<dynamic> source) {
+    final List<Map<String, dynamic>> flat = [];
+    final Set<String> seen = {};
+
+    void visit(dynamic node) {
+      if (node is! Map) return;
+      final item = Map<String, dynamic>.from(node);
+      final title = (item['title'] ?? "").toString().trim();
+      final hasAnyId =
+          item['id'] != null ||
+          item['para_id'] != null ||
+          item['chapter_id'] != null;
+      if (title.isNotEmpty || hasAnyId) {
+        final k =
+            "$title|${item['id'] ?? ''}|${item['para_id'] ?? ''}|${item['chapter_id'] ?? ''}";
+        if (!seen.contains(k)) {
+          seen.add(k);
+          flat.add(item);
+        }
+      }
+      for (final value in item.values) {
+        if (value is Map) {
+          visit(value);
+        } else if (value is List) {
+          for (final c in value) {
+            visit(c);
+          }
+        }
+      }
+    }
+
+    for (final entry in source) {
+      visit(entry);
+    }
+    return flat;
+  }
+
+  int _extractChapterId(Map<String, dynamic> item) {
+    int chapterId = 0;
+    if (item['id'] != null) {
+      chapterId = int.tryParse(item['id'].toString()) ?? 0;
+    }
+    if (chapterId == 0 && item['para_id'] != null) {
+      final pId = item['para_id'].toString();
+      if (pId.contains('.')) {
+        chapterId = int.tryParse(pId.split('.').last) ?? 0;
+      } else {
+        chapterId = int.tryParse(pId) ?? 0;
+      }
+    }
+    if (chapterId == 0 && item['chapter_id'] != null) {
+      chapterId = int.tryParse(item['chapter_id'].toString()) ?? 0;
+    }
+    if (chapterId == 0 && item['puborder'] != null) {
+      chapterId = int.tryParse(item['puborder'].toString()) ?? 0;
+    }
+    return chapterId;
+  }
+
+  bool _isValidChapterContent(String rawHtml) {
+    final content = rawHtml.trim();
+    if (content.isEmpty) return false;
+    final lower = content.toLowerCase();
+    return !lower.startsWith('error ') &&
+        !lower.contains('chapter request failed') &&
+        !lower.contains('connection error') &&
+        !lower.contains('no text content found.');
+  }
+
+  Future<String> _fetchChapterWithRetry(
+    String bookId,
+    int chapterId, {
+    int retries = 2,
+  }) async {
+    int attempt = 0;
+    while (true) {
+      try {
+        return await _apiService.fetchChapterContent(bookId, chapterId);
+      } catch (e) {
+        if (attempt >= retries) rethrow;
+        await Future.delayed(Duration(milliseconds: 400 * (attempt + 1)));
+        attempt++;
+      }
+    }
+  }
+
+  void _pauseDownload(String bookId) {
+    if (!_downloadingBooks.contains(bookId)) return;
+    setState(() => _pausedBooks.add(bookId));
+  }
+
+  void _resumeDownload(String bookId) {
+    if (!_downloadingBooks.contains(bookId)) return;
+    setState(() => _pausedBooks.remove(bookId));
+  }
+
+  void _stopDownload(String bookId) {
+    if (!_downloadingBooks.contains(bookId)) return;
+    setState(() {
+      _stopRequestedBooks.add(bookId);
+      _pausedBooks.remove(bookId);
+    });
   }
 
   /// 📡 Fetch Books from API and convert to BookMeta
@@ -45,7 +184,7 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
       // 2. Convert JSON to BookMeta
       List<BookMeta> mappedBooks = apiBooks.map((json) {
         String code = json['code'] ?? '';
-        
+
         // Map 'code' to local asset image if available
         // Ensure you have images like 'assets/images/egw/SC.jpg'
         String coverPath = "assets/images/egw/$code.jpg";
@@ -56,8 +195,8 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
           author: "Ellen G. White",
           coverImage: coverPath,
           // ✅ EMPTY filePath tells DetailScreen to use API fetching
-          filePath: "", 
-          tags: [code], 
+          filePath: "",
+          tags: [code],
         );
       }).toList();
 
@@ -73,11 +212,395 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
     }
   }
 
+  Future<bool> _hasNetworkConnection() async {
+    final List<ConnectivityResult> results = await Connectivity()
+        .checkConnectivity();
+    return !results.contains(ConnectivityResult.none);
+  }
+
+  Future<bool> _hasOfflineDataForBook(String bookId) async {
+    if (_downloadedBooks.contains(bookId)) return true;
+    final manifest = _downloadManifests[bookId];
+    if (manifest != null && (manifest['downloadedCount'] ?? 0) > 0) return true;
+
+    final Box cacheBox = await Hive.openBox('devotionals_cache');
+    if (cacheBox.containsKey('egw_toc_list_$bookId')) return true;
+    final chapterPrefix = 'egw_${bookId}_chap_';
+    for (final dynamic key in cacheBox.keys) {
+      if (key is! String) continue;
+      if (key.startsWith(chapterPrefix)) return true;
+    }
+    return false;
+  }
+
+  Future<void> _showOfflineNoDataModal(BookMeta book) async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text("Internet Required"),
+        content: Text(
+          "You're offline and ${book.title} is not downloaded yet.\n\n"
+          "Connect to internet, then download this book for offline reading.",
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text("Close"),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openBookIfAvailable(
+    BookMeta book, {
+    required bool isDownloading,
+    required bool isPaused,
+    required bool isDownloaded,
+    required bool isPartial,
+  }) async {
+    final hasOfflineData = await _hasOfflineDataForBook(book.id);
+    if (hasOfflineData || await _hasNetworkConnection()) {
+      if (!mounted) return;
+      AnalyticsService().logReadEgw(
+        bookTitle: book.title,
+        chapterTitle: "Table of Contents",
+      );
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => EGWTableOfContentsScreen(bookMeta: book),
+        ),
+      );
+      return;
+    }
+    await _showOfflineNoDataModal(book);
+    await _showDownloadOptions(
+      book,
+      isDownloading: isDownloading,
+      isPaused: isPaused,
+      isDownloaded: isDownloaded,
+      isPartial: isPartial,
+    );
+  }
+
+  Future<void> _showDownloadOptions(
+    BookMeta book, {
+    required bool isDownloading,
+    required bool isPaused,
+    required bool isDownloaded,
+    required bool isPartial,
+  }) async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!isDownloading)
+              ListTile(
+                leading: Icon(isPartial ? Icons.play_arrow : Icons.download),
+                title: Text(isPartial ? "Continue Download" : "Download"),
+                onTap: () => Navigator.pop(context, "start"),
+              ),
+            if (isDownloading && !isPaused)
+              ListTile(
+                leading: const Icon(Icons.pause_circle_outline),
+                title: const Text("Pause Download"),
+                onTap: () => Navigator.pop(context, "pause"),
+              ),
+            if (isDownloading && isPaused)
+              ListTile(
+                leading: const Icon(Icons.play_circle_outline),
+                title: const Text("Resume Download"),
+                onTap: () => Navigator.pop(context, "resume"),
+              ),
+            if (isDownloading)
+              ListTile(
+                leading: const Icon(
+                  Icons.stop_circle_outlined,
+                  color: Colors.red,
+                ),
+                title: const Text("Stop Download"),
+                onTap: () => Navigator.pop(context, "stop"),
+              ),
+            if (!isDownloading && (isDownloaded || isPartial))
+              ListTile(
+                leading: const Icon(Icons.delete_outline, color: Colors.red),
+                title: const Text("Delete Download"),
+                onTap: () => Navigator.pop(context, "delete"),
+              ),
+          ],
+        ),
+      ),
+    );
+
+    switch (action) {
+      case "start":
+        _downloadBookContent(book);
+        break;
+      case "pause":
+        _pauseDownload(book.id);
+        break;
+      case "resume":
+        _resumeDownload(book.id);
+        break;
+      case "stop":
+        _stopDownload(book.id);
+        break;
+      case "delete":
+        _deleteBookDownloads(book);
+        break;
+    }
+  }
+
+  Future<void> _deleteBookDownloads(BookMeta book) async {
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text("Delete Offline Download?"),
+        content: Text("Remove cached chapters for ${book.title}?"),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text("Cancel"),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text("Delete"),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    final Box cacheBox = await Hive.openBox('devotionals_cache');
+    final List<dynamic> keysToDelete = [];
+    final chapterPrefix = 'egw_${book.id}_chap_';
+    for (final dynamic key in cacheBox.keys) {
+      if (key is! String) continue;
+      if (key == 'egw_toc_list_${book.id}' ||
+          key == '$_egwManifestPrefix${book.id}' ||
+          key.startsWith(chapterPrefix)) {
+        keysToDelete.add(key);
+      }
+    }
+    for (final key in keysToDelete) {
+      await cacheBox.delete(key);
+    }
+    if (mounted) {
+      setState(() {
+        _downloadedBooks.remove(book.id);
+        _downloadingBooks.remove(book.id);
+        _pausedBooks.remove(book.id);
+        _stopRequestedBooks.remove(book.id);
+        _downloadProgress.remove(book.id);
+        _downloadManifests.remove(book.id);
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text("${book.title} offline download removed."),
+          backgroundColor: Colors.blueGrey,
+        ),
+      );
+    }
+  }
+
+  Future<void> _deleteAllEgwDownloads() async {
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text("Delete All EGW Downloads?"),
+        content: const Text(
+          "This will remove all offline EGW content from this device.",
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text("Cancel"),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text("Delete All"),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    final Box cacheBox = await Hive.openBox('devotionals_cache');
+    final List<dynamic> keysToDelete = [];
+
+    for (final dynamic key in cacheBox.keys) {
+      if (key is! String) continue;
+      if (key.startsWith('egw_toc_list_') ||
+          key.startsWith(_egwManifestPrefix) ||
+          key.startsWith('egw_')) {
+        keysToDelete.add(key);
+      }
+    }
+
+    for (final key in keysToDelete) {
+      await cacheBox.delete(key);
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _downloadedBooks.clear();
+      _downloadingBooks.clear();
+      _pausedBooks.clear();
+      _stopRequestedBooks.clear();
+      _downloadProgress.clear();
+      _downloadManifests.clear();
+    });
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text("All EGW offline downloads removed."),
+        backgroundColor: Colors.blueGrey,
+      ),
+    );
+  }
+
+  Future<void> _downloadBookContent(BookMeta book) async {
+    if (_downloadingBooks.contains(book.id) ||
+        _downloadedBooks.contains(book.id)) {
+      return;
+    }
+
+    setState(() {
+      _downloadingBooks.add(book.id);
+      _downloadProgress[book.id] = 0.0;
+    });
+
+    try {
+      final toc = await _apiService.fetchTableOfContents(book.id);
+      if (toc.isEmpty) throw Exception("Could not fetch TOC.");
+
+      final Box cacheBox = await Hive.openBox('devotionals_cache');
+      await cacheBox.put('egw_toc_list_${book.id}', jsonEncode(toc));
+      final flatToc = _flattenTocEntries(toc);
+      final validRows = flatToc
+          .where((row) => _extractChapterId(row) != 0)
+          .toList();
+      final int totalRows = validRows.length;
+      int downloaded = 0;
+      int failed = 0;
+      int unresolved = 0;
+      int processed = 0;
+      final List<int> failedChapterIds = [];
+
+      for (final row in flatToc) {
+        while (_pausedBooks.contains(book.id) &&
+            !_stopRequestedBooks.contains(book.id)) {
+          await Future.delayed(const Duration(milliseconds: 250));
+        }
+        if (_stopRequestedBooks.contains(book.id)) break;
+
+        final chapterId = _extractChapterId(row);
+        if (chapterId == 0) {
+          unresolved++;
+          continue;
+        }
+
+        final keyChap = 'egw_${book.id}_chap_$chapterId';
+        if (cacheBox.containsKey(keyChap)) {
+          downloaded++;
+        } else {
+          try {
+            final raw = await _fetchChapterWithRetry(book.id, chapterId);
+            if (!_isValidChapterContent(raw))
+              throw Exception("Invalid chapter payload");
+            await cacheBox.put(keyChap, {
+              'title': (row['title'] ?? "Chapter $chapterId").toString(),
+              'content': raw,
+            });
+            downloaded++;
+          } catch (_) {
+            failed++;
+            failedChapterIds.add(chapterId);
+          }
+        }
+
+        processed++;
+        if (mounted) {
+          setState(() {
+            _downloadProgress[book.id] = totalRows == 0
+                ? 0.0
+                : processed / totalRows;
+          });
+        }
+      }
+
+      final wasStopped = _stopRequestedBooks.contains(book.id);
+      final isComplete = !wasStopped && totalRows > 0 && failed == 0;
+      final manifest = <String, dynamic>{
+        'bookId': book.id,
+        'bookTitle': book.title,
+        'downloadedCount': downloaded,
+        'failedCount': failed,
+        'unresolvedCount': unresolved,
+        'totalChapters': totalRows,
+        'failedChapterIds': failedChapterIds,
+        'stopped': wasStopped,
+        'isComplete': isComplete,
+        'updatedAt': DateTime.now().toIso8601String(),
+      };
+      await cacheBox.put('$_egwManifestPrefix${book.id}', manifest);
+      if (isComplete) {
+        _downloadedBooks.add(book.id);
+      } else {
+        _downloadedBooks.remove(book.id);
+      }
+      _downloadManifests[book.id] = manifest;
+
+      if (mounted && !wasStopped) {
+        setState(() => _downloadProgress[book.id] = 1.0);
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              wasStopped
+                  ? "${book.title}: download stopped."
+                  : isComplete
+                  ? "${book.title} downloaded for offline reading."
+                  : "${book.title}: downloaded $downloaded/$totalRows, failed $failed.",
+            ),
+            backgroundColor: wasStopped
+                ? Colors.blueGrey
+                : (isComplete ? Colors.green : Colors.orange),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("Download interrupted. Check your connection."),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _downloadingBooks.remove(book.id);
+          _pausedBooks.remove(book.id);
+          _stopRequestedBooks.remove(book.id);
+          _downloadProgress.remove(book.id);
+        });
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final themeMode = ref.watch(themeProvider);
-    final isDark = themeMode == ThemeMode.dark ||
-        (themeMode == ThemeMode.system && MediaQuery.of(context).platformBrightness == Brightness.dark);
+    final isDark =
+        themeMode == ThemeMode.dark ||
+        (themeMode == ThemeMode.system &&
+            MediaQuery.of(context).platformBrightness == Brightness.dark);
 
     final favorites = ref.watch(favoritesProvider);
     final showOnlyFavorites = ref.watch(showFavoritesOnlyProvider);
@@ -102,11 +625,13 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
       },
       child: Scaffold(
         appBar: AppBar(
-          title: Text(showOnlyFavorites ? "Favorite Books" : "Spirit of Prophecy"),
+          title: Text(
+            showOnlyFavorites ? "Favorite Books" : "Spirit of Prophecy",
+          ),
           centerTitle: true,
           backgroundColor: isDark ? null : const Color(0xFF06275C),
           foregroundColor: isDark ? null : Colors.white,
-          
+
           leading: showOnlyFavorites
               ? IconButton(
                   icon: const Icon(Icons.arrow_back),
@@ -115,12 +640,21 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
                   },
                 )
               : null,
-          
+
           actions: [
             IconButton(
-              icon: Icon(showOnlyFavorites ? Icons.bookmark : Icons.bookmark_border),
+              icon: const Icon(Icons.delete_sweep_outlined),
+              tooltip: "Delete All Downloads",
+              onPressed: _deleteAllEgwDownloads,
+            ),
+            IconButton(
+              icon: Icon(
+                showOnlyFavorites ? Icons.bookmark : Icons.bookmark_border,
+              ),
               tooltip: "Filter Favorites",
-              onPressed: () => ref.read(showFavoritesOnlyProvider.notifier).state = !showOnlyFavorites,
+              onPressed: () =>
+                  ref.read(showFavoritesOnlyProvider.notifier).state =
+                      !showOnlyFavorites,
             ),
             IconButton(
               icon: Icon(isDark ? Icons.light_mode : Icons.dark_mode),
@@ -140,49 +674,59 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
           ],
         ),
         body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1200),
-                child: displayedBooks.isEmpty
-                    ? Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(Icons.library_books, size: 60, color: Colors.grey[400]),
-                            const SizedBox(height: 10),
-                            Text(
-                              showOnlyFavorites ? "No favorites yet." : "No books found.",
-                              style: const TextStyle(fontSize: 16, color: Colors.grey),
-                            ),
-                            if (!showOnlyFavorites)
-                              TextButton(
-                                onPressed: _fetchLibrary, 
-                                child: const Text("Retry Connection")
-                              )
-                          ],
+            ? const Center(child: CircularProgressIndicator())
+            : Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1200),
+                  child: displayedBooks.isEmpty
+                      ? Center(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.library_books,
+                                size: 60,
+                                color: Colors.grey[400],
+                              ),
+                              const SizedBox(height: 10),
+                              Text(
+                                showOnlyFavorites
+                                    ? "No favorites yet."
+                                    : "No books found.",
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  color: Colors.grey,
+                                ),
+                              ),
+                              if (!showOnlyFavorites)
+                                TextButton(
+                                  onPressed: _fetchLibrary,
+                                  child: const Text("Retry Connection"),
+                                ),
+                            ],
+                          ),
+                        )
+                      : GridView.builder(
+                          padding: const EdgeInsets.all(16),
+                          gridDelegate:
+                              SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: columnCount,
+                                childAspectRatio: aspectRatio,
+                                crossAxisSpacing: 15,
+                                mainAxisSpacing: 15,
+                              ),
+                          itemCount: displayedBooks.length,
+                          itemBuilder: (context, index) {
+                            return _buildBookTile(
+                              context,
+                              ref,
+                              displayedBooks[index],
+                              isDark,
+                            );
+                          },
                         ),
-                      )
-                    : GridView.builder(
-                        padding: const EdgeInsets.all(16),
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: columnCount,
-                          childAspectRatio: aspectRatio,
-                          crossAxisSpacing: 15,
-                          mainAxisSpacing: 15,
-                        ),
-                        itemCount: displayedBooks.length,
-                        itemBuilder: (context, index) {
-                          return _buildBookTile(
-                            context,
-                            ref,
-                            displayedBooks[index],
-                            isDark,
-                          );
-                        },
-                      ),
+                ),
               ),
-            ),
       ),
     );
   }
@@ -195,23 +739,28 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
   ) {
     final favorites = ref.watch(favoritesProvider);
     final isFavorited = favorites.contains(book.id);
+    final bool isDownloaded = _downloadedBooks.contains(book.id);
+    final bool isDownloading = _downloadingBooks.contains(book.id);
+    final bool isPaused = _pausedBooks.contains(book.id);
+    final manifest = _downloadManifests[book.id];
+    final bool isPartial =
+        !isDownloaded &&
+        manifest != null &&
+        ((manifest['downloadedCount'] ?? 0) > 0 ||
+            (manifest['failedCount'] ?? 0) > 0);
+    final String? statusLabel = isPaused
+        ? "Paused"
+        : (isDownloading ? "Downloading" : (isPartial ? "Partial" : null));
+    final double progress = _downloadProgress[book.id] ?? 0.0;
 
     return GestureDetector(
-      onTap: () {
-        // ✅ ANALYTICS: Track opening
-        AnalyticsService().logReadEgw(
-          bookTitle: book.title,
-          chapterTitle: "Table of Contents",
-        );
-
-        // ✅ FIX: Navigate to TABLE OF CONTENTS, not directly to the book
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => EGWTableOfContentsScreen(bookMeta: book),
-          ),
-        );
-      },
+      onTap: () => _openBookIfAvailable(
+        book,
+        isDownloading: isDownloading,
+        isPaused: isPaused,
+        isDownloaded: isDownloaded,
+        isPartial: isPartial,
+      ),
       child: Stack(
         children: [
           Container(
@@ -231,7 +780,9 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
               children: [
                 Expanded(
                   child: ClipRRect(
-                    borderRadius: const BorderRadius.vertical(top: Radius.circular(8)),
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(8),
+                    ),
                     child: Image.asset(
                       book.coverImage,
                       fit: BoxFit.cover,
@@ -244,9 +795,9 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
                               child: Text(
                                 book.tags.isNotEmpty ? book.tags.first : "EGW",
                                 style: const TextStyle(
-                                  color: Colors.white70, 
+                                  color: Colors.white70,
                                   fontWeight: FontWeight.bold,
-                                  fontSize: 24
+                                  fontSize: 24,
                                 ),
                               ),
                             ),
@@ -273,11 +824,100 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
               ],
             ),
           ),
+          if (statusLabel != null)
+            Positioned(
+              top: 4,
+              left: 4,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: statusLabel == "Paused"
+                      ? Colors.orange.withOpacity(0.9)
+                      : (statusLabel == "Downloading"
+                            ? Colors.teal.withOpacity(0.9)
+                            : Colors.blueGrey.withOpacity(0.9)),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  statusLabel,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+          Positioned(
+            top: 4,
+            right: 32,
+            child: GestureDetector(
+              onTap: () {
+                _showDownloadOptions(
+                  book,
+                  isDownloading: isDownloading,
+                  isPaused: isPaused,
+                  isDownloaded: isDownloaded,
+                  isPartial: isPartial,
+                );
+              },
+              child: Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: Colors.black.withOpacity(0.6),
+                  shape: BoxShape.circle,
+                ),
+                child: isDownloading
+                    ? Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              value: progress > 0 ? progress : null,
+                              strokeWidth: 2.2,
+                              color: isPaused
+                                  ? Colors.orangeAccent
+                                  : Colors.greenAccent,
+                            ),
+                          ),
+                          isPaused
+                              ? const Icon(
+                                  Icons.pause,
+                                  size: 10,
+                                  color: Colors.white,
+                                )
+                              : Text(
+                                  "${(progress * 100).toInt()}",
+                                  style: const TextStyle(
+                                    fontSize: 7,
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                        ],
+                      )
+                    : Icon(
+                        isDownloaded
+                            ? Icons.check_circle
+                            : (isPartial
+                                  ? Icons.warning_amber_rounded
+                                  : Icons.cloud_download),
+                        size: 16,
+                        color: isDownloaded
+                            ? Colors.greenAccent
+                            : (isPartial ? Colors.orangeAccent : Colors.white),
+                      ),
+              ),
+            ),
+          ),
           Positioned(
             top: 4,
             right: 4,
             child: GestureDetector(
-              onTap: () => ref.read(favoritesProvider.notifier).toggleFavorite(book.id),
+              onTap: () =>
+                  ref.read(favoritesProvider.notifier).toggleFavorite(book.id),
               child: Container(
                 padding: const EdgeInsets.all(4),
                 decoration: BoxDecoration(
@@ -338,17 +978,28 @@ class EGWSearchDelegate extends SearchDelegate {
             final BookMeta book = result['book'];
             final String chapterTitle = result['chapterTitle'];
             final String snippet = result['snippet'];
-            
+
             final int chapterIdx = result['chapterIndex'];
             final int localIdx = result['localIndex'];
 
             return ListTile(
-              leading: Image.asset(book.coverImage, width: 30, fit: BoxFit.cover, errorBuilder: (_,__,___)=> const Icon(Icons.book)),
+              leading: Image.asset(
+                book.coverImage,
+                width: 30,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => const Icon(Icons.book),
+              ),
               title: Text(book.title),
               subtitle: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(chapterTitle, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                  Text(
+                    chapterTitle,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12,
+                    ),
+                  ),
                   Text(snippet, maxLines: 2, overflow: TextOverflow.ellipsis),
                 ],
               ),
@@ -359,8 +1010,8 @@ class EGWSearchDelegate extends SearchDelegate {
                   MaterialPageRoute(
                     builder: (context) => EGWBookDetailScreen(
                       bookMeta: book,
-                      initialChapterIndex: chapterIdx, 
-                      initialIndex: localIdx,          
+                      initialChapterIndex: chapterIdx,
+                      initialIndex: localIdx,
                       searchQuery: query,
                     ),
                   ),
@@ -395,13 +1046,18 @@ class EGWSearchDelegate extends SearchDelegate {
               itemBuilder: (context, index) {
                 final book = results[index];
                 return ListTile(
-                  leading: Image.asset(book.coverImage, width: 30, errorBuilder: (_,__,___)=> const Icon(Icons.book)),
+                  leading: Image.asset(
+                    book.coverImage,
+                    width: 30,
+                    errorBuilder: (_, __, ___) => const Icon(Icons.book),
+                  ),
                   title: Text(book.title),
                   onTap: () {
                     Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (context) => EGWBookDetailScreen(bookMeta: book),
+                        builder: (context) =>
+                            EGWBookDetailScreen(bookMeta: book),
                       ),
                     );
                   },
@@ -409,7 +1065,7 @@ class EGWSearchDelegate extends SearchDelegate {
               },
             ),
           ),
-        ] else 
+        ] else
           const Padding(
             padding: EdgeInsets.all(20.0),
             child: Text("Press 'Enter' to search inside book content."),
@@ -423,14 +1079,14 @@ class EGWSearchDelegate extends SearchDelegate {
     String processed = rawHtml
         .replaceAll('<br>', '\n')
         .replaceAll('<br/>', '\n')
-        .replaceAll(RegExp(r'\n\s*\n'), '\n\n'); 
+        .replaceAll(RegExp(r'\n\s*\n'), '\n\n');
 
     List<RangeStyle> boldRanges = [];
     StringBuffer cleanBuffer = StringBuffer();
     RegExp boldExp = RegExp(r'<b>(.*?)</b>', dotAll: true);
-    
+
     String remaining = processed;
-    while(remaining.isNotEmpty) {
+    while (remaining.isNotEmpty) {
       Match? match = boldExp.firstMatch(remaining);
       if (match != null) {
         cleanBuffer.write(remaining.substring(0, match.start));
@@ -445,29 +1101,38 @@ class EGWSearchDelegate extends SearchDelegate {
       }
     }
 
-    return {
-      'text': cleanBuffer.toString(),
-      'boldRanges': boldRanges,
-    };
+    return {'text': cleanBuffer.toString(), 'boldRanges': boldRanges};
   }
 
-  void _addResult(List<Map<String, dynamic>> list, String text, int localIndex, String chapterTitle, BookMeta book, String query, int chapterIndex) {
+  void _addResult(
+    List<Map<String, dynamic>> list,
+    String text,
+    int localIndex,
+    String chapterTitle,
+    BookMeta book,
+    String query,
+    int chapterIndex,
+  ) {
     int matchIndex = text.toLowerCase().indexOf(query);
     int start = (matchIndex - 20).clamp(0, text.length);
     int end = (matchIndex + query.length + 50).clamp(0, text.length);
-    String snippet = "...${text.substring(start, end).replaceAll('\n', ' ')}...";
+    String snippet =
+        "...${text.substring(start, end).replaceAll('\n', ' ')}...";
 
     list.add({
       'book': book,
       'chapterTitle': chapterTitle,
       'snippet': snippet,
-      'chapterIndex': chapterIndex, 
-      'localIndex': localIndex,     
+      'chapterIndex': chapterIndex,
+      'localIndex': localIndex,
     });
   }
 
   // --- UPDATED SEARCH LOGIC ---
-  Future<List<Map<String, dynamic>>> _searchAllBooks(BuildContext context, String query) async {
+  Future<List<Map<String, dynamic>>> _searchAllBooks(
+    BuildContext context,
+    String query,
+  ) async {
     List<Map<String, dynamic>> searchResults = [];
     String lowerQuery = query.toLowerCase();
 
@@ -499,7 +1164,7 @@ class EGWSearchDelegate extends SearchDelegate {
           String title = chapters[i]['title'] ?? "";
 
           // Reset Local Index for every chapter (matches Detail Screen logic)
-          int localItemIndex = 0; 
+          int localItemIndex = 0;
           localItemIndex++; // Header is item 0
 
           var parsed = _parseHtmlContent(rawContent);
@@ -511,7 +1176,7 @@ class EGWSearchDelegate extends SearchDelegate {
 
           for (String paragraph in hardParagraphs) {
             if (paragraph.trim().isEmpty) {
-              currentGlobalOffset += paragraph.length + 2; 
+              currentGlobalOffset += paragraph.length + 2;
               continue;
             }
 
@@ -529,7 +1194,9 @@ class EGWSearchDelegate extends SearchDelegate {
             List<String> boldSplitChunks = [];
             int previousSplit = 0;
             for (int point in splitPoints) {
-              boldSplitChunks.add(paragraph.substring(previousSplit, point).trim());
+              boldSplitChunks.add(
+                paragraph.substring(previousSplit, point).trim(),
+              );
               previousSplit = point;
             }
             boldSplitChunks.add(paragraph.substring(previousSplit).trim());
@@ -539,40 +1206,64 @@ class EGWSearchDelegate extends SearchDelegate {
 
               RegExp sentenceSplit = RegExp(r'(?<=[.?!])\s+');
               List<String> sentences = chunk.split(sentenceSplit);
-              
+
               if (sentences.length <= 8) {
                 if (chunk.toLowerCase().contains(lowerQuery)) {
-                  _addResult(searchResults, chunk, localItemIndex, title, book, lowerQuery, i);
+                  _addResult(
+                    searchResults,
+                    chunk,
+                    localItemIndex,
+                    title,
+                    book,
+                    lowerQuery,
+                    i,
+                  );
                 }
-                localItemIndex++; 
+                localItemIndex++;
               } else {
                 StringBuffer buffer = StringBuffer();
                 int sentenceCount = 0;
                 for (String s in sentences) {
-                   buffer.write(s.trim());
-                   buffer.write(" "); 
-                   sentenceCount++;
-                   
-                   if (sentenceCount >= 8 || buffer.length > 800) {
-                     String subChunk = buffer.toString().trim();
-                     if (subChunk.toLowerCase().contains(lowerQuery)) {
-                        _addResult(searchResults, subChunk, localItemIndex, title, book, lowerQuery, i);
-                     }
-                     localItemIndex++; 
-                     buffer.clear();
-                     sentenceCount = 0;
-                   }
+                  buffer.write(s.trim());
+                  buffer.write(" ");
+                  sentenceCount++;
+
+                  if (sentenceCount >= 8 || buffer.length > 800) {
+                    String subChunk = buffer.toString().trim();
+                    if (subChunk.toLowerCase().contains(lowerQuery)) {
+                      _addResult(
+                        searchResults,
+                        subChunk,
+                        localItemIndex,
+                        title,
+                        book,
+                        lowerQuery,
+                        i,
+                      );
+                    }
+                    localItemIndex++;
+                    buffer.clear();
+                    sentenceCount = 0;
+                  }
                 }
                 if (buffer.isNotEmpty) {
                   String subChunk = buffer.toString().trim();
                   if (subChunk.toLowerCase().contains(lowerQuery)) {
-                     _addResult(searchResults, subChunk, localItemIndex, title, book, lowerQuery, i);
+                    _addResult(
+                      searchResults,
+                      subChunk,
+                      localItemIndex,
+                      title,
+                      book,
+                      lowerQuery,
+                      i,
+                    );
                   }
-                  localItemIndex++; 
+                  localItemIndex++;
                 }
               }
             }
-            currentGlobalOffset += paragraph.length + 2; 
+            currentGlobalOffset += paragraph.length + 2;
           }
         }
       } catch (e) {

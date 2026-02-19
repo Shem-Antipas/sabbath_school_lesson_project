@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:flutter/material.dart';
+
 class EgwApiService {
   // 🔑 1. CREDENTIALS
   static const String _clientId = '7ggQQELwFANXUdXUaXsNCGA4GVtLvgiD';
-  static const String _clientSecret = 'bJvrvszA1RcWUsAnzV9DUyLDc4k5Qw2ohBUYb4zx2Desk7Z1sSQkLv4MrnY58Gav5Cwq7M4hn2ExVsacbrZtFsNLWc8EuT2P';
+  static const String _clientSecret =
+      'bJvrvszA1RcWUsAnzV9DUyLDc4k5Qw2ohBUYb4zx2Desk7Z1sSQkLv4MrnY58Gav5Cwq7M4hn2ExVsacbrZtFsNLWc8EuT2P';
 
   // 🌐 2. ENDPOINTS
   static const String _authUrl = "https://cpanel.egwwritings.org/connect/token";
@@ -32,19 +34,15 @@ class EgwApiService {
     'CS', // Counsels on Stewardship
     'MB', // Thoughts from the Mount of Blessing
     // Testimonies Series (1-9)
-    '1T', '2T', '3T', '4T', '5T', '6T', '7T', '8T', '9T', 
+    '1T', '2T', '3T', '4T', '5T', '6T', '7T', '8T', '9T',
     'LDE', // Last Day Events
-    'MM',  // Medical Ministry
+    'MM', // Medical Ministry
     'MYP', // Messages to Young People
+    'NL', // A New Life (Revival and Beyond)
     'ChS', // Christian Service
-    'EW',  // Early Writings
-    'DD',  // Darkness Before Dawn
+    'EW', // Early Writings
+    'DD', // Darkness Before Dawn
   ];
-  static const List<String> _devotionalCodes = [
-    'AG', 'CTr', 'CC', 'FLB', 'HP', 'LHU', 'Mar', 'ML', 
-    'NL', 'OHC', 'RC', 'TDG', 'TMK', 'UL', 'YRP', 'OFC',
-  ];
-
   // 💾 CACHE
   String? _accessToken;
   DateTime? _tokenExpiry;
@@ -54,44 +52,56 @@ class EgwApiService {
   /// ---------------------------------------------------------
   Future<List<dynamic>> fetchBooks({String language = 'en'}) async {
     try {
-      final token = await _getAccessToken();
+      print("📡 Fetching Library with pagination...");
+      final Set<String> allowedCodes = _libraryBookCodes
+          .map((c) => c.toUpperCase())
+          .toSet();
 
-      // We ask for a higher limit (500) to ensure we grab all your specific books
-      // from the main list so we can filter them effectively.
-      final uri = Uri.parse('$_baseUrl/content/books');
-      print("📡 Fetching Library...");
+      final List<dynamic> allBooks = [];
+      String? nextUrl = '$_baseUrl/content/books?lang=$language&limit=100';
 
-      final response = await http.get(
-        uri.replace(queryParameters: {
-          'lang': language, 
-          'limit': '500' 
-        }),
-        headers: {
-          'Authorization': 'Bearer $token',
-          'Accept': 'application/json',
-        },
-      );
+      while (nextUrl != null) {
+        final token = await _getAccessToken();
+        final response = await http.get(
+          Uri.parse(nextUrl),
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Accept': 'application/json',
+          },
+        );
 
-      if (response.statusCode == 200) {
-        final data = json.decode(response.body);
-        
-        if (data['results'] != null) {
-          final List<dynamic> allBooks = data['results'];
-          
-          // ✅ FILTERING LOGIC
-          final filteredBooks = allBooks.where((book) {
-            final String? code = book['code'];
-            // Keep book ONLY if its code is in your _libraryBookCodes list
-            return code != null && _libraryBookCodes.contains(code);
-          }).toList();
-
-          print("✅ Filtered Library: Found ${filteredBooks.length} matching books.");
-          return filteredBooks;
+        if (response.statusCode != 200) {
+          print("❌ Error fetching books page: ${response.statusCode}");
+          break;
         }
+
+        final data = json.decode(response.body);
+        List<dynamic> pageBooks = [];
+        if (data is List) {
+          pageBooks = data;
+          nextUrl = null;
+        } else if (data['results'] != null) {
+          pageBooks = data['results'];
+          nextUrl = data['next']?.toString();
+        } else if (data['rows'] != null) {
+          pageBooks = data['rows'];
+          nextUrl = data['next']?.toString();
+        } else {
+          break;
+        }
+
+        allBooks.addAll(pageBooks);
       }
-      
-      print("❌ Error fetching books: ${response.statusCode}");
-      return [];
+
+      final filteredBooks = allBooks.where((book) {
+        final code = (book['code'] ?? '').toString().toUpperCase();
+        return allowedCodes.contains(code);
+      }).toList();
+
+      print(
+        "✅ Filtered Library: Found ${filteredBooks.length} matching books.",
+      );
+      return filteredBooks;
     } catch (e) {
       print("❌ Network Error: $e");
       return [];
@@ -104,40 +114,80 @@ class EgwApiService {
     try {
       final token = await _getAccessToken();
       List<dynamic> allToc = [];
-      
-      // Start with the first page
-      String? nextUrl = '$_baseUrl/content/books/$bookId/toc?limit=100';
-      
+      const int pageSize = 100;
+      int offset = 0;
+      String? nextUrl = '$_baseUrl/content/books/$bookId/toc?limit=$pageSize';
+      final Set<String> seenPageFingerprints = {};
+
       print("📡 Fetching TOC for book $bookId...");
 
       while (nextUrl != null) {
         final uri = Uri.parse(nextUrl);
+
         final response = await http.get(
           uri,
-          headers: {'Authorization': 'Bearer $token', 'Accept': 'application/json'},
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Accept': 'application/json',
+          },
         );
 
-        if (response.statusCode == 200) {
-          final data = json.decode(response.body);
-          
-          if (data is List) {
-            allToc.addAll(data);
-            break; // Flat list, no pagination needed
-          } else if (data['results'] != null) {
-            allToc.addAll(data['results']);
-            nextUrl = data['next']; // Grab the URL for the next 100 items
-          } else if (data['rows'] != null) {
-            allToc.addAll(data['rows']);
-            nextUrl = data['next'];
-          } else {
-            break;
-          }
-        } else {
+        if (response.statusCode != 200) {
           print("❌ Error fetching TOC page: ${response.statusCode}");
           break;
         }
+
+        final dynamic data = json.decode(response.body);
+        List<dynamic> pageItems = [];
+        String? serverNext;
+
+        if (data is List) {
+          pageItems = data;
+        } else if (data['results'] != null) {
+          pageItems = data['results'];
+          serverNext = data['next']?.toString();
+        } else if (data['rows'] != null) {
+          pageItems = data['rows'];
+          serverNext = data['next']?.toString();
+        } else {
+          break;
+        }
+
+        if (pageItems.isEmpty) {
+          break;
+        }
+
+        final String fingerprint = pageItems
+            .take(5)
+            .map((e) => e.toString())
+            .join('|');
+        if (fingerprint.isNotEmpty &&
+            seenPageFingerprints.contains(fingerprint)) {
+          break;
+        }
+        if (fingerprint.isNotEmpty) {
+          seenPageFingerprints.add(fingerprint);
+        }
+
+        allToc.addAll(pageItems);
+
+        if (serverNext != null && serverNext.isNotEmpty) {
+          nextUrl = serverNext;
+          continue;
+        }
+
+        // Fallback pagination when endpoint omits "next"
+        if (pageItems.length < pageSize) {
+          break;
+        }
+        offset += pageItems.length;
+        if (offset > 5000) {
+          break;
+        }
+        nextUrl =
+            '$_baseUrl/content/books/$bookId/toc?limit=$pageSize&offset=$offset';
       }
-      
+
       print("✅ Finished fetching TOC. Total chapters found: ${allToc.length}");
       return allToc;
     } catch (e) {
@@ -145,31 +195,41 @@ class EgwApiService {
       return [];
     }
   }
+
   /// ---------------------------------------------------------
   Future<String> fetchChapterContent(dynamic bookId, int chapterNum) async {
     try {
       final token = await _getAccessToken();
-      final uri = Uri.parse('$_baseUrl/content/books/$bookId/chapter/$chapterNum');
-      
+      final uri = Uri.parse(
+        '$_baseUrl/content/books/$bookId/chapter/$chapterNum',
+      );
+
       print("📡 Fetching Chapter content: $uri");
 
       final response = await http.get(
         uri,
-        headers: {'Authorization': 'Bearer $token', 'Accept': 'application/json'},
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Accept': 'application/json',
+        },
       );
 
-      if (response.statusCode == 200) {
-        final data = json.decode(response.body);
-        if (data is Map && data['content'] != null) return data['content'];
-        if (data is List) return data.map((p) => p['content'] ?? '').join('\n\n');
-        if (data['results'] != null) {
-          return (data['results'] as List).map((p) => p['content'] ?? '').join('\n\n');
-        }
-        return "No text content found.";
+      if (response.statusCode != 200) {
+        throw Exception("Chapter request failed (${response.statusCode})");
       }
-      return "Error ${response.statusCode}";
+
+      final data = json.decode(response.body);
+      if (data is Map && data['content'] != null) return data['content'];
+      if (data is List) return data.map((p) => p['content'] ?? '').join('\n\n');
+      if (data['results'] != null) {
+        return (data['results'] as List)
+            .map((p) => p['content'] ?? '')
+            .join('\n\n');
+      }
+
+      throw Exception("No text content found.");
     } catch (e) {
-      return "Connection Error: $e";
+      throw Exception("Connection error: $e");
     }
   }
 
@@ -177,8 +237,8 @@ class EgwApiService {
   /// 🔐 AUTHENTICATION (Internal)
   /// ---------------------------------------------------------
   Future<String> _getAccessToken() async {
-    if (_accessToken != null && 
-        _tokenExpiry != null && 
+    if (_accessToken != null &&
+        _tokenExpiry != null &&
         DateTime.now().isBefore(_tokenExpiry!)) {
       return _accessToken!;
     }
@@ -202,6 +262,7 @@ class EgwApiService {
     }
     throw Exception("Auth Failed: ${response.statusCode}");
   }
+
   Future<List<dynamic>> fetchFolderContent(int folderId) async {
     try {
       // 1. Get the same token used for books
@@ -209,7 +270,7 @@ class EgwApiService {
 
       // 2. Use the primary API endpoint for folders
       final uri = Uri.parse('$_baseUrl/content/folders/$folderId');
-      
+
       print("📡 Fetching Folder $folderId content...");
 
       final response = await http.get(
@@ -222,7 +283,7 @@ class EgwApiService {
 
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
-        
+
         // The API returns folder items inside the 'results' key
         if (data['results'] != null) {
           return data['results'];
@@ -240,41 +301,34 @@ class EgwApiService {
     }
   }
 
-  Future<List<dynamic>> _fetchFolderBackup(int folderId) async {
-    final url = Uri.parse('$_baseUrl/content/folders/$folderId');
-    final response = await http.get(url);
-    if (response.statusCode == 200) {
-      final data = json.decode(response.body);
-      return data['content'] ?? [];
-    }
-    return [];
-  }
   Future<List<dynamic>> fetchAllDevotionals() async {
     print('📖 Fetching Devotional Books with Pagination...');
 
     // 1. Define your Allowlist
     const List<String> devotionalCodes = [
-      'AG', 'CTr', 'CC', 'FLB', 'HP', 'LHU', 'Mar', 'ML', 
-      'NL', 'OHC', 'RC', 'TDG', 'TMK', 'UL', 'YRP', 'OFC',
+      'AG', 'CTR', 'CC', 'FLB', 'HP', 'LHU', 'MAR', 'ML',
+      'OHC', 'RC', 'TDG', 'TMK', 'UL', 'YRP', 'OFC',
       // Add any missing codes here
     ];
 
     List<dynamic> allBooks = [];
-    String? nextUrl = '$_baseUrl/content/books?lang=en&limit=100'; // Start with 100 per page
+    String? nextUrl =
+        '$_baseUrl/content/books?lang=en&limit=100'; // Start with 100 per page
 
     try {
       // 2. Loop until there are no more pages
       while (nextUrl != null) {
+        final currentUrl = nextUrl;
         // Rate limit protection (polite to the server)
-        await Future.delayed(const Duration(milliseconds: 100)); 
+        await Future.delayed(const Duration(milliseconds: 100));
 
         final token = await _getAccessToken();
-        
+
         // Ensure we print what we are fetching
         print("📡 Fetching: $nextUrl");
 
         final response = await http.get(
-          Uri.parse(nextUrl!),
+          Uri.parse(currentUrl),
           headers: {
             'Authorization': 'Bearer $token',
             'Accept': 'application/json',
@@ -297,12 +351,14 @@ class EgwApiService {
         }
 
         allBooks.addAll(pageBooks);
-        
+
         // 4. Check for Next Page
         // The API returns a 'next' field with the URL for the next page, or null if done.
-        nextUrl = data['next']; 
-        
-        print('   → Loaded ${pageBooks.length} books (Total: ${allBooks.length})');
+        nextUrl = data['next'];
+
+        print(
+          '   → Loaded ${pageBooks.length} books (Total: ${allBooks.length})',
+        );
       }
 
       print("✅ Finished fetching. Total Library Size: ${allBooks.length}");
@@ -315,7 +371,6 @@ class EgwApiService {
 
       print('✅ Filtered down to ${devotionals.length} devotionals.');
       return devotionals;
-
     } catch (e) {
       print('❌ Error in pagination loop: $e');
       return [];

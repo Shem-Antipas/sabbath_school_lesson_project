@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:hive_flutter/hive_flutter.dart';
 import '../models/book_meta.dart';
 import '../services/egw_api_service.dart';
 
@@ -50,20 +51,20 @@ class UserHighlight {
   });
 
   Map<String, dynamic> toJson() => {
-        'chapterIndex': chapterIndex,
-        'itemIndex': itemIndex,
-        'startOffset': startOffset,
-        'endOffset': endOffset,
-        'colorHex': colorHex,
-      };
+    'chapterIndex': chapterIndex,
+    'itemIndex': itemIndex,
+    'startOffset': startOffset,
+    'endOffset': endOffset,
+    'colorHex': colorHex,
+  };
 
   factory UserHighlight.fromJson(Map<String, dynamic> json) => UserHighlight(
-        chapterIndex: json['chapterIndex'] ?? 0,
-        itemIndex: json['itemIndex'],
-        startOffset: json['startOffset'],
-        endOffset: json['endOffset'],
-        colorHex: json['colorHex'] ?? "0xFF81C784",
-      );
+    chapterIndex: json['chapterIndex'] ?? 0,
+    itemIndex: json['itemIndex'],
+    startOffset: json['startOffset'],
+    endOffset: json['endOffset'],
+    colorHex: json['colorHex'] ?? "0xFF81C784",
+  );
 }
 
 class RangeStyle {
@@ -102,14 +103,14 @@ class EGWBookDetailScreen extends StatefulWidget {
 class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
   // --- STATE VARIABLES ---
   List<BookItem> _currentViewItems = [];
-  
+
   // Data Sources
-  List<Chapter> _localChapters = []; 
-  List<dynamic> _apiToc = []; 
+  List<Chapter> _localChapters = [];
+  List<dynamic> _apiToc = [];
 
   // API Service & Cache
   final EgwApiService _apiService = EgwApiService();
-  final Map<int, Chapter> _apiChapterCache = {}; 
+  final Map<int, Chapter> _apiChapterCache = {};
 
   bool _isLoading = true;
   int _currentChapterIndex = 0;
@@ -121,7 +122,8 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
   int? _focusedItemIndex;
 
   final ItemScrollController _itemScrollController = ItemScrollController();
-  final ItemPositionsListener _itemPositionsListener = ItemPositionsListener.create();
+  final ItemPositionsListener _itemPositionsListener =
+      ItemPositionsListener.create();
 
   final FlutterTts flutterTts = FlutterTts();
   bool _isSpeaking = false;
@@ -136,6 +138,7 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
 
   final ValueNotifier<bool> _playingNotifier = ValueNotifier(false);
   final ValueNotifier<double> _progressNotifier = ValueNotifier(0.0);
+  static const Color _appBlue = Color(0xFF06275C);
 
   @override
   void initState() {
@@ -167,7 +170,9 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
 
   Future<void> _loadLocalBookData() async {
     try {
-      final String response = await rootBundle.loadString(widget.bookMeta.filePath);
+      final String response = await rootBundle.loadString(
+        widget.bookMeta.filePath,
+      );
       final Map<String, dynamic> data = json.decode(response);
       final List<dynamic> chapterList = data['chapters'];
 
@@ -186,13 +191,19 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
 
       if (widget.initialChapterIndex == 0 && widget.initialIndex == 0) {
         final prefs = await SharedPreferences.getInstance();
-        _currentChapterIndex = prefs.getInt('last_read_chapter_${widget.bookMeta.id}') ?? 0;
+        _currentChapterIndex =
+            prefs.getInt('last_read_chapter_${widget.bookMeta.id}') ?? 0;
       }
 
-      await _loadChapterIntoView(_currentChapterIndex, resetScroll: widget.initialIndex == 0);
+      await _loadChapterIntoView(
+        _currentChapterIndex,
+        resetScroll: widget.initialIndex == 0,
+      );
 
       if (widget.initialIndex > 0) {
-        WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToIndex(widget.initialIndex));
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _scrollToIndex(widget.initialIndex),
+        );
       }
     } catch (e) {
       debugPrint("Local Load Error: $e");
@@ -202,11 +213,36 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
 
   Future<void> _initApiBook() async {
     try {
-      final toc = await _apiService.fetchTableOfContents(widget.bookMeta.id);
-      if (mounted) {
-        setState(() { _apiToc = toc; });
+      final Box cacheBox = await Hive.openBox('devotionals_cache');
+      final String tocKey = 'egw_toc_list_${widget.bookMeta.id}';
+      List<dynamic> toc = [];
+
+      if (cacheBox.containsKey(tocKey)) {
+        final dynamic cached = cacheBox.get(tocKey);
+        if (cached is String) {
+          final decoded = jsonDecode(cached);
+          if (decoded is List) toc = decoded;
+        } else if (cached is List) {
+          toc = cached;
+        }
       }
-      await _loadChapterIntoView(_currentChapterIndex, resetScroll: widget.initialIndex == 0);
+
+      if (toc.isEmpty) {
+        toc = await _apiService.fetchTableOfContents(widget.bookMeta.id);
+        if (toc.isNotEmpty) {
+          await cacheBox.put(tocKey, jsonEncode(toc));
+        }
+      }
+
+      if (mounted) {
+        setState(() {
+          _apiToc = toc;
+        });
+      }
+      await _loadChapterIntoView(
+        _currentChapterIndex,
+        resetScroll: widget.initialIndex == 0,
+      );
 
       if (widget.initialIndex > 0) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -219,8 +255,34 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     }
   }
 
+  int _extractApiChapterNumberFromTocRow(
+    Map<String, dynamic> row,
+    int fallback,
+  ) {
+    int apiChapterNum = fallback;
+    if (row['id'] != null) {
+      apiChapterNum = int.tryParse(row['id'].toString()) ?? apiChapterNum;
+    } else if (row['para_id'] != null) {
+      final pId = row['para_id'].toString();
+      if (pId.contains('.')) {
+        apiChapterNum = int.tryParse(pId.split('.').last) ?? apiChapterNum;
+      } else {
+        apiChapterNum = int.tryParse(pId) ?? apiChapterNum;
+      }
+    } else if (row['chapter_id'] != null) {
+      apiChapterNum =
+          int.tryParse(row['chapter_id'].toString()) ?? apiChapterNum;
+    } else if (row['puborder'] != null) {
+      apiChapterNum = int.tryParse(row['puborder'].toString()) ?? apiChapterNum;
+    }
+    return apiChapterNum;
+  }
+
   // ✅ FIXED: Prioritize Database ID over Sequence Number
-  Future<void> _loadChapterIntoView(int chapterIndex, {bool resetScroll = true}) async {
+  Future<void> _loadChapterIntoView(
+    int chapterIndex, {
+    bool resetScroll = true,
+  }) async {
     await _stop();
     setState(() => _isLoading = true);
 
@@ -231,7 +293,7 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       if (chapterIndex >= 0 && chapterIndex < _localChapters.length) {
         chapter = _localChapters[chapterIndex];
       }
-    } 
+    }
     // B. API SOURCE
     else {
       if (_apiChapterCache.containsKey(chapterIndex)) {
@@ -239,45 +301,54 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       } else {
         try {
           // Default fallback (visual index)
-          int apiChapterNum = chapterIndex + 1; 
+          int apiChapterNum = chapterIndex + 1;
           String title = "Chapter $apiChapterNum";
 
           if (_apiToc.isNotEmpty && chapterIndex < _apiToc.length) {
             final row = _apiToc[chapterIndex];
             title = row['title'] ?? title;
 
-            debugPrint("👉 TOC ROW: $row"); 
-
-            // --- SMOKING GUN FIX: EXTRACT ID FROM PARA_ID ---
-            
-            // 1. Try explicit 'id' (if available)
-            if (row['id'] != null) {
-               apiChapterNum = int.tryParse(row['id'].toString()) ?? apiChapterNum;
-            } 
-            // 2. Try 'para_id' (The Key Fix!)
-            // Example: "127.22" -> We extract "22"
-            else if (row['para_id'] != null) {
-               String pId = row['para_id'].toString();
-               if (pId.contains('.')) {
-                 // Split "127.22" and take "22"
-                 apiChapterNum = int.tryParse(pId.split('.')[1]) ?? apiChapterNum;
-               } else {
-                 apiChapterNum = int.tryParse(pId) ?? apiChapterNum;
-               }
-            }
-            // 3. Fallback to 'puborder' if para_id fails
-            else if (row['puborder'] != null) {
-               apiChapterNum = int.tryParse(row['puborder'].toString()) ?? apiChapterNum;
-            }
+            debugPrint("👉 TOC ROW: $row");
+            apiChapterNum = _extractApiChapterNumberFromTocRow(
+              Map<String, dynamic>.from(row),
+              apiChapterNum,
+            );
           }
 
-          debugPrint("🚀 FETCHING CORRECTED API ID: $apiChapterNum"); // Should now say 22
+          final Box cacheBox = await Hive.openBox('devotionals_cache');
+          final String cacheKey =
+              'egw_${widget.bookMeta.id}_chap_$apiChapterNum';
+          final dynamic cachedChapter = cacheBox.get(cacheKey);
+          String content;
+          String cachedTitle = title;
 
-          final content = await _apiService.fetchChapterContent(widget.bookMeta.id, apiChapterNum);
-          
+          if (cachedChapter is Map) {
+            final map = Map<String, dynamic>.from(cachedChapter);
+            content = (map['content'] ?? "").toString();
+            if (content.isEmpty) {
+              content = await _apiService.fetchChapterContent(
+                widget.bookMeta.id,
+                apiChapterNum,
+              );
+              await cacheBox.put(cacheKey, {
+                'title': title,
+                'content': content,
+              });
+            } else {
+              cachedTitle = (map['title'] ?? title).toString();
+            }
+          } else {
+            debugPrint("🚀 FETCHING CORRECTED API ID: $apiChapterNum");
+            content = await _apiService.fetchChapterContent(
+              widget.bookMeta.id,
+              apiChapterNum,
+            );
+            await cacheBox.put(cacheKey, {'title': title, 'content': content});
+          }
+
           chapter = Chapter(
             number: apiChapterNum,
-            title: title,
+            title: cachedTitle,
             content: content,
           );
           _apiChapterCache[chapterIndex] = chapter;
@@ -293,7 +364,7 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     }
 
     // C. PROCESS CONTENT
-    await Future.delayed(const Duration(milliseconds: 50)); 
+    await Future.delayed(const Duration(milliseconds: 50));
     List<BookItem> tempItems = [];
 
     tempItems.add(
@@ -308,9 +379,124 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     var parsed = _parseHtmlContent(chapter.content);
     String fullCleanText = parsed['text'];
     List<RangeStyle> fullBoldRanges = parsed['boldRanges'];
-    
+
+    // Remove duplicated chapter title from body if it appears near the top.
+    final String normalizedTitle = _normalizeHeading(chapter.title);
+    List<String> bodyParas = fullCleanText
+        .split('\n\n')
+        .where((p) => p.trim().isNotEmpty)
+        .toList();
+    if (bodyParas.isNotEmpty && normalizedTitle.isNotEmpty) {
+      final int scanLimit = bodyParas.length < 6 ? bodyParas.length : 6;
+      for (int i = scanLimit - 1; i >= 0; i--) {
+        final String paraNorm = _normalizeHeading(bodyParas[i]);
+        final bool isDuplicate =
+            paraNorm == normalizedTitle ||
+            paraNorm.contains(normalizedTitle) ||
+            normalizedTitle.contains(paraNorm);
+        if (isDuplicate) {
+          bodyParas.removeAt(i);
+        }
+      }
+      fullCleanText = bodyParas.join('\n\n');
+      // Bold offsets no longer align after paragraph removal.
+      fullBoldRanges = [];
+    }
+
     List<String> hardParagraphs = fullCleanText.split('\n\n');
     int currentGlobalOffset = 0;
+
+    void addChunkSmart(String chunkText) {
+      final String chunk = chunkText.trim();
+      if (chunk.isEmpty) return;
+
+      // If a chunk starts with a heading-like line, emit it separately and bold it.
+      final List<String> lines = chunk
+          .split('\n')
+          .map((l) => l.trim())
+          .where((l) => l.isNotEmpty)
+          .toList();
+
+      if (lines.length > 1 && _looksLikeTopicHeading(lines.first)) {
+        _addContentItem(tempItems, lines.first, chapterIndex);
+        final String rest = lines.sublist(1).join(' ').trim();
+        if (rest.isNotEmpty) {
+          addChunkSmart(rest);
+        }
+        return;
+      }
+
+      // Paragraph-start heading fragments ending with dash:
+      // Handles "Heading- text" and "Heading—Text".
+      final Match? leadingDashedHeading = RegExp(
+        r"^([A-Z][A-Za-z0-9 ,;:'()]{2,90}[—-])(?=\s*[A-Z])",
+      ).firstMatch(chunk);
+      if (leadingDashedHeading != null) {
+        final String heading = leadingDashedHeading.group(1)!.trim();
+        final String plainHeading = heading
+            .replaceAll(RegExp(r'[—-]\s*$'), '')
+            .trim();
+        final int headingWords = plainHeading.isEmpty
+            ? 0
+            : plainHeading.split(RegExp(r'\s+')).length;
+        if (headingWords >= 2 && headingWords <= 12) {
+          final bool isStructuredHead = RegExp(
+            r'^\s*(section|chapter|part|book)\s+(?:\d+|[ivxlcdm]+)\b',
+            caseSensitive: false,
+          ).hasMatch(plainHeading);
+
+          if (isStructuredHead) {
+            final String remainder = chunk
+                .substring(leadingDashedHeading.end)
+                .trimLeft();
+            final Match? nextHead = RegExp(
+              r"^([A-Z][A-Za-z0-9 ,;:'()]{1,80})",
+            ).firstMatch(remainder);
+            if (nextHead != null) {
+              final String combined = "$heading${nextHead.group(1)!.trim()}";
+              _addContentItem(tempItems, combined, chapterIndex);
+              final String rest = remainder.substring(nextHead.end).trimLeft();
+              if (rest.isNotEmpty) {
+                addChunkSmart(rest);
+              }
+              return;
+            }
+          }
+
+          _addContentItem(tempItems, heading, chapterIndex);
+          final String rest = chunk
+              .substring(leadingDashedHeading.end)
+              .trimLeft();
+          if (rest.isNotEmpty) {
+            addChunkSmart(rest);
+          }
+          return;
+        }
+      }
+
+      RegExp sentenceSplit = RegExp(r'(?<=[.?!])\s+');
+      List<String> sentences = chunk.split(sentenceSplit);
+
+      if (sentences.length <= 8) {
+        _addContentItem(tempItems, chunk, chapterIndex);
+      } else {
+        StringBuffer buffer = StringBuffer();
+        int sentenceCount = 0;
+        for (String s in sentences) {
+          buffer.write(s.trim());
+          buffer.write(" ");
+          sentenceCount++;
+          if (sentenceCount >= 8 || buffer.length > 800) {
+            _addContentItem(tempItems, buffer.toString().trim(), chapterIndex);
+            buffer.clear();
+            sentenceCount = 0;
+          }
+        }
+        if (buffer.isNotEmpty) {
+          _addContentItem(tempItems, buffer.toString().trim(), chapterIndex);
+        }
+      }
+    }
 
     for (String paragraph in hardParagraphs) {
       if (paragraph.trim().isEmpty) {
@@ -337,29 +523,7 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       boldSplitChunks.add(paragraph.substring(previousSplit).trim());
 
       for (String chunk in boldSplitChunks) {
-        if (chunk.isEmpty) continue;
-        RegExp sentenceSplit = RegExp(r'(?<=[.?!])\s+');
-        List<String> sentences = chunk.split(sentenceSplit);
-
-        if (sentences.length <= 8) {
-          _addContentItem(tempItems, chunk, chapterIndex);
-        } else {
-          StringBuffer buffer = StringBuffer();
-          int sentenceCount = 0;
-          for (String s in sentences) {
-            buffer.write(s.trim());
-            buffer.write(" ");
-            sentenceCount++;
-            if (sentenceCount >= 8 || buffer.length > 800) {
-              _addContentItem(tempItems, buffer.toString().trim(), chapterIndex);
-              buffer.clear();
-              sentenceCount = 0;
-            }
-          }
-          if (buffer.isNotEmpty) {
-            _addContentItem(tempItems, buffer.toString().trim(), chapterIndex);
-          }
-        }
+        addChunkSmart(chunk);
       }
       currentGlobalOffset += paragraph.length + 2;
     }
@@ -382,7 +546,8 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
         }
       } else {
         final prefs = await SharedPreferences.getInstance();
-        int savedScroll = prefs.getInt('last_read_scroll_${widget.bookMeta.id}') ?? 0;
+        int savedScroll =
+            prefs.getInt('last_read_scroll_${widget.bookMeta.id}') ?? 0;
         if (_itemScrollController.isAttached) {
           _itemScrollController.jumpTo(index: savedScroll);
         }
@@ -392,23 +557,78 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
 
   void _addContentItem(List<BookItem> items, String text, int chapterIndex) {
     if (text.isEmpty) return;
-    items.add(BookItem(
-      type: ItemType.content,
-      text: text,
-      chapterIndex: chapterIndex,
-      boldRanges: [], 
-    ));
+    final List<RangeStyle> ranges = [];
+    if (_looksLikeTopicHeading(text)) {
+      ranges.add(RangeStyle(start: 0, end: text.length, isBold: true));
+    }
+    items.add(
+      BookItem(
+        type: ItemType.content,
+        text: text,
+        chapterIndex: chapterIndex,
+        boldRanges: ranges,
+      ),
+    );
+  }
+
+  String _normalizeHeading(String input) {
+    return input
+        .toLowerCase()
+        .replaceAll(RegExp(r'<[^>]*>'), '')
+        .replaceAll(RegExp(r'[\s\u00A0]+'), ' ')
+        .replaceAll(RegExp(r"[^a-z0-9 ]"), '')
+        .trim();
+  }
+
+  bool _looksLikeTopicHeading(String text) {
+    final line = text.trim();
+    if (line.isEmpty) return false;
+    // Treat short trailing-dash lines as headings, e.g. "The Sweetest Type of Heaven-"
+    if (RegExp(r'^.{3,90}[—-]\s*$').hasMatch(line)) {
+      final words = line
+          .replaceAll(RegExp(r'[—-]\s*$'), '')
+          .trim()
+          .split(RegExp(r'\s+'));
+      if (words.length >= 2 && words.length <= 12) {
+        return true;
+      }
+    }
+    if (RegExp(
+      r'^\s*(chapter|section|part|book)\s+(?:\d+|[ivxlcdm]+)\b',
+      caseSensitive: false,
+    ).hasMatch(line)) {
+      return true;
+    }
+    if (line.length > 120) return false;
+    if (line.contains('\n')) return false;
+    if (RegExp(r'[.!?]$').hasMatch(line)) return false;
+    final words = line.split(RegExp(r'\s+'));
+    if (words.length < 2 || words.length > 10) return false;
+    return RegExp(r"^[A-Z0-9][A-Za-z0-9,;:\-' ]+$").hasMatch(line);
   }
 
   // ✅ FIXED: Robust HTML Cleaner
   Map<String, dynamic> _parseHtmlContent(String rawHtml) {
     String processed = rawHtml
+        .replaceAll(
+          RegExp(r'<sup[^>]*>.*?<\/sup>', caseSensitive: false, dotAll: true),
+          '',
+        )
+        .replaceAll(RegExp(r'<\/h[1-6]>', caseSensitive: false), '\n\n')
+        .replaceAll(RegExp(r'<h[1-6][^>]*>', caseSensitive: false), '')
         .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
         .replaceAll(RegExp(r'<\/p>', caseSensitive: false), '\n\n')
+        .replaceAll(RegExp(r'<\/div>', caseSensitive: false), '\n\n')
         .replaceAll(RegExp(r'\n\s*\n'), '\n\n');
 
-    processed = processed.replaceAll(RegExp(r'<b>', caseSensitive: false), '[[[BOLD]]]');
-    processed = processed.replaceAll(RegExp(r'<\/b>', caseSensitive: false), '[[[END_BOLD]]]');
+    processed = processed.replaceAll(
+      RegExp(r'<b>', caseSensitive: false),
+      '[[[BOLD]]]',
+    );
+    processed = processed.replaceAll(
+      RegExp(r'<\/b>', caseSensitive: false),
+      '[[[END_BOLD]]]',
+    );
 
     processed = processed.replaceAll(RegExp(r'<[^>]*>'), '');
 
@@ -445,8 +665,9 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
         break;
       }
     }
-    
-    return {'text': cleanBuffer.toString().trim(), 'boldRanges': boldRanges};
+
+    String cleanText = cleanBuffer.toString().trim();
+    return {'text': cleanText, 'boldRanges': boldRanges};
   }
 
   void _navigateToChapter(int index) {
@@ -454,7 +675,8 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     if (widget.bookMeta.filePath.isNotEmpty) {
       if (index >= 0 && index < _localChapters.length) canNavigate = true;
     } else {
-      if (index >= 0 && (_apiToc.isEmpty || index < _apiToc.length)) canNavigate = true;
+      if (index >= 0 && (_apiToc.isEmpty || index < _apiToc.length))
+        canNavigate = true;
     }
 
     if (canNavigate) {
@@ -474,7 +696,8 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
         if (_itemScrollController.isAttached) {
           _itemScrollController.jumpTo(index: index);
           timer.cancel();
-        } else if (timer.tick > 20) timer.cancel();
+        } else if (timer.tick > 20)
+          timer.cancel();
       });
     }
   }
@@ -508,7 +731,10 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
 
     flutterTts.setStartHandler(() {
       if (mounted) {
-        setState(() { _isSpeaking = true; _isPaused = false; });
+        setState(() {
+          _isSpeaking = true;
+          _isPaused = false;
+        });
         _playingNotifier.value = true;
       }
     });
@@ -520,12 +746,20 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     flutterTts.setErrorHandler((msg) {
       debugPrint("TTS Error: $msg");
       if (mounted) {
-        setState(() { _isSpeaking = false; _isPaused = false; });
+        setState(() {
+          _isSpeaking = false;
+          _isPaused = false;
+        });
         _playingNotifier.value = false;
       }
     });
 
-    flutterTts.setProgressHandler((String text, int start, int end, String word) {
+    flutterTts.setProgressHandler((
+      String text,
+      int start,
+      int end,
+      String word,
+    ) {
       if (mounted) {
         setState(() => _currentChunkProgress = start);
         double rawProgress = (_playedTextLength + start) / _totalTextLength;
@@ -597,9 +831,13 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
         .replaceAll(RegExp(r'<br\s*/?>'), '. ')
         .replaceAll(RegExp(r'<\/p>'), '. ');
     temp = temp.replaceAll(RegExp(r'<[^>]*>'), '');
-    temp = temp.replaceAll('&nbsp;', ' ').replaceAll('&amp;', ' and ')
-        .replaceAll('&quot;', '"').replaceAll('&#8217;', "'")
-        .replaceAll('&#8220;', '"').replaceAll('&#8221;', '"');
+    temp = temp
+        .replaceAll('&nbsp;', ' ')
+        .replaceAll('&amp;', ' and ')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#8217;', "'")
+        .replaceAll('&#8220;', '"')
+        .replaceAll('&#8221;', '"');
     return temp.replaceAll(RegExp(r'\s+'), ' ').trim();
   }
 
@@ -612,8 +850,11 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       _playCurrentChunk();
     } else {
       setState(() {
-        _isSpeaking = false; _isPaused = false;
-        _currentQueueIndex = 0; _playedTextLength = 0; _currentChunkProgress = 0;
+        _isSpeaking = false;
+        _isPaused = false;
+        _currentQueueIndex = 0;
+        _playedTextLength = 0;
+        _currentChunkProgress = 0;
       });
       _playingNotifier.value = false;
       _progressNotifier.value = 0.0;
@@ -632,7 +873,10 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       await _pause();
     } else {
       if (mounted) {
-        setState(() { _isSpeaking = true; _isPaused = false; });
+        setState(() {
+          _isSpeaking = true;
+          _isPaused = false;
+        });
         _playingNotifier.value = true;
       }
       _playCurrentChunk();
@@ -643,8 +887,12 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     await flutterTts.stop();
     if (mounted) {
       setState(() {
-        _isSpeaking = false; _isPaused = false; _showAudioPlayer = false;
-        _currentQueueIndex = 0; _playedTextLength = 0; _currentChunkProgress = 0;
+        _isSpeaking = false;
+        _isPaused = false;
+        _showAudioPlayer = false;
+        _currentQueueIndex = 0;
+        _playedTextLength = 0;
+        _currentChunkProgress = 0;
       });
       _playingNotifier.value = false;
       _progressNotifier.value = 0.0;
@@ -654,7 +902,10 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
   Future<void> _pause() async {
     await flutterTts.pause();
     if (mounted) {
-      setState(() { _isSpeaking = false; _isPaused = true; });
+      setState(() {
+        _isSpeaking = false;
+        _isPaused = true;
+      });
       _playingNotifier.value = false;
     }
   }
@@ -675,7 +926,10 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
 
     final firstVisible = positions
         .where((ItemPosition position) => position.itemTrailingEdge > 0)
-        .reduce((min, position) => position.itemLeadingEdge < min.itemLeadingEdge ? position : min);
+        .reduce(
+          (min, position) =>
+              position.itemLeadingEdge < min.itemLeadingEdge ? position : min,
+        );
 
     int currentIndex = firstVisible.index;
     int totalItems = _currentViewItems.length;
@@ -689,26 +943,41 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
 
   Future<void> _saveLastReadPosition(int scrollIndex) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt('last_read_chapter_${widget.bookMeta.id}', _currentChapterIndex);
+    await prefs.setInt(
+      'last_read_chapter_${widget.bookMeta.id}',
+      _currentChapterIndex,
+    );
     await prefs.setInt('last_read_scroll_${widget.bookMeta.id}', scrollIndex);
   }
 
   Future<void> _loadUserHighlights() async {
     final prefs = await SharedPreferences.getInstance();
-    final String? jsonString = prefs.getString('highlights_${widget.bookMeta.id}');
+    final String? jsonString = prefs.getString(
+      'highlights_${widget.bookMeta.id}',
+    );
     if (jsonString != null) {
       final List<dynamic> jsonList = json.decode(jsonString);
       setState(() {
-        _userHighlights = jsonList.map((j) => UserHighlight.fromJson(j)).toList();
+        _userHighlights = jsonList
+            .map((j) => UserHighlight.fromJson(j))
+            .toList();
       });
     }
   }
 
-  Future<void> _addUserHighlight(int itemIndex, TextSelection selection, String colorHex) async {
+  Future<void> _addUserHighlight(
+    int itemIndex,
+    TextSelection selection,
+    String colorHex,
+  ) async {
     if (!selection.isValid || selection.isCollapsed) return;
-    _userHighlights.removeWhere((h) =>
-        h.chapterIndex == _currentChapterIndex && h.itemIndex == itemIndex &&
-        h.startOffset < selection.end && h.endOffset > selection.start);
+    _userHighlights.removeWhere(
+      (h) =>
+          h.chapterIndex == _currentChapterIndex &&
+          h.itemIndex == itemIndex &&
+          h.startOffset < selection.end &&
+          h.endOffset > selection.start,
+    );
 
     final newHighlight = UserHighlight(
       chapterIndex: _currentChapterIndex,
@@ -724,15 +993,30 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     });
 
     final prefs = await SharedPreferences.getInstance();
-    final String jsonString = json.encode(_userHighlights.map((h) => h.toJson()).toList());
+    final String jsonString = json.encode(
+      _userHighlights.map((h) => h.toJson()).toList(),
+    );
     await prefs.setString('highlights_${widget.bookMeta.id}', jsonString);
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Highlight saved!"), duration: Duration(milliseconds: 800)));
+    if (mounted)
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("Highlight saved!"),
+          duration: Duration(milliseconds: 800),
+        ),
+      );
   }
 
   Future<void> _clearHighlightsForItem(int itemIndex) async {
-    setState(() => _userHighlights.removeWhere((h) => h.itemIndex == itemIndex && h.chapterIndex == _currentChapterIndex));
+    setState(
+      () => _userHighlights.removeWhere(
+        (h) =>
+            h.itemIndex == itemIndex && h.chapterIndex == _currentChapterIndex,
+      ),
+    );
     final prefs = await SharedPreferences.getInstance();
-    final String jsonString = json.encode(_userHighlights.map((h) => h.toJson()).toList());
+    final String jsonString = json.encode(
+      _userHighlights.map((h) => h.toJson()).toList(),
+    );
     await prefs.setString('highlights_${widget.bookMeta.id}', jsonString);
   }
 
@@ -740,10 +1024,10 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    
+
     // ✅ FIX: NON-NULLABLE COLOR FALLBACK
-    final Color appBarColor = isDark 
-        ? (Colors.grey[900] ?? Colors.black) 
+    final Color appBarColor = isDark
+        ? (Colors.grey[900] ?? Colors.black)
         : const Color(0xFF06275C);
 
     return Scaffold(
@@ -752,9 +1036,23 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
         backgroundColor: appBarColor,
         foregroundColor: Colors.white,
         actions: [
-          IconButton(icon: const Icon(Icons.headphones), tooltip: "Listen", onPressed: _prepareAudioPanel),
-          IconButton(icon: const Icon(Icons.format_size), tooltip: "Text Size", onPressed: _showDisplaySettings),
-          Builder(builder: (context) => IconButton(icon: const Icon(Icons.list), tooltip: "Chapters", onPressed: () => Scaffold.of(context).openEndDrawer())),
+          IconButton(
+            icon: const Icon(Icons.headphones),
+            tooltip: "Listen",
+            onPressed: _prepareAudioPanel,
+          ),
+          IconButton(
+            icon: const Icon(Icons.format_size),
+            tooltip: "Text Size",
+            onPressed: _showDisplaySettings,
+          ),
+          Builder(
+            builder: (context) => IconButton(
+              icon: const Icon(Icons.list),
+              tooltip: "Chapters",
+              onPressed: () => Scaffold.of(context).openEndDrawer(),
+            ),
+          ),
         ],
       ),
       endDrawer: _buildDrawer(appBarColor),
@@ -764,28 +1062,38 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
           : Stack(
               children: [
                 ScrollablePositionedList.builder(
-                  padding: _showAudioPlayer ? const EdgeInsets.only(bottom: 90) : EdgeInsets.zero,
+                  padding: _showAudioPlayer
+                      ? const EdgeInsets.only(bottom: 90)
+                      : EdgeInsets.zero,
                   itemScrollController: _itemScrollController,
                   itemPositionsListener: _itemPositionsListener,
                   itemCount: _currentViewItems.length,
                   itemBuilder: (context, index) {
                     final item = _currentViewItems[index];
-                    if (item.type == ItemType.navigation) return _buildNavigationFooter(isDark);
+                    if (item.type == ItemType.navigation)
+                      return _buildNavigationFooter(isDark);
                     return _buildContentItem(context, index, item);
                   },
                 ),
                 Positioned(
-                  right: 0, top: 0, bottom: 0,
+                  right: 0,
+                  top: 0,
+                  bottom: 0,
                   child: Container(
-                    width: 4, color: Colors.transparent,
+                    width: 4,
+                    color: Colors.transparent,
                     child: Align(
                       alignment: Alignment.topCenter,
                       child: FractionallySizedBox(
-                        heightFactor: _chapterProgress == 0 ? 0.01 : _chapterProgress,
+                        heightFactor: _chapterProgress == 0
+                            ? 0.01
+                            : _chapterProgress,
                         widthFactor: 1.0,
                         child: Container(
                           decoration: BoxDecoration(
-                            color: Theme.of(context).colorScheme.primary.withOpacity(0.5),
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.primary.withOpacity(0.5),
                             borderRadius: BorderRadius.circular(2),
                           ),
                         ),
@@ -813,14 +1121,21 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
                     ? NetworkImage(widget.bookMeta.coverImage)
                     : AssetImage(widget.bookMeta.coverImage) as ImageProvider,
                 fit: BoxFit.cover,
-                colorFilter: ColorFilter.mode(Colors.black.withOpacity(0.6), BlendMode.darken),
+                colorFilter: ColorFilter.mode(
+                  Colors.black.withOpacity(0.6),
+                  BlendMode.darken,
+                ),
               ),
             ),
             child: Center(
               child: Text(
                 widget.bookMeta.title,
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ),
           ),
@@ -834,13 +1149,31 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
                 } else {
                   title = _apiToc[index]['title'] ?? "Chapter ${index + 1}";
                 }
-                
+
                 bool isActive = index == _currentChapterIndex;
                 return Container(
-                  color: isActive ? Theme.of(context).colorScheme.primary.withOpacity(0.1) : null,
+                  color: isActive
+                      ? Theme.of(context).colorScheme.primary.withOpacity(0.1)
+                      : null,
                   child: ListTile(
-                    leading: isActive ? Icon(Icons.bookmark, color: Theme.of(context).colorScheme.primary) : null,
-                    title: Text(title, maxLines: 1, style: TextStyle(fontWeight: isActive ? FontWeight.bold : FontWeight.normal, color: isActive ? Theme.of(context).colorScheme.primary : null)),
+                    leading: isActive
+                        ? Icon(
+                            Icons.bookmark,
+                            color: Theme.of(context).colorScheme.primary,
+                          )
+                        : null,
+                    title: Text(
+                      title,
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontWeight: isActive
+                            ? FontWeight.bold
+                            : FontWeight.normal,
+                        color: isActive
+                            ? Theme.of(context).colorScheme.primary
+                            : null,
+                      ),
+                    ),
                     onTap: () {
                       Navigator.pop(context);
                       if (!isActive) _navigateToChapter(index);
@@ -882,7 +1215,9 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
               icon: const Icon(Icons.arrow_forward),
               label: const Text("Next Chapter"),
               style: ElevatedButton.styleFrom(
-                backgroundColor: isDark ? Theme.of(context).colorScheme.primary : const Color(0xFF06275C),
+                backgroundColor: isDark
+                    ? Theme.of(context).colorScheme.primary
+                    : const Color(0xFF06275C),
                 foregroundColor: Colors.white,
               ),
             ),
@@ -894,45 +1229,86 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
   Widget _buildContentItem(BuildContext context, int index, BookItem item) {
     final isHeader = item.type == ItemType.header;
     return Padding(
-      padding: isHeader ? const EdgeInsets.fromLTRB(20, 40, 20, 20) : const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+      padding: isHeader
+          ? const EdgeInsets.fromLTRB(20, 40, 20, 20)
+          : const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
       child: SelectableText.rich(
-        TextSpan(children: _buildComplexText(context, index, item, widget.searchQuery)),
+        TextSpan(
+          children: _buildComplexText(context, index, item, widget.searchQuery),
+        ),
         textAlign: isHeader ? TextAlign.center : TextAlign.justify,
         onSelectionChanged: (selection, cause) {
           _currentSelection = selection;
           _focusedItemIndex = index;
         },
-        contextMenuBuilder: (context, editableTextState) => AdaptiveTextSelectionToolbar(
-          anchors: editableTextState.contextMenuAnchors,
-          children: [
-            TextSelectionToolbarTextButton(
-              padding: const EdgeInsets.all(12.0),
-              onPressed: () {
-                editableTextState.copySelection(SelectionChangedCause.toolbar);
-                editableTextState.hideToolbar();
-              },
-              child: const Icon(Icons.copy, size: 20),
+        contextMenuBuilder: (context, editableTextState) =>
+            AdaptiveTextSelectionToolbar(
+              anchors: editableTextState.contextMenuAnchors,
+              children: [
+                TextSelectionToolbarTextButton(
+                  padding: const EdgeInsets.all(12.0),
+                  onPressed: () {
+                    editableTextState.copySelection(
+                      SelectionChangedCause.toolbar,
+                    );
+                    editableTextState.hideToolbar();
+                  },
+                  child: const Icon(Icons.copy, size: 20),
+                ),
+                _buildColorButton(
+                  index,
+                  "0xFF81C784",
+                  Colors.green.shade300,
+                  editableTextState,
+                ),
+                _buildColorButton(
+                  index,
+                  "0xFFFFF59D",
+                  Colors.yellow.shade200,
+                  editableTextState,
+                ),
+                _buildColorButton(
+                  index,
+                  "0xFFFFB74D",
+                  Colors.orange.shade300,
+                  editableTextState,
+                ),
+                _buildColorButton(
+                  index,
+                  "0xFFF06292",
+                  Colors.pink.shade300,
+                  editableTextState,
+                ),
+                _buildColorButton(
+                  index,
+                  "0xFF64B5F6",
+                  Colors.blue.shade300,
+                  editableTextState,
+                ),
+                TextSelectionToolbarTextButton(
+                  padding: const EdgeInsets.all(12.0),
+                  onPressed: () {
+                    _clearHighlightsForItem(index);
+                    editableTextState.hideToolbar();
+                  },
+                  child: const Icon(
+                    Icons.format_clear,
+                    size: 20,
+                    color: Colors.red,
+                  ),
+                ),
+              ],
             ),
-            _buildColorButton(index, "0xFF81C784", Colors.green.shade300, editableTextState),
-            _buildColorButton(index, "0xFFFFF59D", Colors.yellow.shade200, editableTextState),
-            _buildColorButton(index, "0xFFFFB74D", Colors.orange.shade300, editableTextState),
-            _buildColorButton(index, "0xFFF06292", Colors.pink.shade300, editableTextState),
-            _buildColorButton(index, "0xFF64B5F6", Colors.blue.shade300, editableTextState),
-            TextSelectionToolbarTextButton(
-              padding: const EdgeInsets.all(12.0),
-              onPressed: () {
-                _clearHighlightsForItem(index);
-                editableTextState.hideToolbar();
-              },
-              child: const Icon(Icons.format_clear, size: 20, color: Colors.red),
-            ),
-          ],
-        ),
       ),
     );
   }
 
-  Widget _buildColorButton(int index, String hex, Color color, EditableTextState state) {
+  Widget _buildColorButton(
+    int index,
+    String hex,
+    Color color,
+    EditableTextState state,
+  ) {
     return InkWell(
       onTap: () {
         if (_currentSelection != null && _focusedItemIndex == index) {
@@ -942,42 +1318,156 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       },
       child: Container(
         margin: const EdgeInsets.symmetric(horizontal: 6),
-        width: 32, height: 32,
+        width: 32,
+        height: 32,
         decoration: BoxDecoration(
-          color: color, shape: BoxShape.circle,
+          color: color,
+          shape: BoxShape.circle,
           border: Border.all(color: Colors.grey.shade400, width: 1),
-          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 2, offset: const Offset(0, 1))],
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.1),
+              blurRadius: 2,
+              offset: const Offset(0, 1),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  List<TextSpan> _buildComplexText(BuildContext context, int itemIndex, BookItem item, String? query) {
+  List<TextSpan> _buildComplexText(
+    BuildContext context,
+    int itemIndex,
+    BookItem item,
+    String? query,
+  ) {
     final String text = item.text;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isHeader = item.type == ItemType.header;
-    final Color textColor = isHeader ? (isDark ? Colors.white : const Color(0xFF06275C)) : (Theme.of(context).textTheme.bodyMedium?.color ?? Colors.black87);
+    final Color textColor = isHeader
+        ? (isDark ? Colors.white : _appBlue)
+        : (Theme.of(context).textTheme.bodyMedium?.color ?? Colors.black87);
+    final Color citationColor = isDark ? Colors.lightBlueAccent : _appBlue;
     final TextStyle baseStyle = isHeader
-        ? TextStyle(fontSize: _fontSize + 6, fontWeight: FontWeight.bold, fontFamily: 'Georgia', height: 1.3)
+        ? TextStyle(
+            fontSize: _fontSize + 6,
+            fontWeight: FontWeight.bold,
+            fontFamily: 'Georgia',
+            height: 1.3,
+          )
         : TextStyle(fontSize: _fontSize, height: 1.8, fontFamily: 'Georgia');
 
-    List<Map<String, dynamic>> charStyles = List.generate(text.length, (index) => {'isBold': false, 'bgColor': null});
+    List<Map<String, dynamic>> charStyles = List.generate(
+      text.length,
+      (index) => {
+        'isBold': false,
+        'bgColor': null,
+        'textColor': textColor,
+        'isItalic': false,
+      },
+    );
     for (var r in item.boldRanges) {
-      for (int i = r.start; i < r.end && i < text.length; i++) charStyles[i]['isBold'] = true;
+      for (int i = r.start; i < r.end && i < text.length; i++)
+        charStyles[i]['isBold'] = true;
     }
-    final myHighlights = _userHighlights.where((h) => h.chapterIndex == _currentChapterIndex && h.itemIndex == itemIndex);
+
+    // Style in-text citations: EGW refs + Bible refs in app blue.
+    const List<String> egwAliases = [
+      // Common abbreviations
+      'DA', 'GC', 'PP', 'PK', 'AA', 'COL', 'SC', 'EW', 'AH', 'MB', 'MH',
+      'MYP', 'CS', 'CDF', 'LDE', 'MM', 'Ev', 'GW', 'LS',
+      '1T', '2T', '3T', '4T', '5T', '6T', '7T', '8T', '9T',
+      '1SM', '2SM', '3SM', 'MR',
+      // Full titles / common variants
+      'The Desire of Ages', 'Desire of Ages',
+      'The Great Controversy', 'Great Controversy',
+      'Patriarchs and Prophets', 'Patriarchs & Prophets',
+      'Prophets and Kings', 'Prophets & Kings',
+      'The Acts of the Apostles', 'Acts of the Apostles',
+      "Christ's Object Lessons", 'Christ’s Object Lessons',
+      'Steps to Christ', 'Early Writings', 'Education',
+      'The Ministry of Healing', 'Ministry of Healing',
+      'Testimonies for the Church', 'Testimonies',
+      'Selected Messages', 'Counsels on Diet and Foods',
+      'Counsels on Stewardship', 'Gospel Workers',
+      'Life Sketches', 'Messages to Young People',
+      'Adventist Home', 'Thoughts from the Mount of Blessing',
+      // Periodicals / manuscript refs
+      'Review and Herald', 'Signs of the Times', "Youth's Instructor",
+      'Letter', 'Lt', 'Manuscript', 'Ms',
+    ];
+    final String egwAliasPattern = egwAliases
+        .map((e) => RegExp.escape(e))
+        .join('|');
+    final RegExp egwCitationRegex = RegExp(
+      r'\b(?:' +
+          egwAliasPattern +
+          r')\b(?:\s*,?\s*(?:Vol\.\s*\d+)?\s*,?\s*(?:p\.|pp\.)?)?\s*\d+(?::\d+)?(?:-\d+)?',
+      caseSensitive: false,
+    );
+    final RegExp bibleRefRegex = RegExp(
+      r'\b(?:[1-3]\s*)?(?:Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Joshua|Judges|Ruth|'
+      r'1 Samuel|2 Samuel|1 Kings|2 Kings|1 Chronicles|2 Chronicles|Ezra|Nehemiah|Esther|'
+      r'Job|Psalms?|Proverbs|Ecclesiastes|Song of Solomon|Isaiah|Jeremiah|Lamentations|'
+      r'Ezekiel|Daniel|Hosea|Joel|Amos|Obadiah|Jonah|Micah|Nahum|Habakkuk|Zephaniah|'
+      r'Haggai|Zechariah|Malachi|Matthew|Mark|Luke|John|Acts|Romans|1 Corinthians|2 Corinthians|'
+      r'Galatians|Ephesians|Philippians|Colossians|1 Thessalonians|2 Thessalonians|'
+      r'1 Timothy|2 Timothy|Titus|Philemon|Hebrews|James|1 Peter|2 Peter|1 John|2 John|3 John|Jude|Revelation|'
+      r'Gen|Exod|Lev|Num|Deut|Josh|Judg|Ps|Prov|Eccl|Isa|Jer|Ezek|Dan|Hos|Amos|Mic|Nah|Hab|'
+      r'Matt|Mk|Lk|Jn|Rom|Cor|Gal|Eph|Phil|Col|Thess|Tim|Heb|Pet|Rev)\s+\d+:\d+(?:-\d+)?\b',
+      caseSensitive: false,
+    );
+    final RegExp quotedTextRegex = RegExp(r'[“"][^”"]{8,}[”"]');
+
+    void markRange(
+      Match m, {
+      bool bold = false,
+      bool italic = false,
+      Color? color,
+    }) {
+      for (int i = m.start; i < m.end && i < text.length; i++) {
+        if (bold) charStyles[i]['isBold'] = true;
+        if (italic) charStyles[i]['isItalic'] = true;
+        if (color != null) charStyles[i]['textColor'] = color;
+      }
+    }
+
+    for (final m in egwCitationRegex.allMatches(text)) {
+      markRange(m, color: citationColor, bold: true);
+    }
+    for (final m in bibleRefRegex.allMatches(text)) {
+      markRange(m, color: citationColor, bold: true);
+    }
+    // Bible quotations are commonly enclosed in quotes; italicize quoted text.
+    for (final m in quotedTextRegex.allMatches(text)) {
+      markRange(m, italic: true);
+    }
+
+    final myHighlights = _userHighlights.where(
+      (h) => h.chapterIndex == _currentChapterIndex && h.itemIndex == itemIndex,
+    );
     for (var h in myHighlights) {
       int safeStart = h.startOffset.clamp(0, text.length);
       int safeEnd = h.endOffset.clamp(0, text.length);
-      for (int i = safeStart; i < safeEnd; i++) charStyles[i]['bgColor'] = Color(int.parse(h.colorHex));
+      for (int i = safeStart; i < safeEnd; i++)
+        charStyles[i]['bgColor'] = Color(int.parse(h.colorHex));
     }
     if (query != null && query.isNotEmpty) {
       String lowerText = text.toLowerCase();
       String lowerQuery = query.toLowerCase();
       int matchIndex = lowerText.indexOf(lowerQuery);
       while (matchIndex != -1) {
-        for (int i = matchIndex; i < matchIndex + lowerQuery.length && i < text.length; i++) charStyles[i]['bgColor'] = Colors.yellow;
-        matchIndex = lowerText.indexOf(lowerQuery, matchIndex + lowerQuery.length);
+        for (
+          int i = matchIndex;
+          i < matchIndex + lowerQuery.length && i < text.length;
+          i++
+        )
+          charStyles[i]['bgColor'] = Colors.yellow;
+        matchIndex = lowerText.indexOf(
+          lowerQuery,
+          matchIndex + lowerQuery.length,
+        );
       }
     }
 
@@ -988,27 +1478,44 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
 
     for (int i = 1; i < text.length; i++) {
       var style = charStyles[i];
-      if (style['isBold'] != currentStyle['isBold'] || style['bgColor'] != currentStyle['bgColor']) {
-        spans.add(TextSpan(
-          text: text.substring(currentStart, i),
-          style: baseStyle.copyWith(
-            color: textColor,
-            fontWeight: (currentStyle['isBold'] as bool) ? FontWeight.bold : FontWeight.normal,
-            backgroundColor: currentStyle['bgColor'] as Color?,
+      if (style['isBold'] != currentStyle['isBold'] ||
+          style['bgColor'] != currentStyle['bgColor'] ||
+          style['textColor'] != currentStyle['textColor'] ||
+          style['isItalic'] != currentStyle['isItalic']) {
+        spans.add(
+          TextSpan(
+            text: text.substring(currentStart, i),
+            style: baseStyle.copyWith(
+              color: currentStyle['textColor'] as Color,
+              fontWeight: (currentStyle['isBold'] as bool)
+                  ? FontWeight.bold
+                  : FontWeight.normal,
+              fontStyle: (currentStyle['isItalic'] as bool)
+                  ? FontStyle.italic
+                  : FontStyle.normal,
+              backgroundColor: currentStyle['bgColor'] as Color?,
+            ),
           ),
-        ));
+        );
         currentStart = i;
         currentStyle = style;
       }
     }
-    spans.add(TextSpan(
-      text: text.substring(currentStart),
-      style: baseStyle.copyWith(
-        color: textColor,
-        fontWeight: (currentStyle['isBold'] as bool) ? FontWeight.bold : FontWeight.normal,
-        backgroundColor: currentStyle['bgColor'] as Color?,
+    spans.add(
+      TextSpan(
+        text: text.substring(currentStart),
+        style: baseStyle.copyWith(
+          color: currentStyle['textColor'] as Color,
+          fontWeight: (currentStyle['isBold'] as bool)
+              ? FontWeight.bold
+              : FontWeight.normal,
+          fontStyle: (currentStyle['isItalic'] as bool)
+              ? FontStyle.italic
+              : FontStyle.normal,
+          backgroundColor: currentStyle['bgColor'] as Color?,
+        ),
       ),
-    ));
+    );
     return spans;
   }
 
@@ -1019,11 +1526,15 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
         return StatefulBuilder(
           builder: (BuildContext context, StateSetter setModalState) {
             return Container(
-              padding: const EdgeInsets.all(20), height: 180,
+              padding: const EdgeInsets.all(20),
+              height: 180,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text("Display Settings", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                  const Text(
+                    "Display Settings",
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  ),
                   const SizedBox(height: 20),
                   Row(
                     children: [
@@ -1031,7 +1542,10 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
                       const SizedBox(width: 15),
                       Expanded(
                         child: Slider(
-                          value: _fontSize, min: 12.0, max: 30.0, divisions: 9,
+                          value: _fontSize,
+                          min: 12.0,
+                          max: 30.0,
+                          divisions: 9,
                           label: _fontSize.round().toString(),
                           onChanged: (val) {
                             setModalState(() => _fontSize = val);
@@ -1059,13 +1573,15 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
 
   Widget _buildMiniPlayer(bool isDark) {
     if (!_showAudioPlayer) return const SizedBox.shrink();
-    
+
     // Determine title based on source
     String title = "";
     if (widget.bookMeta.filePath.isNotEmpty) {
-      if (_currentChapterIndex < _localChapters.length) title = _localChapters[_currentChapterIndex].title;
+      if (_currentChapterIndex < _localChapters.length)
+        title = _localChapters[_currentChapterIndex].title;
     } else {
-      if (_currentChapterIndex < _apiToc.length) title = _apiToc[_currentChapterIndex]['title'] ?? "";
+      if (_currentChapterIndex < _apiToc.length)
+        title = _apiToc[_currentChapterIndex]['title'] ?? "";
     }
 
     final bgColor = isDark ? Colors.grey[900] : Colors.white;
@@ -1079,15 +1595,33 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
         decoration: BoxDecoration(
           color: bgColor,
           border: Border(top: BorderSide(color: Colors.grey.withOpacity(0.3))),
-          boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 4, offset: Offset(0, -2))],
+          boxShadow: const [
+            BoxShadow(
+              color: Colors.black12,
+              blurRadius: 4,
+              offset: Offset(0, -2),
+            ),
+          ],
         ),
         child: Row(
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(4),
               child: widget.bookMeta.coverImage.startsWith('http')
-                  ? Image.network(widget.bookMeta.coverImage, width: 40, height: 60, fit: BoxFit.cover, errorBuilder: (_,__,___) => Container(color: Colors.grey, width: 40, height: 60))
-                  : Image.asset(widget.bookMeta.coverImage, width: 40, height: 60, fit: BoxFit.cover),
+                  ? Image.network(
+                      widget.bookMeta.coverImage,
+                      width: 40,
+                      height: 60,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) =>
+                          Container(color: Colors.grey, width: 40, height: 60),
+                    )
+                  : Image.asset(
+                      widget.bookMeta.coverImage,
+                      width: 40,
+                      height: 60,
+                      fit: BoxFit.cover,
+                    ),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -1095,12 +1629,38 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: textColor)),
-                  Text(widget.bookMeta.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: textColor.withOpacity(0.7))),
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                      color: textColor,
+                    ),
+                  ),
+                  Text(
+                    widget.bookMeta.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: textColor.withOpacity(0.7),
+                    ),
+                  ),
                 ],
               ),
             ),
-            IconButton(icon: Icon(_isSpeaking && !_isPaused ? Icons.pause_circle_filled : Icons.play_circle_fill), iconSize: 40, color: iconColor, onPressed: _togglePlay),
+            IconButton(
+              icon: Icon(
+                _isSpeaking && !_isPaused
+                    ? Icons.pause_circle_filled
+                    : Icons.play_circle_fill,
+              ),
+              iconSize: 40,
+              color: iconColor,
+              onPressed: _togglePlay,
+            ),
           ],
         ),
       ),
@@ -1110,9 +1670,11 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
   void _showFullScreenPlayer() {
     String title = "";
     if (widget.bookMeta.filePath.isNotEmpty) {
-      if (_currentChapterIndex < _localChapters.length) title = _localChapters[_currentChapterIndex].title;
+      if (_currentChapterIndex < _localChapters.length)
+        title = _localChapters[_currentChapterIndex].title;
     } else {
-      if (_currentChapterIndex < _apiToc.length) title = _apiToc[_currentChapterIndex]['title'] ?? "";
+      if (_currentChapterIndex < _apiToc.length)
+        title = _apiToc[_currentChapterIndex]['title'] ?? "";
     }
 
     showModalBottomSheet(
@@ -1133,7 +1695,9 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
                   currentProgress: progressValue,
                   speechRate: _speechRate,
                   onPlayPause: () => _togglePlay(),
-                  onStop: () { _stop(); },
+                  onStop: () {
+                    _stop();
+                  },
                   onChangeSpeed: (val) => _changeSpeed(val),
                   onClose: () => Navigator.pop(context),
                 );
@@ -1178,19 +1742,40 @@ class FullScreenAudioPlayer extends StatelessWidget {
     final textColor = isDark ? Colors.white : Colors.black87;
     final circleColor = isDark ? Colors.white : Theme.of(context).primaryColor;
     final iconColor = isDark ? Colors.black : Colors.white;
-    final sliderColor = isDark ? Colors.tealAccent : Theme.of(context).primaryColor;
+    final sliderColor = isDark
+        ? Colors.tealAccent
+        : Theme.of(context).primaryColor;
 
     return Container(
       height: MediaQuery.of(context).size.height * 0.9,
-      decoration: BoxDecoration(color: backgroundColor, borderRadius: const BorderRadius.vertical(top: Radius.circular(25))),
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(25)),
+      ),
       child: Column(
         children: [
-          Container(margin: const EdgeInsets.only(top: 15, bottom: 30), width: 50, height: 5, decoration: BoxDecoration(color: Colors.grey[400], borderRadius: BorderRadius.circular(10))),
+          Container(
+            margin: const EdgeInsets.only(top: 15, bottom: 30),
+            width: 50,
+            height: 5,
+            decoration: BoxDecoration(
+              color: Colors.grey[400],
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
           Expanded(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 40),
               child: Container(
-                decoration: const BoxDecoration(boxShadow: [BoxShadow(color: Colors.black26, blurRadius: 20, offset: Offset(0, 10))]),
+                decoration: const BoxDecoration(
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black26,
+                      blurRadius: 20,
+                      offset: Offset(0, 10),
+                    ),
+                  ],
+                ),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(12),
                   child: bookMeta.coverImage.startsWith('http')
@@ -1205,9 +1790,21 @@ class FullScreenAudioPlayer extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 24),
             child: Column(
               children: [
-                Text(chapterTitle, textAlign: TextAlign.center, style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: textColor)),
+                Text(
+                  chapterTitle,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: textColor,
+                  ),
+                ),
                 const SizedBox(height: 8),
-                Text(bookMeta.title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, color: Colors.grey)),
+                Text(
+                  bookMeta.title,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 16, color: Colors.grey),
+                ),
               ],
             ),
           ),
@@ -1216,9 +1813,21 @@ class FullScreenAudioPlayer extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 24),
             child: Column(
               children: [
-                LinearProgressIndicator(value: currentProgress, backgroundColor: Colors.grey[300], valueColor: AlwaysStoppedAnimation<Color>(sliderColor), minHeight: 6, borderRadius: BorderRadius.circular(3)),
+                LinearProgressIndicator(
+                  value: currentProgress,
+                  backgroundColor: Colors.grey[300],
+                  valueColor: AlwaysStoppedAnimation<Color>(sliderColor),
+                  minHeight: 6,
+                  borderRadius: BorderRadius.circular(3),
+                ),
                 const SizedBox(height: 8),
-                Align(alignment: Alignment.centerRight, child: Text("${(currentProgress * 100).toInt()}% Read", style: const TextStyle(fontSize: 12, color: Colors.grey))),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    "${(currentProgress * 100).toInt()}% Read",
+                    style: const TextStyle(fontSize: 12, color: Colors.grey),
+                  ),
+                ),
               ],
             ),
           ),
@@ -1227,15 +1836,40 @@ class FullScreenAudioPlayer extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
               DropdownButton<double>(
-                value: speechRate, underline: Container(), icon: Icon(Icons.speed, color: textColor), dropdownColor: backgroundColor, style: TextStyle(color: textColor),
-                items: [0.3, 0.5, 0.75, 1.0, 1.25].map((rate) => DropdownMenuItem(value: rate, child: Text("${rate}x"))).toList(),
-                onChanged: (val) { if (val != null) onChangeSpeed(val); },
+                value: speechRate,
+                underline: Container(),
+                icon: Icon(Icons.speed, color: textColor),
+                dropdownColor: backgroundColor,
+                style: TextStyle(color: textColor),
+                items: [0.3, 0.5, 0.75, 1.0, 1.25]
+                    .map(
+                      (rate) => DropdownMenuItem(
+                        value: rate,
+                        child: Text("${rate}x"),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (val) {
+                  if (val != null) onChangeSpeed(val);
+                },
               ),
               CircleAvatar(
-                radius: 35, backgroundColor: circleColor,
-                child: IconButton(icon: Icon(isPlaying ? Icons.pause : Icons.play_arrow, size: 35), color: iconColor, onPressed: onPlayPause),
+                radius: 35,
+                backgroundColor: circleColor,
+                child: IconButton(
+                  icon: Icon(
+                    isPlaying ? Icons.pause : Icons.play_arrow,
+                    size: 35,
+                  ),
+                  color: iconColor,
+                  onPressed: onPlayPause,
+                ),
               ),
-              IconButton(icon: const Icon(Icons.stop_circle_outlined, size: 35), color: Colors.redAccent, onPressed: onStop),
+              IconButton(
+                icon: const Icon(Icons.stop_circle_outlined, size: 35),
+                color: Colors.redAccent,
+                onPressed: onStop,
+              ),
             ],
           ),
           const SizedBox(height: 50),

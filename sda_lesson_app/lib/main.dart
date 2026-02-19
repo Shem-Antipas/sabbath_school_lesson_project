@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 
 // --- IMPORTS ---
@@ -13,25 +12,13 @@ import 'services/mpesa_service.dart'; // ✅ 1. ADD THIS IMPORT
 import 'package:hive_flutter/hive_flutter.dart';
 
 void main() async {
-  WidgetsFlutterBinding.ensureInitialized(); 
-  
-  await Hive.initFlutter(); // ✅ Initialize Hive for Flutter
-  await Hive.openBox('devotionals_cache'); 
-  await Hive.openBox('library_list_box');
   WidgetsFlutterBinding.ensureInitialized();
 
-  print("🚀 Starting App Initialization...");
+  await Hive.initFlutter(); // ✅ Initialize Hive for Flutter
+  await Hive.openBox('devotionals_cache');
+  await Hive.openBox('library_list_box');
 
-  // --- START NUCLEAR FIX FOR RANGE ERROR ---
-  try {
-    print("🧹 Clearing saved settings to fix RangeError...");
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.clear(); 
-    print("✅ Settings cleared. App is fresh.");
-  } catch (e) {
-    print("⚠️ Error clearing settings: $e");
-  }
-  // --- END NUCLEAR FIX ---
+  print("🚀 Starting App Initialization...");
 
   try {
     // 1. Initialize Firebase
@@ -58,10 +45,10 @@ void main() async {
   try {
     // 3. ✅ INITIALIZE M-PESA SERVICE
     print("💳 Initializing M-Pesa Service...");
-    
+
     // REMOVED 'await' because initialize() is synchronous
-    MpesaService.initialize(); 
-    
+    MpesaService.initialize();
+
     print("✅ M-Pesa Initialized");
   } catch (e) {
     print("❌ M-Pesa Init Error: $e");
@@ -85,8 +72,8 @@ class _MyAppState extends ConsumerState<MyApp> {
 
     // Trigger the "What's New" Dialog after the first frame
     WidgetsBinding.instance.addPostFrameCallback((_) {
-     UpdateChecker.checkAndShowUpdate(context);
-  });
+      UpdateChecker.checkAndShowUpdate(context);
+    });
   }
 
   @override
