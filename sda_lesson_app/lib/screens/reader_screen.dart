@@ -669,8 +669,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     );
   }
 
-  // --- MAIN CONTENT BODY ---
-  // --- MAIN CONTENT BODY ---
+// --- MAIN CONTENT BODY ---
   Widget _buildMainContent(
     WidgetRef ref,
     reader.Day activeDay,
@@ -747,13 +746,13 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                                 _showBibleVerse(context, url, activeDay, isDark);
                                 return true;
                               }
-                             final uri = Uri.tryParse(url);
-  if (uri != null && await canLaunchUrl(uri)) {
-    await launchUrl(uri, mode: LaunchMode.externalApplication);
-    return true;
-  }
-  return false;
-},
+                              final uri = Uri.tryParse(url);
+                              if (uri != null && await canLaunchUrl(uri)) {
+                                await launchUrl(uri, mode: LaunchMode.externalApplication);
+                                return true;
+                              }
+                              return false;
+                            },
                           ),
                         ],
                       ),
@@ -775,16 +774,19 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     // 2. Standard Mode: Use the async provider to load the specific day's content
     final asyncDayContent = ref.watch(specificDayContentProvider(widget.lessonIndex));
 
-return asyncDayContent.when(
+    return asyncDayContent.when(
       loading: () => const Center(child: CircularProgressIndicator()),
-      error: (err, _) => Center(child: Text("Failed to load content: $err")),
+      
+      // ✅ REPLACED RAW ERROR WITH BEAUTIFUL ERROR CARD
+      error: (err, _) => _buildErrorCard(context, ref, isDark),
+      
       data: (displayData) {
         // 1. Get the raw content from the API or fallback to activeDay
         final String rawContent = (displayData.content != null && displayData.content!.isNotEmpty)
             ? displayData.content!
             : activeDay.content;
 
-        // 2. ✅ Process the content to make all Bible references clickable
+        // 2. Process the content to make all Bible references clickable
         final String linkedContent = wrapBibleReferences(rawContent);
 
         // 3. Pass the processed 'linkedContent' into your existing UI builder
@@ -793,6 +795,87 @@ return asyncDayContent.when(
     );
   }
 
+  // --- 🔴 NEW: OFFLINE/ERROR CARD UI ---
+  Widget _buildErrorCard(BuildContext context, WidgetRef ref, bool isDark) {
+    return Center(
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 24),
+        padding: const EdgeInsets.all(32),
+        constraints: const BoxConstraints(maxWidth: 400),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(isDark ? 0.3 : 0.05),
+              blurRadius: 20,
+              offset: const Offset(0, 10),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: Colors.redAccent.withOpacity(0.1),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.cloud_off_rounded,
+                size: 64,
+                color: Colors.redAccent,
+              ),
+            ),
+            const SizedBox(height: 24),
+            Text(
+              "Content Unavailable",
+              style: TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.bold,
+                color: isDark ? Colors.white : Colors.black87,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              "We couldn't load this day's lesson. Please check your internet connection.",
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 15,
+                color: isDark ? Colors.grey[400] : Colors.grey[600],
+                height: 1.5,
+              ),
+            ),
+            const SizedBox(height: 30),
+            SizedBox(
+              width: double.infinity,
+              height: 50,
+              child: ElevatedButton.icon(
+                onPressed: () {
+                  // ✅ MAGIC HAPPENS HERE: Invalidating forces a retry
+                  ref.invalidate(specificDayContentProvider(widget.lessonIndex));
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Theme.of(context).primaryColor,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  elevation: 0,
+                ),
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text(
+                  "Try Again",
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
   // --- TEXT SIZE SETTINGS MODAL ---
   void _showTextSettings(BuildContext context) {
     showModalBottomSheet(

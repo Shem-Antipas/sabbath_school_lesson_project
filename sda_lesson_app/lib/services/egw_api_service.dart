@@ -100,30 +100,51 @@ class EgwApiService {
 
   /// ---------------------------------------------------------
   /// 📑 FETCH TOC (Unchanged)
-  /// ---------------------------------------------------------
   Future<List<dynamic>> fetchTableOfContents(dynamic bookId) async {
     try {
       final token = await _getAccessToken();
-      final uri = Uri.parse('$_baseUrl/content/books/$bookId/toc');
+      List<dynamic> allToc = [];
       
-      final response = await http.get(
-        uri,
-        headers: {'Authorization': 'Bearer $token', 'Accept': 'application/json'},
-      );
+      // Start with the first page
+      String? nextUrl = '$_baseUrl/content/books/$bookId/toc?limit=100';
+      
+      print("📡 Fetching TOC for book $bookId...");
 
-      if (response.statusCode == 200) {
-        final data = json.decode(response.body);
-        if (data is List) return data;
-        if (data['results'] != null) return data['results'];
+      while (nextUrl != null) {
+        final uri = Uri.parse(nextUrl);
+        final response = await http.get(
+          uri,
+          headers: {'Authorization': 'Bearer $token', 'Accept': 'application/json'},
+        );
+
+        if (response.statusCode == 200) {
+          final data = json.decode(response.body);
+          
+          if (data is List) {
+            allToc.addAll(data);
+            break; // Flat list, no pagination needed
+          } else if (data['results'] != null) {
+            allToc.addAll(data['results']);
+            nextUrl = data['next']; // Grab the URL for the next 100 items
+          } else if (data['rows'] != null) {
+            allToc.addAll(data['rows']);
+            nextUrl = data['next'];
+          } else {
+            break;
+          }
+        } else {
+          print("❌ Error fetching TOC page: ${response.statusCode}");
+          break;
+        }
       }
-      return [];
+      
+      print("✅ Finished fetching TOC. Total chapters found: ${allToc.length}");
+      return allToc;
     } catch (e) {
+      debugPrint("❌ TOC Fetch Error: $e");
       return [];
     }
   }
-
-  /// ---------------------------------------------------------
-  /// 📖 FETCH CONTENT (Unchanged)
   /// ---------------------------------------------------------
   Future<String> fetchChapterContent(dynamic bookId, int chapterNum) async {
     try {

@@ -10,8 +10,14 @@ import 'screens/main_navigation.dart';
 import 'providers/theme_provider.dart';
 import 'utils/update_checker.dart';
 import 'services/mpesa_service.dart'; // ✅ 1. ADD THIS IMPORT
+import 'package:hive_flutter/hive_flutter.dart';
 
 void main() async {
+  WidgetsFlutterBinding.ensureInitialized(); 
+  
+  await Hive.initFlutter(); // ✅ Initialize Hive for Flutter
+  await Hive.openBox('devotionals_cache'); 
+  await Hive.openBox('library_list_box');
   WidgetsFlutterBinding.ensureInitialized();
 
   print("🚀 Starting App Initialization...");

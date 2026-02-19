@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hive_flutter/hive_flutter.dart';
 import '../services/egw_api_service.dart';
 
 // --- DATA MODEL ---
@@ -27,8 +29,30 @@ class DevotionalReading {
 final devotionalContentProvider = FutureProvider.family<List<DevotionalReading>, String>((ref, bookId) async {
   final apiService = EgwApiService();
   
-  // 1. Fetch the Table of Contents (TOC)
-  final toc = await apiService.fetchTableOfContents(bookId);
+  List<dynamic> toc = [];
+
+  // 🚀 OFFLINE FIX 1: Check Hive Cache for the Table of Contents first!
+  try {
+    final Box cacheBox = await Hive.openBox('devotionals_cache');
+    final String tocKey = 'toc_list_$bookId';
+
+    if (cacheBox.containsKey(tocKey)) {
+      final String cachedTocString = cacheBox.get(tocKey);
+      toc = jsonDecode(cachedTocString);
+      // print("✅ Loaded TOC from Offline Cache for Book: $bookId");
+    } else {
+      // 🌐 Fallback to Internet if not downloaded yet
+      toc = await apiService.fetchTableOfContents(bookId);
+    }
+  } catch (e) {
+    // If Hive fails for any reason, try the internet
+    toc = await apiService.fetchTableOfContents(bookId);
+  }
+
+  // If we STILL have no TOC (no internet and no cache), throw an error so the UI handles it
+  if (toc.isEmpty) {
+    throw Exception("You are offline. Please connect to the internet to download this book.");
+  }
 
   List<DevotionalReading> readings = [];
   

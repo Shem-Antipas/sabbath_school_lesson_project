@@ -492,19 +492,30 @@ class HymnalScreen extends ConsumerWidget {
         ),
         onTap: () {
           AnalyticsService().logSelectHymn(
-          hymnId: hymn.id, 
-          hymnTitle: hymn.title
-        );
+            hymnId: hymn.id, 
+            hymnTitle: hymn.title
+          );
+
+          // 1. Read the base provider (Change 'hymnalProvider' if your base provider has a different name)
+          final fullListState = ref.read(allHymnsProvider); 
+
+          // 2. Safely extract the data to fix the 'Object?' error. 
+          // If it's null (still loading), we fallback to 'allHymns' so the app doesn't crash.
+          final List<Hymn> fullHymns = fullListState.value ?? allHymns;
+
           Navigator.push(
             context,
             MaterialPageRoute(
-              builder: (context) =>
-                  HymnDetailScreen(initialHymn: hymn, allHymns: allHymns),
+              builder: (context) => HymnDetailScreen(
+                initialHymn: hymn, 
+                // 3. ✅ Pass the FULL book to the detail screen!
+                allHymns: fullHymns, 
+              ),
             ),
           );
         },
-      ),
-    );
+      ),    
+      );
   }
 
   Widget _buildMiniPlayer(WidgetRef ref, bool isDark) {
