@@ -32,6 +32,43 @@ class DevotionalsLibraryScreen extends StatefulWidget {
 class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
   final EgwApiService _apiService = EgwApiService();
   static const String _downloadManifestPrefix = 'download_manifest_';
+  static const List<String> _requiredDevotionalTitles = [
+    'Radiant Religion',
+    'With God at Dawn',
+    'Sons and Daughters of God',
+    'Jesus, Name Above All Names',
+  ];
+  static const String _egwCoverBasePath = 'assets/Images/egw/';
+  static const String _defaultDevotionalCoverPath = 'assets/Images/egw.png';
+  static const Map<String, String> _devotionalCoverFileByCode = {
+    'AG': 'AG.jpg',
+    'BLJ': 'BLJ.jpg',
+    'CC': 'CC.jpg',
+    'CTR': 'CTr.jpg',
+    'FH': 'FH.jpg',
+    'FLB': 'FLB.jpg',
+    'HB': 'HB.jpg',
+    'HP': 'HP.jpg',
+    'LHU': 'LHU.jpg',
+    'MAR': 'Mar.jpg',
+    'ML': 'ML.jpg',
+    'OFC': 'OFC.jpg',
+    'OHC': 'OHC.jpg',
+    'RC': 'RC.jpg',
+    'SD': 'SD.jpg',
+    'TDG': 'TDG.jpg',
+    'TMK': 'TMK.jpg',
+    'UL': 'UL.jpg',
+    'YRP': 'YRP.jpg',
+    // Additional EGW devotionals / aliases
+    'RR': 'RRe.jpg',
+    'RRE': 'RRe.jpg',
+    'WGD': 'WGD.jpg',
+    'SDG': 'SD.jpg',
+    'JNN': 'JNN.jpg',
+    'JNAN': 'JNN.jpg',
+  };
+  static const Set<String> _blockedDevotionalTitles = {'royalty and ruin'};
 
   List<DevotionalBook> _books = [];
   bool _isLoading = true;
@@ -42,6 +79,75 @@ class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
   Set<String> _stopRequestedBooks = {};
   Map<String, double> _downloadProgress = {};
   Map<String, Map<String, dynamic>> _downloadManifests = {};
+
+  String _normalizeLabel(String value) {
+    return value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
+  }
+
+  bool _shouldExcludeBook(String titleRaw, String codeRaw) {
+    final normalizedTitle = _normalizeLabel(titleRaw);
+    if (_blockedDevotionalTitles.contains(normalizedTitle)) return true;
+    // Defensive alias exclusion in case this title arrives with a code variant.
+    final normalizedCode = codeRaw.trim().toUpperCase();
+    return normalizedCode == 'RRUIN';
+  }
+
+  String _resolveDevotionalCoverPath(String rawCode, String rawTitle) {
+    final normalizedCode = rawCode.trim().toUpperCase();
+    final normalizedTitle = _normalizeLabel(rawTitle);
+
+    if (normalizedTitle.contains('radiant religion')) {
+      return '${_egwCoverBasePath}RRe.jpg';
+    }
+    if (normalizedTitle.contains('with god at dawn')) {
+      return '${_egwCoverBasePath}WGD.jpg';
+    }
+    if (normalizedTitle.contains('sons and daughters of god')) {
+      return '${_egwCoverBasePath}SD.jpg';
+    }
+    if (normalizedTitle.contains('jesus') &&
+        normalizedTitle.contains('name above all names')) {
+      return '${_egwCoverBasePath}JNN.jpg';
+    }
+
+    if (normalizedCode.isEmpty) return 'assets/Images/egw.png';
+
+    final fileName =
+        _devotionalCoverFileByCode[normalizedCode] ?? '$normalizedCode.jpg';
+    return '$_egwCoverBasePath$fileName';
+  }
+
+  bool _cacheContainsRequiredDevotionals(List<DevotionalBook> books) {
+    final normalizedTitles = books
+        .map(
+          (b) => b.title.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim(),
+        )
+        .toSet();
+
+    for (final requiredTitle in _requiredDevotionalTitles) {
+      final normalized = requiredTitle
+          .toLowerCase()
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim();
+      if (!normalizedTitles.contains(normalized)) return false;
+    }
+    return true;
+  }
+
+  bool _cacheHasRequiredDevotionalCovers(List<DevotionalBook> books) {
+    final normalizedRequired = _requiredDevotionalTitles
+        .map(_normalizeLabel)
+        .toSet();
+
+    final requiredBooks = books
+        .where((b) => normalizedRequired.contains(_normalizeLabel(b.title)))
+        .toList();
+
+    if (requiredBooks.length < _requiredDevotionalTitles.length) return false;
+    return requiredBooks.every(
+      (b) => b.imagePath != _defaultDevotionalCoverPath,
+    );
+  }
 
   @override
   void initState() {
@@ -176,22 +282,41 @@ class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
   }
 
   int _extractChapterId(Map<String, dynamic> item) {
-    int chapterId = 0;
-    if (item['id'] != null) {
-      chapterId = int.tryParse(item['id'].toString()) ?? 0;
+    int parseInt(dynamic value) => int.tryParse((value ?? '').toString()) ?? 0;
+
+    int chapterId = parseInt(item['id']);
+    if (chapterId > 0) return chapterId;
+
+    chapterId = parseInt(item['chapter_id']);
+    if (chapterId > 0) return chapterId;
+
+    final String pId = (item['para_id'] ?? '').toString();
+    if (pId.isNotEmpty) {
+      final values = RegExp(r'\d+')
+          .allMatches(pId)
+          .map((m) => int.tryParse(m.group(0) ?? '') ?? 0)
+          .where((n) => n > 0)
+          .toList();
+      if (values.isNotEmpty) return values.last;
     }
-    if (chapterId == 0 && item['para_id'] != null) {
-      final String pId = item['para_id'].toString();
-      if (pId.contains('.')) {
-        chapterId = int.tryParse(pId.split('.').last) ?? 0;
-      } else {
-        chapterId = int.tryParse(pId) ?? 0;
+
+    final String pathLike =
+        (item['path'] ?? item['url'] ?? item['href'] ?? item['link'] ?? '')
+            .toString();
+    if (pathLike.isNotEmpty) {
+      final chapterMatch = RegExp(r'/chapter/(\d+)').firstMatch(pathLike);
+      if (chapterMatch != null) {
+        final byPath = int.tryParse(chapterMatch.group(1) ?? '') ?? 0;
+        if (byPath > 0) return byPath;
+      }
+      final trailingNumber = RegExp(r'(\d+)(?:\D*)$').firstMatch(pathLike);
+      if (trailingNumber != null) {
+        final byTrailing = int.tryParse(trailingNumber.group(1) ?? '') ?? 0;
+        if (byTrailing > 0) return byTrailing;
       }
     }
-    if (chapterId == 0 && item['chapter_id'] != null) {
-      chapterId = int.tryParse(item['chapter_id'].toString()) ?? 0;
-    }
-    return chapterId;
+
+    return 0;
   }
 
   bool _isValidChapterContent(String rawHtml) {
@@ -471,6 +596,83 @@ class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
     }
   }
 
+  Future<void> _clearAllDevotionalDownloads() async {
+    if (_downloadingBooks.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("Pause or stop active downloads first."),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
+    }
+
+    final Box cacheBox = await Hive.openBox('devotionals_cache');
+    final List<String> keysToDelete = [];
+    for (final dynamic key in cacheBox.keys) {
+      if (key is! String) continue;
+      if (key.startsWith('toc_list_') ||
+          key.startsWith(_downloadManifestPrefix) ||
+          key.startsWith('dev_')) {
+        keysToDelete.add(key);
+      }
+    }
+
+    if (keysToDelete.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("No devotional downloads to clear."),
+          backgroundColor: Colors.blueGrey,
+        ),
+      );
+      return;
+    }
+
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text("Clear All Devotional Downloads?"),
+        content: Text(
+          "This will remove ${keysToDelete.length} cached devotional items.",
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text("Cancel"),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text("Clear"),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true) return;
+
+    for (final key in keysToDelete) {
+      await cacheBox.delete(key);
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _downloadedBooks.clear();
+      _downloadingBooks.clear();
+      _pausedBooks.clear();
+      _stopRequestedBooks.clear();
+      _downloadProgress.clear();
+      _downloadManifests.clear();
+    });
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text("Cleared ${keysToDelete.length} devotional cache items."),
+        backgroundColor: Colors.blueGrey,
+      ),
+    );
+  }
+
   // ✅ FIX 1: Safely Handle Old & New Cache Formats
   Future<void> _fetchDevotionals() async {
     if (!mounted) return;
@@ -500,20 +702,41 @@ class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
                 return DevotionalBook(
                   id: data['id'].toString(),
                   title: data['title'] ?? 'Unknown',
-                  code: data['code'] ?? '',
-                  imagePath: data['imagePath'] ?? '',
+                  code: (data['code'] ?? '').toString(),
+                  imagePath: _resolveDevotionalCoverPath(
+                    (data['code'] ?? '').toString(),
+                    (data['title'] ?? '').toString(),
+                  ),
                 );
               })
               .where((book) => book.code.toUpperCase() != 'NL')
+              .where((book) => !_shouldExcludeBook(book.title, book.code))
               .toList();
 
-          if (mounted) {
+          final hasRequiredTitles = _cacheContainsRequiredDevotionals(
+            mappedBooks,
+          );
+          final hasRequiredCovers = _cacheHasRequiredDevotionalCovers(
+            mappedBooks,
+          );
+          if (!hasRequiredTitles) {
+            debugPrint(
+              "Cached devotionals missing required titles; refreshing from API.",
+            );
+          }
+          if (hasRequiredTitles && !hasRequiredCovers) {
+            debugPrint(
+              "Cached devotionals missing required covers; refreshing from API.",
+            );
+          }
+
+          if (mounted && hasRequiredTitles && hasRequiredCovers) {
             setState(() {
               _books = mappedBooks;
               _isLoading = false;
             });
           }
-          return;
+          if (hasRequiredTitles && hasRequiredCovers) return;
         } catch (e) {
           debugPrint("Cache decode failed, falling back to API: $e");
         }
@@ -523,15 +746,19 @@ class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
 
       final mappedBooks = booksData
           .map((item) {
-            String code = item['code'] ?? '';
+            final String code = (item['code'] ?? '').toString();
             return DevotionalBook(
               id: item['book_id'].toString(),
               title: item['title'] ?? 'Unknown',
               code: code,
-              imagePath: "assets/images/egw/$code.jpg",
+              imagePath: _resolveDevotionalCoverPath(
+                code,
+                (item['title'] ?? '').toString(),
+              ),
             );
           })
           .where((book) => book.code.toUpperCase() != 'NL')
+          .where((book) => !_shouldExcludeBook(book.title, book.code))
           .toList();
 
       final List<Map<String, String>> dataToCache = mappedBooks
@@ -584,7 +811,8 @@ class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
       final List<Map<String, dynamic>> flatToc = _flattenTocEntries(toc);
       final int totalReadings = flatToc.where((item) {
         final title = (item['title'] ?? "").toString().trim();
-        return !_isNonContentTocItem(title);
+        if (_isNonContentTocItem(title)) return false;
+        return _extractChapterId(item) > 0;
       }).length;
 
       int totalChapters = 0;
@@ -651,6 +879,7 @@ class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
 
         if (chapterId == 0) {
           unresolved++;
+          continue;
         } else {
           totalChapters++;
           final String keyChap = "dev_${book.id}_chap_$chapterId";
@@ -789,6 +1018,11 @@ class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
           onPressed: () => Navigator.pop(context),
         ),
         actions: [
+          IconButton(
+            icon: Icon(Icons.delete_sweep_rounded, color: textColor),
+            tooltip: "Clear Downloads",
+            onPressed: _clearAllDevotionalDownloads,
+          ),
           IconButton(
             icon: Icon(Icons.search, color: textColor),
             onPressed: () => showSearch(

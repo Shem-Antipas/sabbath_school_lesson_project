@@ -4,16 +4,27 @@ import 'home_screen.dart';
 import 'egw_library_screen.dart';
 import 'hymnal_screen.dart';
 import 'bible_screen.dart';
+import 'reader_screen.dart';
 
 class MainNavigation extends StatefulWidget {
-  const MainNavigation({super.key});
+  final int initialIndex;
+  final String? initialLessonIndex;
+  final String? initialLessonTitle;
+
+  const MainNavigation({
+    super.key,
+    this.initialIndex = 0,
+    this.initialLessonIndex,
+    this.initialLessonTitle,
+  });
 
   @override
   State<MainNavigation> createState() => _MainNavigationState();
 }
 
 class _MainNavigationState extends State<MainNavigation> {
-  int _currentIndex = 0;
+  late int _currentIndex;
+  bool _initialLessonOpened = false;
 
   final List<GlobalKey<NavigatorState>> _navigatorKeys = [
     GlobalKey<NavigatorState>(),
@@ -22,6 +33,38 @@ class _MainNavigationState extends State<MainNavigation> {
     GlobalKey<NavigatorState>(),
     GlobalKey<NavigatorState>(),
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    _currentIndex = widget.initialIndex.clamp(0, 4);
+    _openInitialLessonIfNeeded();
+  }
+
+  void _openInitialLessonIfNeeded() {
+    final lessonIndex = widget.initialLessonIndex;
+    if (_initialLessonOpened || lessonIndex == null || lessonIndex.isEmpty) {
+      return;
+    }
+    _initialLessonOpened = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      setState(() => _currentIndex = 3);
+      Future<void>.delayed(const Duration(milliseconds: 50), () {
+        if (!mounted) return;
+        final nav = _navigatorKeys[3].currentState;
+        if (nav == null) return;
+        nav.push(
+          MaterialPageRoute(
+            builder: (_) => ReaderScreen(
+              lessonIndex: lessonIndex,
+              lessonTitle: widget.initialLessonTitle ?? 'Today\'s Lesson',
+            ),
+          ),
+        );
+      });
+    });
+  }
 
   @override
   Widget build(BuildContext context) {

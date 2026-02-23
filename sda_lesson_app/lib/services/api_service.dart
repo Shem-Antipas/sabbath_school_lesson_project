@@ -7,16 +7,26 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'dart:io';
 import 'package:flutter/foundation.dart';
-import 'dart:developer'; 
+import 'dart:developer';
 
 final apiProvider = Provider((ref) => ApiService());
 
 class ApiService {
   final Dio _dio = Dio();
-  
+  static const Map<String, String> _explicitAijTitles = {
+    '2026-01-pr': 'Student YAQ1: My God Is Loving',
+    '2026-01-pr-tg': 'Teacher YAQ1: My God Is Loving',
+    '2026-01-kd': 'Student YAQ1: My God Is Loving',
+    '2026-01-kd-tg': 'Teacher YAQ1: My God Is Loving',
+    '2026-01-zaijprsg': 'Student YAQ1: My God Is Loving',
+    '2026-01-yaijprtgtg': 'Teacher YAQ1: My God Is Loving',
+    '2026-01-zaijkdsg': 'Student YAQ1: My God Is Loving',
+    '2026-01-yaijkdtgtg': 'Teacher YAQ1: My God Is Loving',
+  };
+
   // 1. URLS - V2 API (Supports Alive in Jesus)
   static const String _localProxy = 'http://127.0.0.1:8787';
-  static const String _publicApi = 'https://sabbath-school.adventech.io/api/v2'; 
+  static const String _publicApi = 'https://sabbath-school.adventech.io/api/v2';
 
   // 2. DYNAMIC BASE URL
   String get baseUrl {
@@ -25,17 +35,15 @@ class ApiService {
     return _localProxy;
   }
 
-  Map<String, String> get _headers => {'Content-Type': 'application/json'};
-
   // 3. GET QUARTERLIES
   Future<List<Quarterly>> getQuarterlies(String lang) async {
     try {
-      String url = (baseUrl == _publicApi) 
-          ? '$baseUrl/$lang/quarterlies/index.json' 
+      String url = (baseUrl == _publicApi)
+          ? '$baseUrl/$lang/quarterlies/index.json'
           : '$baseUrl/quarterlies/$lang';
-          
+
       log("📡 Fetching Quarterlies from: $url");
-      
+
       final response = await _dio.get(url);
       var rawData = response.data;
 
@@ -58,39 +66,828 @@ class ApiService {
     }
   }
 
+  // 3b. GET QUARTERLIES BY GROUP (Alive in Jesus sub-categories)
+  Future<List<Quarterly>> getQuarterliesByGroup(
+    String lang,
+    String group,
+  ) async {
+    try {
+      final String v2Url = (baseUrl == _publicApi)
+          ? '$baseUrl/$lang/quarterlies/index.json'
+          : '$baseUrl/quarterlies/$lang';
+
+      log("📡 Fetching Quarterlies by group: $group");
+
+      final response = await _dio.get(v2Url, queryParameters: {'group': group});
+      final v2Results = _parseQuarterliesPayload(response.data);
+
+      // Some feeds return only a subset on v2. Fall back to v1 grouped endpoint.
+      if (v2Results.length > 1) return v2Results;
+
+      final v1Url =
+          'https://sabbath-school.adventech.io/api/v1/$lang/quarterlies/index.json';
+      final v1Response = await _dio.get(
+        v1Url,
+        queryParameters: {'group': group},
+      );
+      final v1Results = _parseQuarterliesPayload(v1Response.data);
+
+      // Merge + dedupe by id.
+      final merged = <String, Quarterly>{
+        for (final q in [...v2Results, ...v1Results]) q.id: q,
+      };
+      return merged.values.toList();
+    } catch (e) {
+      log("❌ Error fetching grouped quarterlies ($group): $e");
+      return [];
+    }
+  }
+
+  // 3c. GET ALIVE IN JESUS RESOURCES (Primary/Kindergarten/Babies are often here first)
+  Future<List<Quarterly>> getAliveInJesusResources(String lang) async {
+    final merged = <String, Quarterly>{};
+
+    // Adventech resources app source for latest AIJ (Primary/Kindergarten/Beginners).
+    try {
+      final v3Response = await _dio.get(
+        'https://sabbath-school.adventech.io/api/v3/$lang/aij/index.json',
+      );
+      final parsedV3 = _parseAijV3IndexFeed(v3Response.data, lang);
+      for (final item in parsedV3) {
+        _upsertQuarterly(merged, item);
+      }
+    } catch (_) {
+      // Continue with v1/v2 fallback feeds.
+    }
+
+    final endpoints = <String>[
+      'https://sabbath-school.adventech.io/api/v2/$lang/resources/aij/index.json',
+      'https://sabbath-school.adventech.io/api/v2/resources/$lang/aij/index.json',
+      'https://sabbath-school.adventech.io/api/v2/$lang/resources/index.json',
+      'https://sabbath-school.adventech.io/api/v2/resources/$lang/index.json',
+      'https://sabbath-school.adventech.io/api/v1/$lang/resources/aij/index.json',
+      'https://sabbath-school.adventech.io/api/v1/resources/$lang/aij/index.json',
+    ];
+
+    for (final url in endpoints) {
+      try {
+        final response = await _dio.get(url);
+        final parsed = _parseResourcesPayload(response.data, lang);
+        for (final item in parsed) {
+          _upsertQuarterly(merged, item);
+        }
+      } catch (_) {
+        // Keep trying other endpoints. Resource paths vary across feeds.
+      }
+    }
+
+    // Probe quarterly-level resource containers that may not be present in index feeds.
+    final containerSuffixes = <String>[
+      'pr',
+      'pr-tg',
+      'kd',
+      'kd-tg',
+      'bg',
+      'bg-tg',
+      'bb',
+    ];
+    final quarterCodes = _recentQuarterCodes();
+    for (final quarter in quarterCodes) {
+      for (final suffix in containerSuffixes) {
+        final candidate = '$quarter-$suffix';
+        final probed = await _probeQuarterlyOrResource(lang, candidate);
+        for (final q in probed) {
+          _upsertQuarterly(merged, q);
+        }
+      }
+    }
+
+    // Hard fallback for currently-published AIJ transitions.
+    const explicitKnownIds = <String>[
+      '2026-01-pr',
+      '2026-01-pr-tg',
+      '2026-01-kd',
+      '2026-01-kd-tg',
+    ];
+    for (final id in explicitKnownIds) {
+      final probed = await _probeQuarterlyOrResource(lang, id);
+      if (probed.isEmpty) {
+        final fallback = _buildSyntheticAijQuarterly(lang: lang, id: id);
+        _upsertQuarterly(merged, fallback);
+      }
+      for (final q in probed) {
+        _upsertQuarterly(merged, q);
+      }
+    }
+
+    return merged.values.toList();
+  }
+
+  // 3d. DISCOVER RECENT AIJ QUARTERLIES DIRECTLY BY ID PATTERN
+  // Helps when index/group feeds lag behind freshly-published Q1 entries.
+  Future<List<Quarterly>> discoverRecentAliveInJesusQuarterlies(
+    String lang,
+  ) async {
+    final quarterCodes = _recentQuarterCodes();
+    const suffixes = <String>[
+      'pr',
+      'pr-tg',
+      'kd',
+      'kd-tg',
+      'zaijbgsg',
+      'yaijbgtgtg',
+      'bg-tg',
+      'zaijbbpb',
+      'yaijbbtg',
+      'xaijbbpthone',
+      'xaijbbpth2one',
+      'xaijbbpth3one',
+      'xaijbbpth4one',
+    ];
+
+    final discovered = <String, Quarterly>{};
+
+    for (final quarter in quarterCodes) {
+      for (final suffix in suffixes) {
+        final id = '$quarter-$suffix';
+        final items = await _probeQuarterlyOrResource(lang, id);
+        for (final item in items) {
+          discovered[item.id] = item;
+        }
+      }
+    }
+
+    return discovered.values.toList();
+  }
+
+  Future<List<Quarterly>> discoverBabiesSiblingQuarterlies(
+    String seedQuarterlyId,
+  ) async {
+    try {
+      final seed = seedQuarterlyId.contains('/')
+          ? seedQuarterlyId.split('/').last
+          : seedQuarterlyId;
+      final lower = seed.toLowerCase();
+
+      final hasBabiesPattern = lower.contains('aijbb');
+      if (!hasBabiesPattern) return [];
+
+      final match = RegExp(r'^(\d{4}-\d{2})-').firstMatch(seed);
+      if (match == null) return [];
+      final quarter = match.group(1)!;
+
+      final candidates = <String>[
+        '$quarter-zaijbbpb',
+        '$quarter-yaijbbtg',
+        '$quarter-xaijbbpthone',
+        '$quarter-xaijbbpth2one',
+        '$quarter-xaijbbpth3one',
+        '$quarter-xaijbbpth4one',
+      ];
+
+      final discovered = <String, Quarterly>{};
+
+      for (final candidate in candidates) {
+        final items = await _probeQuarterlyOrResource('en', candidate);
+        for (final item in items) {
+          discovered[item.id] = item;
+        }
+      }
+
+      return discovered.values.toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<List<Quarterly>> _probeQuarterlyOrResource(
+    String lang,
+    String id,
+  ) async {
+    final urls = <String>[
+      'https://sabbath-school.adventech.io/api/v2/$lang/quarterlies/$id/index.json',
+      'https://sabbath-school.adventech.io/api/v2/$lang/resources/aij/$id/index.json',
+      'https://sabbath-school.adventech.io/api/v2/resources/$lang/aij/$id/index.json',
+      'https://sabbath-school.adventech.io/api/v2/$lang/resources/$id/index.json',
+      'https://sabbath-school.adventech.io/api/v2/resources/$lang/$id/index.json',
+      'https://sabbath-school.adventech.io/api/v1/$lang/quarterlies/$id/index.json',
+      'https://sabbath-school.adventech.io/api/v1/$lang/resources/aij/$id/index.json',
+      'https://sabbath-school.adventech.io/api/v1/resources/$lang/aij/$id/index.json',
+      'https://sabbath-school.adventech.io/resources/$lang/aij/$id/index.json',
+    ];
+
+    final discovered = <String, Quarterly>{};
+
+    for (final url in urls) {
+      try {
+        final response = await _dio.get(url);
+        dynamic payload = response.data;
+        if (payload is String) {
+          if (_looksLikeHtml(payload)) continue;
+          payload = json.decode(payload);
+        }
+
+        if (payload is Map) {
+          final directQuarterly = (payload['quarterly'] is Map)
+              ? Map<String, dynamic>.from(payload['quarterly'])
+              : (payload.containsKey('title') ||
+                    payload.containsKey('id') ||
+                    payload.containsKey('index'))
+              ? Map<String, dynamic>.from(payload)
+              : null;
+
+          if (directQuarterly != null && directQuarterly.isNotEmpty) {
+            final normalized = _normalizeQuarterlyJson(directQuarterly);
+            normalized['id'] = normalized['id'].toString().isEmpty
+                ? '$lang/$id'
+                : normalized['id'];
+            discovered[normalized['id']] = Quarterly.fromJson(normalized);
+          }
+        }
+
+        final parsedFromResources = _parseResourcesPayload(payload, lang);
+        for (final item in parsedFromResources) {
+          discovered[item.id] = item;
+        }
+      } catch (_) {
+        // Keep probing other URL forms.
+      }
+    }
+
+    return discovered.values.toList();
+  }
+
+  List<Quarterly> _parseQuarterliesPayload(dynamic rawData) {
+    dynamic payload = rawData;
+    if (payload is String) {
+      payload = json.decode(payload);
+    }
+
+    List<dynamic> listData = [];
+    if (payload is Map && payload.containsKey('quarterlies')) {
+      listData = payload['quarterlies'];
+    } else if (payload is List) {
+      listData = payload;
+    }
+
+    return listData
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .map(_normalizeQuarterlyJson)
+        .map((e) => Quarterly.fromJson(e))
+        .toList();
+  }
+
+  Map<String, dynamic> _normalizeQuarterlyJson(Map<String, dynamic> data) {
+    final normalized = Map<String, dynamic>.from(data);
+
+    // v1 sometimes uses "index" for id.
+    normalized['id'] ??= normalized['index'] ?? '';
+    normalized['title'] ??= '';
+    normalized['description'] ??= '';
+    normalized['human_date'] ??= normalized['date'] ?? '';
+    normalized['cover'] ??= '';
+    final rawGroup =
+        (normalized['group'] ??
+                (normalized['quarterly_group'] is Map
+                    ? normalized['quarterly_group']['name']
+                    : normalized['quarterly_group']) ??
+                '')
+            .toString();
+    normalized['group'] = _normalizeGroupValue(rawGroup);
+
+    return normalized;
+  }
+
+  List<Quarterly> _parseResourcesPayload(dynamic rawData, String lang) {
+    dynamic payload = rawData;
+    if (payload is String) {
+      if (_looksLikeHtml(payload)) return [];
+      payload = json.decode(payload);
+    }
+
+    final mapNodes = _collectMapNodes(payload);
+    final discovered = <String, Quarterly>{};
+
+    for (final node in mapNodes) {
+      final rawPathOrUrl =
+          (node['path'] ?? node['url'] ?? node['href'] ?? node['link'] ?? '')
+              .toString();
+      final rawId =
+          (node['id'] ??
+                  node['index'] ??
+                  node['slug'] ??
+                  _extractQuarterlyIdFromPath(rawPathOrUrl, lang))
+              .toString();
+      final rawTitle =
+          (node['title'] ??
+                  node['name'] ??
+                  node['label'] ??
+                  node['description'] ??
+                  '')
+              .toString();
+      final rawGroup = (node['group'] ?? '').toString().toLowerCase();
+      final rawPath =
+          (node['path'] ?? node['url'] ?? node['href'] ?? node['link'] ?? '')
+              .toString()
+              .toLowerCase();
+
+      if (rawId.isEmpty) continue;
+
+      final idLower = rawId.toLowerCase();
+      final titleLower = rawTitle.toLowerCase();
+      final looksAij =
+          idLower.contains('zaij') ||
+          idLower.contains('aij') ||
+          idLower.contains('alive-in-jesus') ||
+          idLower.endsWith('-pr') ||
+          idLower.endsWith('-kd') ||
+          idLower.endsWith('-bg') ||
+          idLower.endsWith('-bb') ||
+          rawGroup.contains('alive-in-jesus') ||
+          rawPath.contains('/resources/$lang/aij/') ||
+          rawPath.contains('/aij/') ||
+          titleLower.contains('yaq') ||
+          titleLower.contains('baby') ||
+          titleLower.contains('primary') ||
+          titleLower.contains('kindergarten') ||
+          titleLower.contains('beginner');
+
+      if (!looksAij) continue;
+
+      final normalized = _resourceToQuarterlyJson(node, lang);
+      if ((normalized['id'] as String).isEmpty) continue;
+      if ((normalized['title'] as String).trim().isEmpty) {
+        final fallbackTitle = rawTitle.trim().isEmpty ? rawId : rawTitle;
+        normalized['title'] = fallbackTitle;
+      }
+      discovered[normalized['id'] as String] = Quarterly.fromJson(normalized);
+    }
+
+    return discovered.values.toList();
+  }
+
+  List<Quarterly> _parseAijV3IndexFeed(dynamic rawData, String lang) {
+    dynamic payload = rawData;
+    if (payload is String) {
+      if (_looksLikeHtml(payload)) return const <Quarterly>[];
+      payload = json.decode(payload);
+    }
+    if (payload is! Map) return const <Quarterly>[];
+
+    final groups = payload['groups'];
+    if (groups is! List) return const <Quarterly>[];
+
+    final out = <String, Quarterly>{};
+    for (final groupNode in groups) {
+      if (groupNode is! Map) continue;
+      final resources = groupNode['resources'];
+      if (resources is! List) continue;
+
+      for (final resourceNode in resources) {
+        if (resourceNode is! Map) continue;
+        final node = Map<String, dynamic>.from(resourceNode);
+        final name = (node['name'] ?? '').toString().trim();
+        final index = (node['index'] ?? '').toString().trim();
+        final title = (node['title'] ?? node['markdownTitle'] ?? '')
+            .toString()
+            .trim();
+        final description = (node['description'] ?? node['introduction'] ?? '')
+            .toString();
+        final subtitle = (node['subtitle'] ?? '').toString();
+
+        String? cover;
+        final covers = node['covers'];
+        if (covers is Map) {
+          cover =
+              (covers['portrait'] ?? covers['square'] ?? covers['landscape'])
+                  ?.toString();
+        }
+        cover ??= '';
+
+        final slug = name.isNotEmpty
+            ? name
+            : _extractQuarterlyIdFromPath(index, lang);
+        if (slug.isEmpty || title.isEmpty) continue;
+
+        final group = _inferAijGroupFromIdAndTitle(
+          slug.toLowerCase(),
+          title.toLowerCase(),
+        );
+        final humanDate = _humanDateFromQuarterId(slug);
+        final normalizedId = '$lang/$slug';
+
+        out[normalizedId] = Quarterly(
+          id: normalizedId,
+          title: title,
+          description: description.isNotEmpty ? description : subtitle,
+          group: group,
+          humanDate: humanDate,
+          coverUrl: _normalizeResourceCoverUrl(cover, lang: lang, id: slug),
+        );
+      }
+    }
+
+    return out.values.toList();
+  }
+
+  Map<String, dynamic> _resourceToQuarterlyJson(
+    Map<String, dynamic> data,
+    String lang,
+  ) {
+    final rawPathOrUrl =
+        (data['path'] ?? data['url'] ?? data['href'] ?? data['link'] ?? '')
+            .toString();
+    final idRaw =
+        (data['id'] ??
+                data['index'] ??
+                data['slug'] ??
+                _extractQuarterlyIdFromPath(rawPathOrUrl, lang))
+            .toString()
+            .trim();
+    final normalizedPathParts = idRaw
+        .replaceAll(RegExp(r'^/+|/+$'), '')
+        .split('/')
+        .where((p) => p.isNotEmpty)
+        .toList();
+    final slug = normalizedPathParts.isEmpty ? '' : normalizedPathParts.last;
+    final normalizedId = idRaw.startsWith('$lang/') || idRaw.startsWith('en/')
+        ? idRaw
+        : slug.isNotEmpty
+        ? '$lang/$slug'
+        : '';
+
+    final title = (data['title'] ?? data['name'] ?? '').toString();
+    final description = (data['description'] ?? data['subtitle'] ?? '')
+        .toString();
+    final humanDate = (data['human_date'] ?? data['date'] ?? '').toString();
+    final rawCover = (data['cover'] ?? data['image'] ?? '').toString();
+    final cover = _normalizeResourceCoverUrl(
+      rawCover,
+      lang: lang,
+      id: slug.isNotEmpty ? slug : idRaw,
+    );
+    final groupRaw =
+        (data['group'] ??
+                (data['quarterly_group'] is Map
+                    ? data['quarterly_group']['name']
+                    : data['quarterly_group']) ??
+                '')
+            .toString();
+    var group = _normalizeGroupValue(groupRaw);
+    final idLower = (slug.isNotEmpty ? slug : idRaw).toLowerCase();
+    final titleLower = title.toLowerCase();
+    if (group.isEmpty) {
+      if (idLower.contains('aijpr') ||
+          idLower.contains('-pr-tg') ||
+          idLower.endsWith('-pr') ||
+          titleLower.contains('primary')) {
+        group = 'alive-in-jesus.-primary';
+      } else if (idLower.contains('aijkd') ||
+          idLower.contains('-kd-tg') ||
+          idLower.endsWith('-kd') ||
+          titleLower.contains('kindergarten')) {
+        group = 'alive-in-jesus.-kindergarten';
+      } else if (idLower.contains('aijbg') ||
+          idLower.contains('-bg-tg') ||
+          idLower.endsWith('-bg') ||
+          titleLower.contains('beginner')) {
+        group = 'alive-in-jesus.-beginner';
+      } else if (idLower.contains('aijbb') ||
+          idLower.endsWith('-bb') ||
+          titleLower.contains('baby')) {
+        group = 'alive-in-jesus.-babies';
+      }
+    }
+
+    return {
+      'id': normalizedId,
+      'title': title,
+      'description': description,
+      'human_date': humanDate,
+      'cover': cover,
+      'group': group,
+    };
+  }
+
+  String _normalizeGroupValue(String raw) {
+    if (raw.isEmpty) return '';
+    return raw.trim().toLowerCase().replaceAll(' ', '-');
+  }
+
+  void _upsertQuarterly(Map<String, Quarterly> target, Quarterly candidate) {
+    final existing = target[candidate.id];
+    if (existing == null) {
+      target[candidate.id] = candidate;
+      return;
+    }
+
+    final existingTitle = existing.title.toLowerCase();
+    final candidateTitle = candidate.title.toLowerCase();
+    final existingLooksLikeV3Cover = existing.coverUrl.contains(
+      'resources-assets.adventech.io',
+    );
+    final candidateLooksLikeV3Cover = candidate.coverUrl.contains(
+      'resources-assets.adventech.io',
+    );
+    final existingLooksGeneric =
+        existingTitle.contains('year a quarter') &&
+        !existingTitle.contains('yaq');
+    final candidateLooksSpecific = candidateTitle.contains('yaq');
+
+    if (existingLooksLikeV3Cover && !candidateLooksLikeV3Cover) {
+      return;
+    }
+    if (existingLooksGeneric && candidateLooksSpecific) {
+      target[candidate.id] = candidate;
+      return;
+    }
+    if (existing.title.trim().isEmpty && candidate.title.trim().isNotEmpty) {
+      target[candidate.id] = candidate;
+      return;
+    }
+    if (existing.coverUrl.trim().isEmpty &&
+        candidate.coverUrl.trim().isNotEmpty) {
+      target[candidate.id] = candidate;
+      return;
+    }
+    if (!existingLooksLikeV3Cover && candidateLooksLikeV3Cover) {
+      target[candidate.id] = candidate;
+      return;
+    }
+  }
+
+  bool _looksLikeHtml(String body) {
+    final trimmed = body.trimLeft();
+    return trimmed.startsWith('<!doctype html') ||
+        trimmed.startsWith('<html') ||
+        trimmed.startsWith('<');
+  }
+
+  Quarterly _buildSyntheticAijQuarterly({
+    required String lang,
+    required String id,
+  }) {
+    final title =
+        _explicitAijTitles[id] ??
+        (id.endsWith('-pr')
+            ? 'Primary'
+            : id.endsWith('-kd')
+            ? 'Kindergarten'
+            : id.endsWith('-bg')
+            ? 'Beginner'
+            : id.endsWith('-bb')
+            ? 'Babies'
+            : id);
+    final group = _inferAijGroupFromIdAndTitle(
+      id.toLowerCase(),
+      title.toLowerCase(),
+    );
+    final humanDate = _humanDateFromQuarterId(id);
+    final cover = _syntheticCoverForId(lang: lang, id: id);
+
+    return Quarterly(
+      id: '$lang/$id',
+      title: title,
+      description: '',
+      group: group,
+      humanDate: humanDate,
+      coverUrl: cover,
+    );
+  }
+
+  String _syntheticCoverForId({required String lang, required String id}) {
+    final lower = id.toLowerCase();
+    final explicit = _expectedAijCoverById(lang: lang, id: id);
+    if (explicit != null) return explicit;
+
+    if (lower.contains('aij') ||
+        lower.contains('zaij') ||
+        lower.contains('yaij')) {
+      return 'https://sabbath-school.adventech.io/resources/$lang/aij/$id/cover.png';
+    }
+    if (lower.contains('bb')) {
+      return 'https://sabbath-school.adventech.io/resources/$lang/aij/$id/cover.png';
+    }
+
+    return '';
+  }
+
+  String _normalizeResourceCoverUrl(
+    String rawCover, {
+    required String lang,
+    required String id,
+  }) {
+    final cover = rawCover.trim();
+    if (cover.isEmpty) return _syntheticCoverForId(lang: lang, id: id);
+
+    String normalized = cover;
+    if (cover.startsWith('//')) {
+      normalized = 'https:$cover';
+    } else if (cover.startsWith('/')) {
+      normalized = 'https://sabbath-school.adventech.io$cover';
+    } else if (!cover.startsWith('http://') && !cover.startsWith('https://')) {
+      normalized =
+          'https://sabbath-school.adventech.io/resources/$lang/aij/$id/$cover';
+    }
+
+    if (_looksLikeImageUrl(normalized)) return normalized;
+    return _syntheticCoverForId(lang: lang, id: id);
+  }
+
+  String? _expectedAijCoverById({required String lang, required String id}) {
+    final slug = id.toLowerCase().split('/').last;
+    switch (slug) {
+      case '2026-01-zaijprsg':
+        return 'https://sabbath-school-resources-assets.adventech.io/$lang/aij/2026-01-pr/assets/cover.png';
+      case '2026-01-yaijprtgtg':
+        return 'https://sabbath-school-resources-assets.adventech.io/$lang/aij/2026-01-pr-tg/assets/cover.png';
+      case '2026-01-zaijkdsg':
+        return 'https://sabbath-school-resources-assets.adventech.io/$lang/aij/2026-01-kd/assets/cover.png';
+      case '2026-01-yaijkdtgtg':
+        return 'https://sabbath-school-resources-assets.adventech.io/$lang/aij/2026-01-kd-tg/assets/cover.png';
+      case '2026-01-pr':
+        return 'https://sabbath-school-resources-assets.adventech.io/$lang/aij/2026-01-pr/assets/cover.png';
+      case '2026-01-pr-tg':
+        return 'https://sabbath-school-resources-assets.adventech.io/$lang/aij/2026-01-pr-tg/assets/cover.png';
+      case '2026-01-kd':
+        return 'https://sabbath-school-resources-assets.adventech.io/$lang/aij/2026-01-kd/assets/cover.png';
+      case '2026-01-kd-tg':
+        return 'https://sabbath-school-resources-assets.adventech.io/$lang/aij/2026-01-kd-tg/assets/cover.png';
+      default:
+        return null;
+    }
+  }
+
+  bool _looksLikeImageUrl(String url) {
+    if (url.isEmpty) return false;
+    final lower = url.toLowerCase().split('?').first;
+    return lower.endsWith('.png') ||
+        lower.endsWith('.jpg') ||
+        lower.endsWith('.jpeg') ||
+        lower.endsWith('.webp') ||
+        lower.contains('/cover.');
+  }
+
+  String _inferAijGroupFromIdAndTitle(String id, String title) {
+    if (id.contains('aijpr') ||
+        id.contains('-pr-tg') ||
+        id.endsWith('-pr') ||
+        title.contains('primary')) {
+      return 'alive-in-jesus.-primary';
+    }
+    if (id.contains('aijkd') ||
+        id.contains('-kd-tg') ||
+        id.endsWith('-kd') ||
+        title.contains('kindergarten')) {
+      return 'alive-in-jesus.-kindergarten';
+    }
+    if (id.contains('aijbg') ||
+        id.contains('-bg-tg') ||
+        id.endsWith('-bg') ||
+        title.contains('beginner')) {
+      return 'alive-in-jesus.-beginner';
+    }
+    if (id.contains('aijbb') || id.endsWith('-bb') || title.contains('baby')) {
+      return 'alive-in-jesus.-babies';
+    }
+    return '';
+  }
+
+  String _humanDateFromQuarterId(String id) {
+    final match = RegExp(r'(\d{4})-(\d{2})').firstMatch(id.toLowerCase());
+    if (match == null) return '';
+
+    final year = match.group(1) ?? '';
+    final quarter = match.group(2) ?? '';
+    switch (quarter) {
+      case '01':
+        return 'January · February · March $year';
+      case '02':
+        return 'April · May · June $year';
+      case '03':
+        return 'July · August · September $year';
+      case '04':
+        return 'October · November · December $year';
+      default:
+        return year;
+    }
+  }
+
+  String _extractQuarterlyIdFromPath(String raw, String lang) {
+    final value = raw.trim();
+    if (value.isEmpty) return '';
+
+    final normalized = value.split('?').first.toLowerCase();
+
+    final aijPath = RegExp(r'/resources/[a-z]{2}/aij/(\d{4}-\d{2}-[a-z0-9-]+)');
+    final aijMatch = aijPath.firstMatch(normalized);
+    if (aijMatch != null) return aijMatch.group(1) ?? '';
+
+    final aijApiPath = RegExp(
+      r'/api/v[12]/[a-z]{2}/resources/aij/(\d{4}-\d{2}-[a-z0-9-]+)',
+    );
+    final aijApiMatch = aijApiPath.firstMatch(normalized);
+    if (aijApiMatch != null) return aijApiMatch.group(1) ?? '';
+
+    final quarterlyApiPath = RegExp(
+      r'/api/v[12]/[a-z]{2}/quarterlies/(\d{4}-\d{2}-[a-z0-9-]+)',
+    );
+    final quarterlyApiMatch = quarterlyApiPath.firstMatch(normalized);
+    if (quarterlyApiMatch != null) return quarterlyApiMatch.group(1) ?? '';
+
+    final directTail = RegExp(r'(\d{4}-\d{2}-[a-z0-9-]+)(?:/index\.json)?/?$');
+    final directTailMatch = directTail.firstMatch(normalized);
+    if (directTailMatch != null) return directTailMatch.group(1) ?? '';
+
+    return '';
+  }
+
+  List<Map<String, dynamic>> _collectMapNodes(dynamic node) {
+    final out = <Map<String, dynamic>>[];
+
+    void walk(dynamic value) {
+      if (value is Map) {
+        final mapped = Map<String, dynamic>.from(value);
+        out.add(mapped);
+        for (final v in mapped.values) {
+          walk(v);
+        }
+      } else if (value is List) {
+        for (final v in value) {
+          walk(v);
+        }
+      }
+    }
+
+    walk(node);
+    return out;
+  }
+
+  List<String> _recentQuarterCodes() {
+    DateTime quarterStart(DateTime d) {
+      final quarterMonth = (((d.month - 1) ~/ 3) * 3) + 1;
+      return DateTime(d.year, quarterMonth, 1);
+    }
+
+    DateTime shiftQuarter(DateTime qStart, int delta) {
+      return DateTime(qStart.year, qStart.month + (delta * 3), 1);
+    }
+
+    String code(DateTime qStart) {
+      final q = ((qStart.month - 1) ~/ 3) + 1;
+      return '${qStart.year}-${q.toString().padLeft(2, '0')}';
+    }
+
+    final now = DateTime.now();
+    final current = quarterStart(now);
+    final previous = shiftQuarter(current, -1);
+    final next = shiftQuarter(current, 1);
+
+    return {code(previous), code(current), code(next)}.toList();
+  }
+
   // 4. FETCH LESSONS
-  Future<List<Lesson>> fetchLessons(String quarterlyId, {String language = 'en'}) async {
+  Future<List<Lesson>> fetchLessons(
+    String quarterlyId, {
+    String language = 'en',
+  }) async {
     try {
       // 1. CLEAN THE ID (Adapted from your original code)
       // Extracts "2025-01" from strings like "en/2025-01" or "sw-2025-01"
-      String cleanId = quarterlyId.contains('/') ? quarterlyId.split('/').last : quarterlyId;
+      String cleanId = quarterlyId.contains('/')
+          ? quarterlyId.split('/').last
+          : quarterlyId;
 
       // Remove the specific language prefix if present (e.g., "sw-" or "en-")
       if (cleanId.startsWith('$language-')) {
         cleanId = cleanId.substring(language.length + 1); // +1 removes the dash
-      } 
+      }
       // Safety: Always remove "en-" if it lingers (common in data)
       else if (cleanId.startsWith('en-')) {
         cleanId = cleanId.substring(3);
       }
-      
+
       // 2. BUILD URL (Using your original 'index.json' pattern)
       // Old: .../en/quarterlies/$cleanId/index.json
       // New: .../$language/quarterlies/$cleanId/index.json
-      final String url = "https://sabbath-school.adventech.io/api/v1/$language/quarterlies/$cleanId/index.json";
-      
+      final String url =
+          "https://sabbath-school.adventech.io/api/v1/$language/quarterlies/$cleanId/index.json";
+
       debugPrint("📡 Fetching lessons from: $url");
 
       final response = await http.get(Uri.parse(url));
 
       // 3. CHECK FOR HTML ERROR (The "Safety Shield")
       if (response.body.trim().startsWith('<')) {
-        debugPrint("❌ Received HTML instead of JSON. Language '$language' might be missing.");
-        
+        debugPrint(
+          "❌ Received HTML instead of JSON. Language '$language' might be missing.",
+        );
+
         // Auto-fallback to English if Swahili fails
         if (language != 'en') {
-           debugPrint("🔄 Falling back to English...");
-           return fetchLessons(quarterlyId, language: 'en');
+          debugPrint("🔄 Falling back to English...");
+          return fetchLessons(quarterlyId, language: 'en');
         }
         throw Exception("Invalid content format.");
       }
@@ -100,7 +897,9 @@ class ApiService {
         Map<String, dynamic> data = Map<String, dynamic>.from(rawData);
 
         // Map the 'lessons' list just like your original code did
-        return (data['lessons'] as List? ?? []).map((json) => Lesson.fromJson(json)).toList();
+        return (data['lessons'] as List? ?? [])
+            .map((json) => Lesson.fromJson(json))
+            .toList();
       } else {
         throw Exception('Failed to load lessons');
       }
@@ -111,19 +910,43 @@ class ApiService {
   }
 
   // 5. FETCH QUARTERLY DETAILS
-  Future<Map<String, dynamic>?> fetchQuarterlyDetailsWithFallback(String id) async {
+  Future<Map<String, dynamic>?> fetchQuarterlyDetailsWithFallback(
+    String id,
+  ) async {
     final client = http.Client();
-    final url = '$_publicApi/en/quarterlies/$id/index.json';
-
     try {
-      log("📡 Fetching details: $url");
-      final response = await client.get(Uri.parse(url));
-      
-      if (response.statusCode == 200) {
-        if (response.body.trim().startsWith('<')) {
-          return null; 
+      final urls = <String>[
+        '$_publicApi/en/quarterlies/$id/index.json',
+        '$_publicApi/en/resources/aij/$id/index.json',
+        '$_publicApi/resources/en/aij/$id/index.json',
+        '$_publicApi/en/resources/$id/index.json',
+        '$_publicApi/resources/en/$id/index.json',
+        'https://sabbath-school.adventech.io/api/v1/en/quarterlies/$id/index.json',
+        'https://sabbath-school.adventech.io/api/v1/en/resources/aij/$id/index.json',
+        'https://sabbath-school.adventech.io/api/v1/resources/en/aij/$id/index.json',
+        'https://sabbath-school.adventech.io/resources/en/aij/$id/index.json',
+      ];
+
+      for (final url in urls) {
+        log("📡 Fetching details: $url");
+        final response = await client.get(Uri.parse(url));
+
+        if (response.statusCode != 200) continue;
+        if (_looksLikeHtml(response.body)) continue;
+
+        dynamic payload;
+        try {
+          payload = json.decode(response.body);
+        } catch (_) {
+          continue;
         }
-        return json.decode(response.body) as Map<String, dynamic>;
+
+        if (payload is Map<String, dynamic>) {
+          return payload;
+        }
+        if (payload is Map) {
+          return Map<String, dynamic>.from(payload);
+        }
       }
     } catch (e) {
       log("Failed to fetch details: $e");
@@ -133,50 +956,57 @@ class ApiService {
     return null;
   }
 
-Future<LessonContent> fetchLessonContent(String index, {String language = 'en'}) async {
-  // 1. THE NUCLEAR STRIKE: Force replace "en/" with the chosen "language/"
-  // This takes "en/2026-01/03/01" and forces it to "sw/2026-01/03/01"
-  String fixedIndex = index;
-  if (index.startsWith('en/')) {
-    fixedIndex = index.replaceFirst('en/', '$language/');
-  } else if (!index.startsWith('$language/')) {
-    // If it doesn't start with the right language, prepend it
-    fixedIndex = '$language/$index';
-  }
-
-  // 2. LOG IT SO WE CAN SEE THE ATTACK
-  debugPrint("🎯 FORCE OVERRIDE: Original [$index] -> Target [$fixedIndex]");
-
-  // 3. CONSTRUCT THE URL USING THE FIXED INDEX
-  // We use your original working logic: split it and build the path
-  List<String> parts = fixedIndex.split('/');
-  String url = "";
-  const baseUrl = "https://sabbath-school.adventech.io/api/v1";
-
-  if (parts.length >= 4) {
-    // Language / Quarterly / Lesson / Day
-    url = "$baseUrl/${parts[0]}/quarterlies/${parts[1]}/lessons/${parts[2]}/days/${parts[3]}/read/index.json";
-  } else if (parts.length == 3) {
-    // Language / Quarterly / Lesson
-    url = "$baseUrl/${parts[0]}/quarterlies/${parts[1]}/lessons/${parts[2]}/index.json";
-  }
-
-  debugPrint("🚀 [ATTEMPTING URL] $url");
-
-  try {
-    var response = await http.get(Uri.parse(url));
-
-    if (response.statusCode != 200 || response.body.trim().startsWith('<')) {
-      if (language != 'en') {
-        debugPrint("🔄 Swahili missing at this path, falling back to English...");
-        return fetchLessonContent(index, language: 'en');
-      }
-      return LessonContent(days: [], title: "Content Unavailable");
+  Future<LessonContent> fetchLessonContent(
+    String index, {
+    String language = 'en',
+  }) async {
+    // 1. THE NUCLEAR STRIKE: Force replace "en/" with the chosen "language/"
+    // This takes "en/2026-01/03/01" and forces it to "sw/2026-01/03/01"
+    String fixedIndex = index;
+    if (index.startsWith('en/')) {
+      fixedIndex = index.replaceFirst('en/', '$language/');
+    } else if (!index.startsWith('$language/')) {
+      // If it doesn't start with the right language, prepend it
+      fixedIndex = '$language/$index';
     }
 
-    return LessonContent.fromJson(json.decode(response.body));
-  } catch (e) {
-    return LessonContent(days: [], title: "Connection Error");
+    // 2. LOG IT SO WE CAN SEE THE ATTACK
+    debugPrint("🎯 FORCE OVERRIDE: Original [$index] -> Target [$fixedIndex]");
+
+    // 3. CONSTRUCT THE URL USING THE FIXED INDEX
+    // We use your original working logic: split it and build the path
+    List<String> parts = fixedIndex.split('/');
+    String url = "";
+    const baseUrl = "https://sabbath-school.adventech.io/api/v1";
+
+    if (parts.length >= 4) {
+      // Language / Quarterly / Lesson / Day
+      url =
+          "$baseUrl/${parts[0]}/quarterlies/${parts[1]}/lessons/${parts[2]}/days/${parts[3]}/read/index.json";
+    } else if (parts.length == 3) {
+      // Language / Quarterly / Lesson
+      url =
+          "$baseUrl/${parts[0]}/quarterlies/${parts[1]}/lessons/${parts[2]}/index.json";
+    }
+
+    debugPrint("🚀 [ATTEMPTING URL] $url");
+
+    try {
+      var response = await http.get(Uri.parse(url));
+
+      if (response.statusCode != 200 || response.body.trim().startsWith('<')) {
+        if (language != 'en') {
+          debugPrint(
+            "🔄 Swahili missing at this path, falling back to English...",
+          );
+          return fetchLessonContent(index, language: 'en');
+        }
+        return LessonContent(days: [], title: "Content Unavailable");
+      }
+
+      return LessonContent.fromJson(json.decode(response.body));
+    } catch (e) {
+      return LessonContent(days: [], title: "Connection Error");
+    }
   }
-}
 }

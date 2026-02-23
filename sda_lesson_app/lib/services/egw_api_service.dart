@@ -307,8 +307,16 @@ class EgwApiService {
     // 1. Define your Allowlist
     const List<String> devotionalCodes = [
       'AG', 'CTR', 'CC', 'FLB', 'HP', 'LHU', 'MAR', 'ML',
-      'OHC', 'RC', 'TDG', 'TMK', 'UL', 'YRP', 'OFC',
+      'OHC', 'RC', 'SD', 'TDG', 'TMK', 'UL', 'YRP', 'OFC',
+      // Additional possible codes for newly-requested devotionals
+      'RR', 'WGD', 'SDG', 'JNAN',
       // Add any missing codes here
+    ];
+    const List<String> devotionalTitleAllowlist = [
+      'Radiant Religion',
+      'With God at Dawn',
+      'Sons and Daughters of God',
+      'Jesus, Name Above All Names',
     ];
 
     List<dynamic> allBooks = [];
@@ -364,9 +372,23 @@ class EgwApiService {
       print("✅ Finished fetching. Total Library Size: ${allBooks.length}");
 
       // 5. Client-Side Filtering
+      String normalize(String value) {
+        return value
+            .toLowerCase()
+            .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+            .trim();
+      }
+
+      final normalizedAllowedTitles = devotionalTitleAllowlist
+          .map(normalize)
+          .toSet();
       final devotionals = allBooks.where((book) {
         final code = (book['code'] ?? '').toString().toUpperCase();
-        return devotionalCodes.contains(code);
+        if (devotionalCodes.contains(code)) return true;
+
+        final title = (book['title'] ?? '').toString();
+        final normalizedTitle = normalize(title);
+        return normalizedAllowedTitles.contains(normalizedTitle);
       }).toList();
 
       print('✅ Filtered down to ${devotionals.length} devotionals.');

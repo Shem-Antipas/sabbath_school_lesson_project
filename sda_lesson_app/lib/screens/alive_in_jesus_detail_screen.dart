@@ -2,95 +2,643 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../providers/data_providers.dart';
-import 'alive_in_jesus_reader_screen.dart'; 
+import 'alive_in_jesus_reader_screen.dart';
+import '../models/lesson.dart';
+import '../widgets/skeleton_loader.dart';
 
-class AliveInJesusDetailScreen extends ConsumerWidget {
+class AliveInJesusDetailScreen extends ConsumerStatefulWidget {
   final Map<String, dynamic> guideData;
 
-  const AliveInJesusDetailScreen({
-    super.key,
-    required this.guideData,
-  });
+  const AliveInJesusDetailScreen({super.key, required this.guideData});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    // 1. Standardize the ID for the detailed API fetch
-    final String rawId = guideData['id'].toString();
+  ConsumerState<AliveInJesusDetailScreen> createState() =>
+      _AliveInJesusDetailScreenState();
+}
+
+class _AliveInJesusDetailScreenState
+    extends ConsumerState<AliveInJesusDetailScreen> {
+  bool _isSearching = false;
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final String rawId = widget.guideData['id'].toString();
     final String cleanId = rawId.startsWith('en/') ? rawId.substring(3) : rawId;
-    
-    final title = guideData['title'] ?? 'Study Guide';
-    final cover = guideData['cover'] ?? guideData['fullCoverUrl'] ?? '';
-    
-    // 2. Watch the specific details provider
+    final String normalizedId =
+        rawId.startsWith('en/') || rawId.startsWith('sw/')
+        ? rawId
+        : "en/$rawId";
+    final tocQuarterlyId = _resolveTocQuarterlyId(normalizedId);
+
+    final title = widget.guideData['title'] ?? 'Study Guide';
+    final cover = _sanitizeImageUrl(
+      (widget.guideData['fullCoverUrl'] ?? widget.guideData['cover'] ?? '')
+          .toString(),
+      rawId,
+    );
+
     final asyncData = ref.watch(aliveInJesusDetailsProvider(cleanId));
-    const primaryColor = Color(0xFF06275C);
+    final asyncTocLessons = ref.watch(lessonsProvider(tocQuarterlyId));
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final primaryColor = colorScheme.primary;
+    final onPrimary = colorScheme.onPrimary;
+    final isDark = theme.brightness == Brightness.dark;
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: theme.scaffoldBackgroundColor,
       appBar: AppBar(
-        title: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        title: _isSearching
+            ? TextField(
+                controller: _searchController,
+                autofocus: true,
+                style: TextStyle(color: onPrimary),
+                decoration: InputDecoration(
+                  hintText: "Search lessons...",
+                  hintStyle: TextStyle(
+                    color: onPrimary.withValues(alpha: 0.75),
+                  ),
+                  border: InputBorder.none,
+                ),
+                onChanged: (value) =>
+                    setState(() => _searchQuery = value.toLowerCase()),
+              )
+            : Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
         backgroundColor: primaryColor,
-        foregroundColor: Colors.white,
+        foregroundColor: onPrimary,
         elevation: 0,
+        actions: [
+          IconButton(
+            icon: Icon(_isSearching ? Icons.close : Icons.search),
+            onPressed: () {
+              setState(() {
+                if (_isSearching) {
+                  _isSearching = false;
+                  _searchQuery = '';
+                  _searchController.clear();
+                } else {
+                  _isSearching = true;
+                }
+              });
+            },
+          ),
+        ],
       ),
       body: asyncData.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (err, stack) => _buildSingleResourceFallback(context, primaryColor, title, cover),
+        loading: () => const AppSkeletonLoader(
+          layout: SkeletonLayout.reader,
+          itemCount: 8,
+        ),
+        error: (err, stack) => _buildFromTocOrFallback(
+          context: context,
+          asyncTocLessons: asyncTocLessons,
+          cleanId: cleanId,
+          normalizedQuarterlyId: normalizedId,
+          title: title,
+          cover: cover,
+          description: (widget.guideData['description'] ?? '').toString(),
+          primaryColor: primaryColor,
+          isDark: isDark,
+          details: null,
+        ),
         data: (details) {
-          final lessons = details?['lessons'] as List? ?? [];
-          final quarterly = details?['quarterly'] ?? guideData;
-          final description = quarterly['description'] ?? '';
+          final quarterly = _asMap(details?['quarterly']) ?? widget.guideData;
+          final description =
+              (quarterly['description'] ??
+                      widget.guideData['description'] ??
+                      '')
+                  .toString();
 
-          if (lessons.isEmpty) {
-            return _buildSingleResourceFallback(context, primaryColor, title, cover);
-          }
-
-          return CustomScrollView(
-            slivers: [
-              // ✅ HEADER: About This Guide (Thumbnail + Description)
-              _buildAboutHeader(cover, description),
-
-              // ✅ LIST VIEW: Forced vertical numbered list for all children categories
-              _buildForcedVerticalList(context, lessons, cleanId, primaryColor),
-            ],
+          return _buildFromTocOrFallback(
+            context: context,
+            asyncTocLessons: asyncTocLessons,
+            cleanId: cleanId,
+            normalizedQuarterlyId: normalizedId,
+            title: title,
+            cover: cover,
+            description: description,
+            primaryColor: primaryColor,
+            isDark: isDark,
+            details: details,
           );
         },
       ),
     );
   }
 
-  // --- 1. HEADER: Matches Screenshot 16.59.12 Exactly ---
-  Widget _buildAboutHeader(String url, String desc) {
+  Widget _buildFromTocOrFallback({
+    required BuildContext context,
+    required AsyncValue<List<Lesson>> asyncTocLessons,
+    required String cleanId,
+    required String normalizedQuarterlyId,
+    required String title,
+    required String cover,
+    required String description,
+    required Color primaryColor,
+    required bool isDark,
+    required Map<String, dynamic>? details,
+  }) {
+    final babiesContext = _isBabiesGuideContext();
+    final detailsLessonsRaw = _extractRawLessons(details);
+    final filteredRawLessons = _filterRawLessons(detailsLessonsRaw);
+
+    if (filteredRawLessons.isNotEmpty) {
+      return CustomScrollView(
+        slivers: [
+          _buildAboutHeader(cover, description, isDark),
+          _buildForcedVerticalList(
+            context,
+            filteredRawLessons,
+            cleanId,
+            primaryColor,
+            babiesContext: babiesContext,
+          ),
+        ],
+      );
+    }
+
+    final pdfResources = _filterPdfResources(
+      _extractPdfResources(
+        details,
+        title,
+        normalizedQuarterlyId,
+        babiesContext: babiesContext,
+      ),
+    );
+    if (pdfResources.isNotEmpty) {
+      return CustomScrollView(
+        slivers: [
+          _buildAboutHeader(cover, description, isDark),
+          _buildPdfResourceList(context, pdfResources, normalizedQuarterlyId),
+        ],
+      );
+    }
+
+    return asyncTocLessons.when(
+      loading: () =>
+          const AppSkeletonLoader(layout: SkeletonLayout.list, itemCount: 6),
+      error: (_, __) => _searchQuery.isNotEmpty
+          ? _buildNoSearchResults()
+          : _buildSingleResourceFallback(context, primaryColor, title, cover),
+      data: (tocLessons) {
+        final filteredTocLessons = _filterModelLessons(tocLessons);
+        if (filteredTocLessons.isEmpty) {
+          if (_searchQuery.isNotEmpty) {
+            return _buildNoSearchResults();
+          }
+          return _buildSingleResourceFallback(
+            context,
+            primaryColor,
+            title,
+            cover,
+          );
+        }
+
+        return CustomScrollView(
+          slivers: [
+            _buildAboutHeader(cover, description, isDark),
+            _buildForcedVerticalListFromLessonModels(
+              context,
+              filteredTocLessons,
+              cleanId,
+              babiesContext: babiesContext,
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Map<String, dynamic>? _asMap(dynamic value) {
+    if (value is Map<String, dynamic>) return value;
+    if (value is Map) return Map<String, dynamic>.from(value);
+    return null;
+  }
+
+  List<dynamic> _extractRawLessons(Map<String, dynamic>? details) {
+    if (details == null) return const <dynamic>[];
+
+    final out = <Map<String, dynamic>>[];
+    final seen = <String>{};
+    final quarterly = _asMap(details['quarterly']);
+
+    void addNode(Map<String, dynamic> node) {
+      final normalized = _normalizeRawLessonNode(node);
+      if (normalized == null) return;
+
+      final dedupeKey =
+          "${normalized['id']}|${normalized['title']}|${normalized['start_date']}";
+      if (seen.contains(dedupeKey)) return;
+      seen.add(dedupeKey);
+      out.add(normalized);
+    }
+
+    void absorbList(dynamic source) {
+      if (source is! List) return;
+      for (final item in source) {
+        if (item is! Map) continue;
+        addNode(Map<String, dynamic>.from(item));
+      }
+    }
+
+    final listCandidates = <dynamic>[
+      details['lessons'],
+      details['toc'],
+      details['children'],
+      details['items'],
+      details['sections'],
+      details['resources'],
+      details['results'],
+      details['rows'],
+      quarterly?['lessons'],
+      quarterly?['toc'],
+      quarterly?['children'],
+      quarterly?['items'],
+      quarterly?['sections'],
+      quarterly?['resources'],
+      quarterly?['results'],
+      quarterly?['rows'],
+    ];
+
+    for (final candidate in listCandidates) {
+      absorbList(candidate);
+    }
+
+    if (out.isNotEmpty) return out;
+
+    for (final node in _collectMapNodes(details)) {
+      addNode(node);
+    }
+
+    return out;
+  }
+
+  Map<String, dynamic>? _normalizeRawLessonNode(Map<String, dynamic> node) {
+    final title = (node['title'] ?? node['name'] ?? node['label'] ?? '')
+        .toString()
+        .trim();
+    final pathOrUrl =
+        (node['path'] ??
+                node['url'] ??
+                node['href'] ??
+                node['link'] ??
+                node['target'] ??
+                '')
+            .toString();
+    final rawId = (node['id'] ?? node['index'] ?? '').toString().trim();
+
+    if (title.isEmpty && rawId.isEmpty && pathOrUrl.trim().isEmpty) {
+      return null;
+    }
+
+    final extractedFromPath = _extractQuarterlyCandidate(pathOrUrl) ?? '';
+    final id = rawId.isNotEmpty ? rawId : extractedFromPath;
+    final hasIndex = (node['index'] ?? '').toString().trim().isNotEmpty;
+    final hasNavigation =
+        id.isNotEmpty || pathOrUrl.trim().isNotEmpty || hasIndex;
+    if ((title.isEmpty && id.isEmpty) || !hasNavigation) return null;
+
+    final currentQuarterlyId = _normalizeQuarterlyId(
+      widget.guideData['id'].toString(),
+    ).toLowerCase();
+    final candidateQuarterlyId = _normalizeQuarterlyId(id).toLowerCase();
+    if (candidateQuarterlyId == currentQuarterlyId &&
+        pathOrUrl.trim().isEmpty &&
+        !hasIndex) {
+      // Ignore self-referential root nodes so TOC sources can take precedence.
+      return null;
+    }
+
+    final date =
+        (node['start_date'] ?? node['date'] ?? node['human_date'] ?? '')
+            .toString()
+            .trim();
+    final cover = (node['cover'] ?? node['image'] ?? '').toString().trim();
+    final subtitle = (node['subtitle'] ?? node['description'] ?? '')
+        .toString()
+        .trim();
+    final group = (node['group'] ?? widget.guideData['group'] ?? '')
+        .toString()
+        .trim();
+
+    return {
+      'id': id,
+      'index': (node['index'] ?? '').toString(),
+      'title': title.isNotEmpty ? title : 'Lesson',
+      'start_date': date,
+      'date': date,
+      'cover': cover,
+      'description': subtitle,
+      'group': group,
+      'path': pathOrUrl,
+    };
+  }
+
+  List<Map<String, dynamic>> _collectMapNodes(dynamic root) {
+    final out = <Map<String, dynamic>>[];
+
+    void walk(dynamic value) {
+      if (value is Map) {
+        final mapped = Map<String, dynamic>.from(value);
+        out.add(mapped);
+        for (final child in mapped.values) {
+          walk(child);
+        }
+      } else if (value is List) {
+        for (final child in value) {
+          walk(child);
+        }
+      }
+    }
+
+    walk(root);
+    return out;
+  }
+
+  List<dynamic> _filterRawLessons(List<dynamic> lessons) {
+    if (_searchQuery.isEmpty) return lessons;
+    return lessons.where((lesson) {
+      final title = (lesson['title'] ?? '').toString().toLowerCase();
+      return title.contains(_searchQuery);
+    }).toList();
+  }
+
+  List<Lesson> _filterModelLessons(List<Lesson> lessons) {
+    if (_searchQuery.isEmpty) return lessons;
+    return lessons
+        .where((lesson) => lesson.title.toLowerCase().contains(_searchQuery))
+        .toList();
+  }
+
+  List<_PdfResource> _filterPdfResources(List<_PdfResource> resources) {
+    if (_searchQuery.isEmpty) return resources;
+    return resources
+        .where((r) => r.title.toLowerCase().contains(_searchQuery))
+        .toList();
+  }
+
+  List<_PdfResource> _extractPdfResources(
+    Map<String, dynamic>? details,
+    String fallbackTitle,
+    String quarterlyId, {
+    required bool babiesContext,
+  }) {
+    if (details == null) return const <_PdfResource>[];
+
+    final out = <_PdfResource>[];
+    final seen = <String>{};
+
+    void add(String? url, String? title, String? date) {
+      final normalizedUrl = (url ?? '').trim();
+      if (!normalizedUrl.startsWith('http')) return;
+      if (seen.contains(normalizedUrl)) return;
+      seen.add(normalizedUrl);
+      final resolvedTitle = (title == null || title.trim().isEmpty)
+          ? fallbackTitle
+          : title.trim();
+      out.add(
+        _PdfResource(
+          title: resolvedTitle,
+          url: normalizedUrl,
+          date: _resolveDisplayDate(
+            resolvedTitle,
+            (date ?? '').toString().trim(),
+            quarterlyId,
+            babiesContext: babiesContext,
+          ),
+        ),
+      );
+    }
+
+    final quarterly = _asMap(details['quarterly']);
+
+    add(
+      details['pdf']?.toString(),
+      details['title']?.toString(),
+      details['date']?.toString(),
+    );
+    add(
+      quarterly?['pdf']?.toString(),
+      quarterly?['title']?.toString() ?? details['title']?.toString(),
+      quarterly?['human_date']?.toString() ?? details['date']?.toString(),
+    );
+
+    final listCandidates = <dynamic>[
+      details['pdfs'],
+      quarterly?['pdfs'],
+      details['resources'],
+      quarterly?['resources'],
+    ];
+
+    for (final candidate in listCandidates) {
+      if (candidate is! List) continue;
+      for (final entry in candidate) {
+        if (entry is! Map) continue;
+        final node = Map<String, dynamic>.from(entry);
+        add(
+          (node['src'] ?? node['url'] ?? node['target']).toString(),
+          (node['title'] ?? node['name'] ?? node['label'] ?? fallbackTitle)
+              .toString(),
+          (node['human_date'] ?? node['date'] ?? '').toString(),
+        );
+      }
+    }
+
+    return out;
+  }
+
+  bool _looksLikeQuarterlyResourceId(String rawId) {
+    return _extractQuarterlyCandidate(rawId) != null;
+  }
+
+  String? _extractQuarterlyCandidate(String rawId) {
+    final input = rawId.trim().toLowerCase();
+    if (input.isEmpty) return null;
+
+    final quarterPattern = RegExp(r'^\d{4}-\d{2}-[a-z0-9-]+$');
+    if (quarterPattern.hasMatch(input)) return input;
+
+    final directLangPattern = RegExp(r'^[a-z]{2}/(\d{4}-\d{2}-[a-z0-9-]+)$');
+    final directLangMatch = directLangPattern.firstMatch(input);
+    if (directLangMatch != null) return directLangMatch.group(1);
+
+    final parts = input.split('/').where((p) => p.trim().isNotEmpty).toList();
+    for (int i = 0; i < parts.length; i++) {
+      final part = parts[i];
+      if (!quarterPattern.hasMatch(part)) continue;
+
+      final isLast = i == parts.length - 1;
+      if (isLast) return part;
+
+      final next = parts[i + 1];
+      final nextLooksLikeLessonIndex =
+          RegExp(r'^\d{1,2}$').hasMatch(next) ||
+          RegExp(r'^[a-z0-9]{1,3}$').hasMatch(next);
+      if (nextLooksLikeLessonIndex) return null;
+      return part;
+    }
+
+    return null;
+  }
+
+  String _normalizeQuarterlyId(String rawId) {
+    final candidate = _extractQuarterlyCandidate(rawId);
+    if (candidate == null) {
+      final clean = rawId.trim();
+      if (clean.startsWith('en/') || clean.startsWith('sw/')) return clean;
+      return 'en/$clean';
+    }
+    if (rawId.trim().startsWith('sw/')) return 'sw/$candidate';
+    return 'en/$candidate';
+  }
+
+  String _normalizeLessonPath(String cleanQuarterlyId, String lessonId) {
+    String normalizedLessonId = lessonId.trim();
+    if (!normalizedLessonId.startsWith('en/') &&
+        !normalizedLessonId.startsWith('sw/') &&
+        normalizedLessonId.contains('/')) {
+      normalizedLessonId = normalizedLessonId.split('/').last;
+    }
+    if (normalizedLessonId.startsWith('en/') ||
+        normalizedLessonId.startsWith('sw/')) {
+      return normalizedLessonId;
+    }
+    return 'en/$cleanQuarterlyId/$normalizedLessonId';
+  }
+
+  String _resolveTocQuarterlyId(String normalizedIdRaw) {
+    final normalized = normalizedIdRaw.trim();
+    return normalized.startsWith('en/') || normalized.startsWith('sw/')
+        ? normalized
+        : 'en/$normalized';
+  }
+
+  void _openNestedQuarterly(
+    BuildContext context, {
+    required String quarterlyIdRaw,
+    required String title,
+    String? cover,
+    String? description,
+    String? group,
+    String? humanDate,
+  }) {
+    final quarterlyId = _normalizeQuarterlyId(quarterlyIdRaw);
+    final current = _normalizeQuarterlyId(widget.guideData['id'].toString());
+    if (quarterlyId.toLowerCase() == current.toLowerCase()) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) =>
+              AliveInJesusReaderScreen(lessonId: quarterlyId, title: title),
+        ),
+      );
+      return;
+    }
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => AliveInJesusDetailScreen(
+          guideData: {
+            'id': quarterlyId,
+            'title': title,
+            'cover':
+                cover ??
+                widget.guideData['cover'] ??
+                widget.guideData['fullCoverUrl'] ??
+                '',
+            'fullCoverUrl':
+                cover ??
+                widget.guideData['fullCoverUrl'] ??
+                widget.guideData['cover'] ??
+                '',
+            'description': description ?? '',
+            'group': group ?? widget.guideData['group'] ?? '',
+            'human_date': humanDate ?? '',
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAboutHeader(String url, String desc, bool isDark) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final safeUrl = _looksLikeImageUrl(url) ? url : '';
     return SliverToBoxAdapter(
       child: Container(
-        color: Colors.white,
+        color: Colors.transparent,
         padding: const EdgeInsets.all(16),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(8),
-              child: CachedNetworkImage(
-                imageUrl: url, 
-                width: 100, 
-                height: 140, 
-                fit: BoxFit.cover,
-                errorWidget: (c, u, e) => Container(color: Colors.grey[200], child: const Icon(Icons.book)),
-              ),
+              child: safeUrl.isNotEmpty
+                  ? CachedNetworkImage(
+                      imageUrl: safeUrl,
+                      width: 100,
+                      height: 140,
+                      fit: BoxFit.cover,
+                      errorWidget: (c, u, e) => Container(
+                        color: colorScheme.surfaceContainerHighest,
+                        width: 100,
+                        height: 140,
+                        child: Icon(
+                          Icons.book,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    )
+                  : Container(
+                      color: colorScheme.surfaceContainerHighest,
+                      width: 100,
+                      height: 140,
+                      child: Icon(
+                        Icons.book,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
             ),
             const SizedBox(width: 16),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text("ABOUT THIS GUIDE", 
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 1.0)),
+                  Text(
+                    "ABOUT THIS GUIDE",
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: colorScheme.onSurfaceVariant,
+                      letterSpacing: 1.0,
+                    ),
+                  ),
                   const SizedBox(height: 8),
                   Text(
-                    desc.isEmpty ? "No description available." : desc, 
-                    maxLines: 8, 
-                    overflow: TextOverflow.ellipsis, 
-                    style: const TextStyle(color: Colors.black87, height: 1.4, fontSize: 14),
+                    desc.isEmpty ? "No description available." : desc,
+                    maxLines: 8,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: isDark
+                          ? colorScheme.onSurface.withValues(alpha: 0.85)
+                          : colorScheme.onSurface,
+                      height: 1.4,
+                      fontSize: 14,
+                    ),
                   ),
                 ],
               ),
@@ -101,73 +649,626 @@ class AliveInJesusDetailScreen extends ConsumerWidget {
     );
   }
 
-  // --- 2. LIST VIEW: Numbered sections with subtitles ---
-  Widget _buildForcedVerticalList(BuildContext context, List lessons, String cleanId, Color primaryColor) {
-    return SliverList(
-      delegate: SliverChildBuilderDelegate(
-        (context, index) {
-          final lesson = lessons[index];
-          final lessonTitle = lesson['title'] ?? 'Lesson ${index + 1}';
-          final date = lesson['start_date'] ?? lesson['date'] ?? '';
+  Widget _buildForcedVerticalList(
+    BuildContext context,
+    List lessons,
+    String cleanId,
+    Color primaryColor, {
+    required bool babiesContext,
+  }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
-          return Column(
-            children: [
-              ListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                // Grey numbered avatar
-                leading: CircleAvatar(
-                  backgroundColor: Colors.grey[200],
-                  child: Text("${index + 1}", 
-                    style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
-                ),
-                title: Text(lessonTitle, 
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                // Date subtitle
-                subtitle: date.isNotEmpty ? Text(date, style: const TextStyle(color: Colors.grey)) : null,
-                trailing: const Icon(Icons.chevron_right, size: 20, color: Colors.grey),
-                onTap: () {
-                  // Direct 3-segment ID construction
-                  final String finalLessonId = "en/$cleanId/${lesson['id']}";
-                  
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => AliveInJesusReaderScreen(
-                        lessonId: finalLessonId,
-                        title: lessonTitle,
-                      ),
-                    ),
-                  );
-                },
+    return SliverList(
+      delegate: SliverChildBuilderDelegate((context, index) {
+        final lesson = lessons[index];
+        final lessonTitle = lesson['title'] ?? 'Lesson ${index + 1}';
+        final rawDate = (lesson['start_date'] ?? lesson['date'] ?? '')
+            .toString();
+        final date = _resolveDisplayDate(
+          lessonTitle.toString(),
+          rawDate,
+          cleanId,
+          babiesContext: babiesContext,
+        );
+
+        return Column(
+          children: [
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 20,
+                vertical: 8,
               ),
-              const Divider(height: 1, indent: 70), // Aligned with text
-            ],
-          );
-        },
-        childCount: lessons.length,
-      ),
+              // Grey numbered avatar
+              leading: CircleAvatar(
+                backgroundColor: isDark ? Colors.white10 : Colors.grey[200],
+                child: Text(
+                  "${index + 1}",
+                  style: TextStyle(
+                    color: isDark ? Colors.white : Colors.black,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              title: Text(
+                lessonTitle,
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                ),
+              ),
+              // Date subtitle
+              subtitle: date.isNotEmpty
+                  ? Text(
+                      date,
+                      style: TextStyle(
+                        color: isDark ? Colors.grey[400] : Colors.grey,
+                      ),
+                    )
+                  : null,
+              trailing: Icon(
+                Icons.chevron_right,
+                size: 20,
+                color: isDark ? Colors.grey[400] : Colors.grey,
+              ),
+              onTap: () {
+                final rawLessonId = (lesson['id'] ?? lesson['index'] ?? '')
+                    .toString();
+
+                if (_looksLikeQuarterlyResourceId(rawLessonId)) {
+                  _openNestedQuarterly(
+                    context,
+                    quarterlyIdRaw: rawLessonId,
+                    title: lessonTitle.toString(),
+                    cover: (lesson['cover'] ?? lesson['image'] ?? '')
+                        .toString(),
+                    description:
+                        (lesson['description'] ?? lesson['subtitle'] ?? '')
+                            .toString(),
+                    group: (lesson['group'] ?? widget.guideData['group'] ?? '')
+                        .toString(),
+                    humanDate: date.toString(),
+                  );
+                  return;
+                }
+
+                final lessonIdPart = rawLessonId.isNotEmpty
+                    ? rawLessonId
+                    : (index + 1).toString().padLeft(2, '0');
+                final finalLessonId = _normalizeLessonPath(
+                  cleanId,
+                  lessonIdPart,
+                );
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => AliveInJesusReaderScreen(
+                      lessonId: finalLessonId,
+                      title: lessonTitle.toString(),
+                    ),
+                  ),
+                );
+              },
+            ),
+            const Divider(height: 1, indent: 70),
+          ],
+        );
+      }, childCount: lessons.length),
     );
   }
 
-  Widget _buildSingleResourceFallback(BuildContext context, Color color, String title, String cover) {
+  Widget _buildForcedVerticalListFromLessonModels(
+    BuildContext context,
+    List<Lesson> lessons,
+    String cleanId, {
+    required bool babiesContext,
+  }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return SliverList(
+      delegate: SliverChildBuilderDelegate((context, index) {
+        final lesson = lessons[index];
+        final date = _resolveDisplayDate(
+          lesson.title,
+          lesson.startDate,
+          cleanId,
+          babiesContext: babiesContext,
+        );
+
+        return Column(
+          children: [
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 20,
+                vertical: 8,
+              ),
+              leading: CircleAvatar(
+                backgroundColor: isDark ? Colors.white10 : Colors.grey[200],
+                child: Text(
+                  "${index + 1}",
+                  style: TextStyle(
+                    color: isDark ? Colors.white : Colors.black,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              title: Text(
+                lesson.title.isNotEmpty ? lesson.title : 'Lesson ${index + 1}',
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                ),
+              ),
+              subtitle: date.isNotEmpty
+                  ? Text(
+                      date,
+                      style: TextStyle(
+                        color: isDark ? Colors.grey[400] : Colors.grey,
+                      ),
+                    )
+                  : null,
+              trailing: Icon(
+                Icons.chevron_right,
+                size: 20,
+                color: isDark ? Colors.grey[400] : Colors.grey,
+              ),
+              onTap: () {
+                if (_looksLikeQuarterlyResourceId(lesson.id)) {
+                  _openNestedQuarterly(
+                    context,
+                    quarterlyIdRaw: lesson.id,
+                    title: lesson.title.isNotEmpty
+                        ? lesson.title
+                        : 'Lesson ${index + 1}',
+                    cover: lesson.cover,
+                    description: lesson.subtitle,
+                    humanDate: lesson.startDate,
+                  );
+                  return;
+                }
+
+                final lessonIdPart = lesson.id.isNotEmpty
+                    ? lesson.id
+                    : (index + 1).toString().padLeft(2, '0');
+                final finalLessonId = _normalizeLessonPath(
+                  cleanId,
+                  lessonIdPart,
+                );
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => AliveInJesusReaderScreen(
+                      lessonId: finalLessonId,
+                      title: lesson.title.isNotEmpty
+                          ? lesson.title
+                          : 'Lesson ${index + 1}',
+                    ),
+                  ),
+                );
+              },
+            ),
+            const Divider(height: 1, indent: 70),
+          ],
+        );
+      }, childCount: lessons.length),
+    );
+  }
+
+  Widget _buildSingleResourceFallback(
+    BuildContext context,
+    Color color,
+    String title,
+    String cover,
+  ) {
+    final rawId = widget.guideData['id']?.toString() ?? '';
+    final normalizedId = rawId.startsWith('en/') || rawId.startsWith('sw/')
+        ? rawId
+        : 'en/$rawId';
+    final parentQuarterlyId = _parentQuarterlyIdFromAijLeaf(normalizedId);
+    final openResourceId = parentQuarterlyId ?? normalizedId;
+
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          CachedNetworkImage(imageUrl: cover, height: 200),
+          if (cover.toString().isNotEmpty)
+            CachedNetworkImage(
+              imageUrl: cover,
+              height: 200,
+              errorWidget: (context, url, error) => Container(
+                width: 180,
+                height: 200,
+                alignment: Alignment.center,
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                child: Icon(
+                  Icons.image_not_supported,
+                  size: 42,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
           const SizedBox(height: 20),
-          Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          Text(
+            title,
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
           const SizedBox(height: 20),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: color),
-            onPressed: () => Navigator.push(
-              context, 
-              MaterialPageRoute(builder: (_) => AliveInJesusReaderScreen(lessonId: guideData['id'], title: title))
+            style: ElevatedButton.styleFrom(
+              backgroundColor: color,
+              foregroundColor: Theme.of(context).colorScheme.onPrimary,
             ),
-            child: const Text("OPEN RESOURCE", style: TextStyle(color: Colors.white)),
-          )
+            onPressed: () {
+              if (parentQuarterlyId != null) {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => AliveInJesusDetailScreen(
+                      guideData: {
+                        'id': parentQuarterlyId,
+                        'title': _containerTitleFromQuarterlyId(
+                          parentQuarterlyId,
+                          title,
+                        ),
+                        'cover': cover,
+                        'fullCoverUrl': cover,
+                        'description': (widget.guideData['description'] ?? '')
+                            .toString(),
+                        'group': (widget.guideData['group'] ?? '').toString(),
+                        'human_date': (widget.guideData['human_date'] ?? '')
+                            .toString(),
+                      },
+                    ),
+                  ),
+                );
+                return;
+              }
+
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => AliveInJesusReaderScreen(
+                    lessonId: openResourceId,
+                    title: title,
+                  ),
+                ),
+              );
+            },
+            child: Text(
+              "OPEN RESOURCE",
+              style: TextStyle(color: Theme.of(context).colorScheme.onPrimary),
+            ),
+          ),
         ],
       ),
     );
   }
+
+  Widget _buildPdfResourceList(
+    BuildContext context,
+    List<_PdfResource> items,
+    String normalizedQuarterlyId,
+  ) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return SliverList(
+      delegate: SliverChildBuilderDelegate((context, index) {
+        final item = items[index];
+
+        return Column(
+          children: [
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 20,
+                vertical: 8,
+              ),
+              leading: CircleAvatar(
+                backgroundColor: isDark ? Colors.white10 : Colors.grey[200],
+                child: Text(
+                  "${index + 1}",
+                  style: TextStyle(
+                    color: isDark ? Colors.white : Colors.black,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              title: Text(
+                item.title,
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                ),
+              ),
+              subtitle: item.date.isNotEmpty
+                  ? Text(
+                      item.date,
+                      style: TextStyle(
+                        color: isDark ? Colors.grey[400] : Colors.grey,
+                      ),
+                    )
+                  : null,
+              trailing: Icon(
+                Icons.chevron_right,
+                size: 20,
+                color: isDark ? Colors.grey[400] : Colors.grey,
+              ),
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => AliveInJesusReaderScreen(
+                      lessonId: normalizedQuarterlyId,
+                      title: item.title,
+                      pdfUrl: item.url,
+                    ),
+                  ),
+                );
+              },
+            ),
+            const Divider(height: 1, indent: 70),
+          ],
+        );
+      }, childCount: items.length),
+    );
+  }
+
+  Widget _buildNoSearchResults() {
+    return const Center(
+      child: Text(
+        "No lessons found for your search.",
+        style: TextStyle(fontSize: 16),
+      ),
+    );
+  }
+
+  bool _isBabiesGuideContext() {
+    final id = (widget.guideData['id'] ?? '').toString().toLowerCase();
+    final title = (widget.guideData['title'] ?? '').toString().toLowerCase();
+    final group = (widget.guideData['group'] ?? '').toString().toLowerCase();
+    return group.contains('babies') ||
+        group.contains('alive-in-jesus.-babies') ||
+        id.contains('aijbb') ||
+        id.contains('-bb') ||
+        id.contains('babies') ||
+        title.contains('baby');
+  }
+
+  String _resolveDisplayDate(
+    String title,
+    String rawDate,
+    String quarterlyId, {
+    required bool babiesContext,
+  }) {
+    if (!babiesContext) return rawDate;
+
+    final normalizedTitle = title.toLowerCase();
+    final normalizedGuideTitle = (widget.guideData['title'] ?? '')
+        .toString()
+        .toLowerCase();
+    final year = _extractYear(rawDate).isNotEmpty
+        ? _extractYear(rawDate)
+        : _extractYear(quarterlyId);
+
+    final isParentOrTeacherGuide =
+        normalizedGuideTitle.contains('parent book') ||
+        normalizedGuideTitle.contains('teacher guide');
+    if (isParentOrTeacherGuide) {
+      return '';
+    }
+
+    if (normalizedTitle.contains('parent book') ||
+        normalizedTitle.contains('teacher guide')) {
+      return '';
+    }
+
+    if (normalizedTitle.contains('q1')) {
+      return year.isNotEmpty
+          ? 'January · February · March $year'
+          : 'January · February · March';
+    }
+    if (normalizedTitle.contains('q2')) {
+      return year.isNotEmpty
+          ? 'April · May · June $year'
+          : 'April · May · June';
+    }
+    if (normalizedTitle.contains('q3')) {
+      return year.isNotEmpty
+          ? 'July · August · September $year'
+          : 'July · August · September';
+    }
+    if (normalizedTitle.contains('q4')) {
+      return year.isNotEmpty
+          ? 'October · November · December $year'
+          : 'October · November · December';
+    }
+
+    // Many AIJ static guides return a placeholder publication date like 01/01/YYYY
+    // for every section; hide it to avoid misleading date arrangement.
+    if (_isPlaceholderDate(rawDate)) {
+      return '';
+    }
+
+    return rawDate;
+  }
+
+  String _extractYear(String value) {
+    final match = RegExp(r'(20\d{2})').firstMatch(value);
+    return match?.group(1) ?? '';
+  }
+
+  bool _isPlaceholderDate(String value) {
+    final v = value.trim();
+    if (v.isEmpty) return true;
+    return RegExp(r'^(0?1)[/-](0?1)[/-](20\d{2})$').hasMatch(v);
+  }
+
+  String _sanitizeImageUrl(String rawUrl, String idRaw) {
+    final explicit = _expectedAijCoverById(idRaw);
+    if (explicit != null) return explicit;
+
+    final raw = rawUrl.trim();
+    if (raw.isEmpty) {
+      return _fallbackCoverById(idRaw);
+    }
+
+    String normalized = raw;
+    if (raw.startsWith('//')) {
+      normalized = 'https:$raw';
+    } else if (raw.startsWith('/')) {
+      normalized = 'https://sabbath-school.adventech.io$raw';
+    } else if (!raw.startsWith('http://') && !raw.startsWith('https://')) {
+      normalized = _resourceImageUrlForId(idRaw, raw);
+    }
+
+    if (_looksLikeImageUrl(normalized) &&
+        !_isLikelyLeafAutoCoverUrl(normalized, idRaw)) {
+      return normalized;
+    }
+
+    return _fallbackCoverById(idRaw);
+  }
+
+  bool _looksLikeImageUrl(String url) {
+    if (url.isEmpty) return false;
+    final lower = url.toLowerCase().split('?').first;
+    return lower.endsWith('.png') ||
+        lower.endsWith('.jpg') ||
+        lower.endsWith('.jpeg') ||
+        lower.endsWith('.webp') ||
+        lower.contains('/cover.');
+  }
+
+  String _fallbackCoverById(String idRaw) {
+    final explicit = _expectedAijCoverById(idRaw);
+    if (explicit != null) return explicit;
+
+    final id = idRaw.toLowerCase();
+    final slug = _quarterlySlug(idRaw);
+    final lang = _languageFromQuarterlyId(idRaw);
+    if (id.contains('aij') || id.contains('zaij') || id.contains('yaij')) {
+      return _resourceImageUrlForId(idRaw, 'cover.png');
+    }
+    if (id.contains('bb') && slug.isNotEmpty) {
+      return 'https://sabbath-school.adventech.io/resources/$lang/aij/$slug/cover.png';
+    }
+    if (slug.isEmpty) return '';
+    return 'https://sabbath-school.adventech.io/api/v1/$lang/$slug/cover.png';
+  }
+
+  String _resourceImageUrlForId(String idRaw, String imageFileName) {
+    final slug = _quarterlySlug(idRaw);
+    final lang = _languageFromQuarterlyId(idRaw);
+    final file = imageFileName.trim();
+    if (slug.isEmpty || file.isEmpty) return '';
+    return 'https://sabbath-school.adventech.io/resources/$lang/aij/$slug/$file';
+  }
+
+  String _languageFromQuarterlyId(String idRaw) {
+    final normalized = idRaw.trim().replaceAll(RegExp(r'^/+|/+$'), '');
+    if (normalized.isEmpty) return 'en';
+    final parts = normalized.split('/');
+    if (parts.length > 1 && RegExp(r'^[a-z]{2}$').hasMatch(parts.first)) {
+      return parts.first.toLowerCase();
+    }
+    return 'en';
+  }
+
+  String _quarterlySlug(String idRaw) {
+    final normalized = idRaw.trim().replaceAll(RegExp(r'^/+|/+$'), '');
+    if (normalized.isEmpty) return '';
+    final parts = normalized.split('/');
+    return parts.isEmpty ? normalized : parts.last;
+  }
+
+  String? _expectedAijCoverById(String idRaw) {
+    final slug = _quarterlySlug(idRaw).toLowerCase();
+    switch (slug) {
+      case '2026-01-zaijprsg':
+        return 'https://sabbath-school-resources-assets.adventech.io/en/aij/2026-01-pr/assets/cover.png';
+      case '2026-01-yaijprtgtg':
+        return 'https://sabbath-school-resources-assets.adventech.io/en/aij/2026-01-pr-tg/assets/cover.png';
+      case '2026-01-zaijkdsg':
+        return 'https://sabbath-school-resources-assets.adventech.io/en/aij/2026-01-kd/assets/cover.png';
+      case '2026-01-yaijkdtgtg':
+        return 'https://sabbath-school-resources-assets.adventech.io/en/aij/2026-01-kd-tg/assets/cover.png';
+      case '2026-01-pr':
+        return 'https://sabbath-school-resources-assets.adventech.io/en/aij/2026-01-pr/assets/cover.png';
+      case '2026-01-pr-tg':
+        return 'https://sabbath-school-resources-assets.adventech.io/en/aij/2026-01-pr-tg/assets/cover.png';
+      case '2026-01-kd':
+        return 'https://sabbath-school-resources-assets.adventech.io/en/aij/2026-01-kd/assets/cover.png';
+      case '2026-01-kd-tg':
+        return 'https://sabbath-school-resources-assets.adventech.io/en/aij/2026-01-kd-tg/assets/cover.png';
+      default:
+        return null;
+    }
+  }
+
+  bool _isLikelyLeafAutoCoverUrl(String url, String idRaw) {
+    final normalizedId = idRaw.trim().toLowerCase();
+    final parts = normalizedId.split('/');
+    final slug = parts.isNotEmpty ? parts.last : normalizedId;
+    final lowerUrl = url.toLowerCase();
+
+    final isAijPkLeaf = RegExp(
+      r'^\d{4}-\d{2}-(zaijprsg|yaijprtgtg|zaijkdsg|yaijkdtgtg)$',
+    ).hasMatch(slug);
+    if (!isAijPkLeaf) return false;
+
+    return lowerUrl.contains('/$slug/') && lowerUrl.contains('/cover.');
+  }
+
+  String? _parentQuarterlyIdFromAijLeaf(String normalizedIdRaw) {
+    final normalized = normalizedIdRaw.trim();
+    final lower = normalized.toLowerCase();
+
+    final primaryMatch = RegExp(
+      r'^(en|sw)/(\d{4}-\d{2})-(zaijprsg|yaijprtgtg)$',
+    ).firstMatch(lower);
+    if (primaryMatch != null) {
+      return '${primaryMatch.group(1)}/${primaryMatch.group(2)}-pr';
+    }
+
+    final kindergartenMatch = RegExp(
+      r'^(en|sw)/(\d{4}-\d{2})-(zaijkdsg|yaijkdtgtg)$',
+    ).firstMatch(lower);
+    if (kindergartenMatch != null) {
+      return '${kindergartenMatch.group(1)}/${kindergartenMatch.group(2)}-kd';
+    }
+    return null;
+  }
+
+  String _containerTitleFromQuarterlyId(
+    String normalizedQuarterlyId,
+    String fallbackTitle,
+  ) {
+    final lower = normalizedQuarterlyId.toLowerCase();
+    final qMatch = RegExp(r'(\d{4})-(\d{2})').firstMatch(lower);
+    final suffix = lower.split('/').last;
+    if (qMatch == null) return fallbackTitle;
+
+    final year = qMatch.group(1)!;
+    final quarterRaw = qMatch.group(2)!;
+    final quarterInt = int.tryParse(quarterRaw) ?? 0;
+    final quarterLabel = quarterInt > 0 ? 'Quarter $quarterInt' : '';
+
+    if (suffix.endsWith('-pr')) {
+      return 'Primary Year A $quarterLabel $year'.trim();
+    }
+    if (suffix.endsWith('-kd')) {
+      return 'Kindergarten Year A $quarterLabel $year'.trim();
+    }
+    return fallbackTitle;
+  }
+}
+
+class _PdfResource {
+  final String title;
+  final String url;
+  final String date;
+
+  const _PdfResource({
+    required this.title,
+    required this.url,
+    required this.date,
+  });
 }

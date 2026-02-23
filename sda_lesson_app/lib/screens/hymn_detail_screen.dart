@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart'; // Required for Clipboard
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_widget_from_html/flutter_widget_from_html.dart'; 
+import 'package:flutter_widget_from_html/flutter_widget_from_html.dart';
 import '../providers/hymnal_provider.dart';
-import '../widgets/hymn_midi_player.dart';
 
 class HymnDetailScreen extends ConsumerStatefulWidget {
   final Hymn initialHymn;
@@ -46,7 +45,7 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
       // 1. Rename this context to 'dialogContext' to avoid confusion
       builder: (dialogContext) {
         String inputNumber = "";
-        
+
         return StatefulBuilder(
           builder: (context, setDialogState) {
             final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -61,7 +60,10 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                 setDialogState(() {
                   if (value == 'DEL') {
                     if (inputNumber.isNotEmpty) {
-                      inputNumber = inputNumber.substring(0, inputNumber.length - 1);
+                      inputNumber = inputNumber.substring(
+                        0,
+                        inputNumber.length - 1,
+                      );
                     }
                   } else {
                     if (inputNumber.length < 4) {
@@ -74,7 +76,9 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
 
             return Dialog(
               backgroundColor: bgColor,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
               child: Padding(
                 padding: const EdgeInsets.all(20),
                 child: Column(
@@ -85,7 +89,7 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                       style: TextStyle(color: Colors.grey, fontSize: 14),
                     ),
                     const SizedBox(height: 15),
-                    
+
                     // Display Box
                     Container(
                       width: double.infinity,
@@ -94,10 +98,10 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                         color: isDark ? Colors.black38 : Colors.grey[200],
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
-                          color: inputNumber.isNotEmpty 
-                              ? const Color(0xFF7D2D3B) 
-                              : Colors.transparent, 
-                          width: 2
+                          color: inputNumber.isNotEmpty
+                              ? const Color(0xFF7D2D3B)
+                              : Colors.transparent,
+                          width: 2,
                         ),
                       ),
                       child: Center(
@@ -118,17 +122,18 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                     GridView.builder(
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
-                      itemCount: 12, 
-                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 3,
-                        mainAxisSpacing: 12,
-                        crossAxisSpacing: 12,
-                        childAspectRatio: 1.4,
-                      ),
+                      itemCount: 12,
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 3,
+                            mainAxisSpacing: 12,
+                            crossAxisSpacing: 12,
+                            childAspectRatio: 1.4,
+                          ),
                       itemBuilder: (context, index) {
                         String label;
                         if (index < 9) {
-                          label = '${index + 1}'; 
+                          label = '${index + 1}';
                         } else if (index == 9) {
                           label = 'DEL';
                         } else if (index == 10) {
@@ -148,29 +153,43 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                             child: Container(
                               alignment: Alignment.center,
                               decoration: BoxDecoration(
-                                color: isGo 
-                                  ? const Color(0xFF7D2D3B) 
-                                  : (isDark ? Colors.grey[800]! : Colors.white),
+                                color: isGo
+                                    ? const Color(0xFF7D2D3B)
+                                    : (isDark
+                                          ? Colors.grey[800]!
+                                          : Colors.white),
                                 borderRadius: BorderRadius.circular(10),
-                                border: isGo ? null : Border.all(color: Colors.grey.withOpacity(0.3)),
-                                boxShadow: isGo ? [
-                                  BoxShadow(
-                                    color: const Color(0xFF7D2D3B).withOpacity(0.4),
-                                    blurRadius: 8,
-                                    offset: const Offset(0, 4)
-                                  )
-                                ] : null,
+                                border: isGo
+                                    ? null
+                                    : Border.all(
+                                        color: Colors.grey.withOpacity(0.3),
+                                      ),
+                                boxShadow: isGo
+                                    ? [
+                                        BoxShadow(
+                                          color: const Color(
+                                            0xFF7D2D3B,
+                                          ).withOpacity(0.4),
+                                          blurRadius: 8,
+                                          offset: const Offset(0, 4),
+                                        ),
+                                      ]
+                                    : null,
                               ),
                               child: isDel
-                                ? Icon(Icons.backspace_rounded, color: textColor, size: 22)
-                                : Text(
-                                    label,
-                                    style: TextStyle(
-                                      fontSize: 22,
-                                      fontWeight: FontWeight.bold,
-                                      color: isGo ? Colors.white : textColor,
+                                  ? Icon(
+                                      Icons.backspace_rounded,
+                                      color: textColor,
+                                      size: 22,
+                                    )
+                                  : Text(
+                                      label,
+                                      style: TextStyle(
+                                        fontSize: 22,
+                                        fontWeight: FontWeight.bold,
+                                        color: isGo ? Colors.white : textColor,
+                                      ),
                                     ),
-                                  ),
                             ),
                           ),
                         );
@@ -191,15 +210,16 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
     if (numberStr.isEmpty) return;
 
     int? searchId = int.tryParse(numberStr);
-    
+
     final index = widget.allHymns.indexWhere((h) {
-      return h.id.toString() == numberStr || (searchId != null && h.id == searchId);
+      return h.id.toString() == numberStr ||
+          (searchId != null && h.id == searchId);
     });
 
     if (index != -1) {
       // 1. Close the Dialog (using the dialog's context)
-      Navigator.pop(dialogContext); 
-      
+      Navigator.pop(dialogContext);
+
       // 2. Jump to the page (using the screen's controller)
       // Small delay prevents animation stutter
       Future.delayed(const Duration(milliseconds: 50), () {
@@ -223,7 +243,8 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
   // --- COPY LOGIC ---
   void _copyToClipboard(Hymn hymn) {
     String formattedLyrics = _formatForClipboard(hymn.htmlContent);
-    String copyText = """
+    String copyText =
+        """
 ${hymn.title}
 ${hymn.topic}
 
@@ -240,9 +261,18 @@ Shared from Advent Study Hub
   String _formatForClipboard(String content) {
     if (!content.contains("<")) return content;
     String processed = content;
-    processed = processed.replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n');
-    processed = processed.replaceAll(RegExp(r'</(p|div)>', caseSensitive: false), '\n\n');
-    processed = processed.replaceAll(RegExp(r'<[^>]*>', multiLine: true, caseSensitive: true), '');
+    processed = processed.replaceAll(
+      RegExp(r'<br\s*/?>', caseSensitive: false),
+      '\n',
+    );
+    processed = processed.replaceAll(
+      RegExp(r'</(p|div)>', caseSensitive: false),
+      '\n\n',
+    );
+    processed = processed.replaceAll(
+      RegExp(r'<[^>]*>', multiLine: true, caseSensitive: true),
+      '',
+    );
     processed = processed.replaceAll(RegExp(r'\n{3,}'), '\n\n');
     return processed.trim();
   }
@@ -258,8 +288,10 @@ Shared from Advent Study Hub
     final iconColor = isDark ? Colors.white : const Color(0xFF7D2D3B);
 
     final currentHymn = widget.allHymns[_currentIndex];
-    
-    final bool showMidi = currentHymn.language == 'English';
+    final audioState = ref.watch(audioProvider);
+    final bool isCurrentPlayingHymn =
+        audioState.currentHymn?.id == currentHymn.id;
+    final bool isPlaying = isCurrentPlayingHymn && audioState.isPlaying;
 
     return Scaffold(
       backgroundColor: bgColor,
@@ -295,10 +327,10 @@ Shared from Advent Study Hub
           ),
         ],
       ),
-      
+
       // ✅ FLOATING SEARCH BUTTON
       floatingActionButton: Padding(
-        padding: EdgeInsets.only(bottom: showMidi ? 90.0 : 0),
+        padding: const EdgeInsets.only(bottom: 90.0),
         child: FloatingActionButton(
           onPressed: _showHymnSearchDialog,
           backgroundColor: const Color(0xFF7D2D3B),
@@ -322,13 +354,61 @@ Shared from Advent Study Hub
           },
         ),
       ),
-      bottomNavigationBar: showMidi 
-        ? HymnMidiPlayer(
-            midiUrl: "assets/audio/hymns/${currentHymn.id}.mid", 
-            hymnTitle: currentHymn.title,
-            hymnNumber: currentHymn.id.toString(),
-          )
-        : null, 
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Container(
+          color: isDark ? const Color(0xFF1A1A1A) : Colors.white,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  "MIDI Playback",
+                  style: TextStyle(
+                    color: isDark ? Colors.white70 : Colors.black87,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              IconButton(
+                icon: Icon(
+                  isPlaying
+                      ? Icons.pause_circle_filled
+                      : Icons.play_circle_fill,
+                  size: 34,
+                  color: const Color(0xFF7D2D3B),
+                ),
+                onPressed: () async {
+                  if (isCurrentPlayingHymn) {
+                    await ref.read(audioProvider.notifier).togglePlay();
+                    return;
+                  }
+                  final messenger = ScaffoldMessenger.of(context);
+                  final ok = await ref
+                      .read(audioProvider.notifier)
+                      .playHymn(currentHymn);
+                  if (!ok && mounted) {
+                    messenger.showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          "No MIDI file found for Hymn ${currentHymn.id} in this language.",
+                        ),
+                      ),
+                    );
+                  }
+                },
+              ),
+              IconButton(
+                icon: const Icon(Icons.stop_circle_outlined, size: 30),
+                color: isDark ? Colors.white60 : Colors.black54,
+                onPressed: isCurrentPlayingHymn
+                    ? () => ref.read(audioProvider.notifier).stop()
+                    : null,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -343,7 +423,7 @@ Shared from Advent Study Hub
           Text(
             hymn.title.toUpperCase(),
             textAlign: TextAlign.center,
-            style: TextStyle( 
+            style: TextStyle(
               fontSize: 24,
               fontWeight: FontWeight.w900,
               color: isDark ? Colors.white : const Color(0xFF7D2D3B),
@@ -401,7 +481,7 @@ Shared from Advent Study Hub
   }
 
   void _showFontControl(BuildContext context, WidgetRef ref, bool isDark) {
-     showModalBottomSheet(
+    showModalBottomSheet(
       context: context,
       backgroundColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
       shape: const RoundedRectangleBorder(
@@ -432,7 +512,9 @@ Shared from Advent Study Hub
                     Expanded(
                       child: Slider(
                         activeColor: const Color(0xFF7D2D3B),
-                        inactiveColor: isDark ? Colors.grey[700] : Colors.grey[300],
+                        inactiveColor: isDark
+                            ? Colors.grey[700]
+                            : Colors.grey[300],
                         value: currentSize,
                         min: 16,
                         max: 40,

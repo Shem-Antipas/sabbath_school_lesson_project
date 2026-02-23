@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:share_plus/share_plus.dart'; 
+import 'package:share_plus/share_plus.dart';
 
 // ✅ IMPORTS
 import '../providers/favorites_provider.dart';
@@ -18,7 +18,7 @@ class SettingsScreen extends ConsumerWidget {
     final currentTheme = ref.watch(themeProvider);
     final reminderEnabled = ref.watch(reminderEnabledProvider);
     final reminderTime = ref.watch(reminderTimeProvider);
-    
+
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final iconColor = isDarkMode ? Colors.tealAccent : Colors.teal;
 
@@ -30,49 +30,87 @@ class SettingsScreen extends ConsumerWidget {
           // 🔔 DAILY REMINDER SECTION
           // -----------------------------------------------------------------
           ListTile(
-            title: Text("Daily Reminder", style: TextStyle(fontWeight: FontWeight.bold, color: iconColor)),
+            title: Text(
+              "Daily Reminder",
+              style: TextStyle(fontWeight: FontWeight.bold, color: iconColor),
+            ),
           ),
           SwitchListTile(
             secondary: Icon(
-              reminderEnabled ? Icons.notifications_active : Icons.notifications_off_outlined,
+              reminderEnabled
+                  ? Icons.notifications_active
+                  : Icons.notifications_off_outlined,
               color: reminderEnabled ? Colors.redAccent : Colors.grey,
             ),
             title: const Text("Daily Reminder"),
-            subtitle: const Text("Receive a notification to study at a specific time"),
+            subtitle: const Text(
+              "Receive a notification to study at a specific time",
+            ),
             value: reminderEnabled,
             onChanged: (val) async {
               // 1. Update the UI state immediately
-              ref.read(reminderEnabledProvider.notifier).state = val;
-              
-              final notifService = NotificationService(); 
+              await ref.read(reminderEnabledProvider.notifier).setEnabled(val);
+
+              final notifService = NotificationService();
 
               if (val) {
                 // 2. Enabling: Request Permissions first
                 bool granted = await notifService.requestPermissions();
-                
+
                 if (granted) {
                   // 3. Permission Granted: Schedule
                   await notifService.scheduleDailyNotification(
-                    id: 0, 
+                    id: 0,
                     title: "Sabbath School",
                     body: "It's time for your daily lesson study!",
-                    time: reminderTime, 
+                    time: reminderTime,
+                    allowNearPastTrigger: true,
                   );
-                  
+                  final canExact = await notifService.canScheduleExactAlarms();
+                  final scheduled = await notifService.isNotificationScheduled(
+                    0,
+                  );
+                  if (!scheduled) {
+                    await ref
+                        .read(reminderEnabledProvider.notifier)
+                        .setEnabled(false);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            "Reminder could not be scheduled on this device.",
+                          ),
+                          backgroundColor: Colors.red,
+                        ),
+                      );
+                    }
+                    return;
+                  }
+
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text("Reminder set for ${reminderTime.format(context)}"))
+                      SnackBar(
+                        content: Text(
+                          canExact
+                              ? "Reminder set for ${reminderTime.format(context)}"
+                              : "Reminder set for ${reminderTime.format(context)} (inexact mode on this device)",
+                        ),
+                      ),
                     );
                   }
                 } else {
                   // 4. Permission Denied: Revert switch
-                  ref.read(reminderEnabledProvider.notifier).state = false;
+                  await ref
+                      .read(reminderEnabledProvider.notifier)
+                      .setEnabled(false);
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
-                        content: Text("Permission denied. Please enable notifications."),
+                        content: Text(
+                          "Permission denied. Please enable notifications.",
+                        ),
                         backgroundColor: Colors.red,
-                      )
+                      ),
                     );
                   }
                 }
@@ -81,11 +119,34 @@ class SettingsScreen extends ConsumerWidget {
                 await notifService.cancelNotification(0);
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text("Daily reminder turned off"))
+                    const SnackBar(content: Text("Daily reminder turned off")),
                   );
                 }
               }
             },
+          ),
+          ListTile(
+            enabled: reminderEnabled,
+            leading: Icon(
+              Icons.notifications_active_outlined,
+              color: reminderEnabled ? Colors.teal : Colors.grey,
+            ),
+            title: const Text("Send Test Notification"),
+            subtitle: const Text("Verify reminders are working on this device"),
+            trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+            onTap: reminderEnabled
+                ? () async {
+                    final notifService = NotificationService();
+                    await notifService.showTestNotification();
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text("Test notification sent."),
+                        ),
+                      );
+                    }
+                  }
+                : null,
           ),
 
           // Only show Time Picker if reminder is enabled
@@ -93,11 +154,11 @@ class SettingsScreen extends ConsumerWidget {
             enabled: reminderEnabled,
             leading: const Icon(Icons.access_time),
             title: const Text("Reminder Time"),
-            subtitle: Text(reminderTime.format(context)), 
+            subtitle: Text(reminderTime.format(context)),
             trailing: const Icon(Icons.arrow_forward_ios, size: 16),
             onTap: () async {
               if (!reminderEnabled) return;
-              
+
               final TimeOfDay? picked = await showTimePicker(
                 context: context,
                 initialTime: reminderTime,
@@ -105,22 +166,30 @@ class SettingsScreen extends ConsumerWidget {
 
               if (picked != null && picked != reminderTime) {
                 // Update State
-                ref.read(reminderTimeProvider.notifier).state = picked;
+                await ref.read(reminderTimeProvider.notifier).setTime(picked);
 
                 // Reschedule Notification
                 final notifService = NotificationService();
                 await notifService.cancelNotification(0);
-                
+
                 await notifService.scheduleDailyNotification(
                   id: 0,
                   title: "Sabbath School",
                   body: "It's time for your daily lesson study!",
                   time: picked,
+                  allowNearPastTrigger: true,
                 );
+                final canExact = await notifService.canScheduleExactAlarms();
 
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text("Time updated to ${picked.format(context)}"))
+                    SnackBar(
+                      content: Text(
+                        canExact
+                            ? "Time updated to ${picked.format(context)}"
+                            : "Time updated to ${picked.format(context)} (inexact mode on this device)",
+                      ),
+                    ),
                   );
                 }
               }
@@ -132,25 +201,31 @@ class SettingsScreen extends ConsumerWidget {
           // 🎨 APPEARANCE SECTION
           // -----------------------------------------------------------------
           ListTile(
-            title: Text("Appearance", style: TextStyle(fontWeight: FontWeight.bold, color: iconColor)),
+            title: Text(
+              "Appearance",
+              style: TextStyle(fontWeight: FontWeight.bold, color: iconColor),
+            ),
           ),
           RadioListTile<ThemeMode>(
             title: const Text("System Default"),
             value: ThemeMode.system,
             groupValue: currentTheme,
-            onChanged: (value) => ref.read(themeProvider.notifier).setTheme(value!),
+            onChanged: (value) =>
+                ref.read(themeProvider.notifier).setTheme(value!),
           ),
           RadioListTile<ThemeMode>(
             title: const Text("Light Mode"),
             value: ThemeMode.light,
             groupValue: currentTheme,
-            onChanged: (value) => ref.read(themeProvider.notifier).setTheme(value!),
+            onChanged: (value) =>
+                ref.read(themeProvider.notifier).setTheme(value!),
           ),
           RadioListTile<ThemeMode>(
             title: const Text("Dark Mode"),
             value: ThemeMode.dark,
             groupValue: currentTheme,
-            onChanged: (value) => ref.read(themeProvider.notifier).setTheme(value!),
+            onChanged: (value) =>
+                ref.read(themeProvider.notifier).setTheme(value!),
           ),
           const Divider(),
 
@@ -158,16 +233,22 @@ class SettingsScreen extends ConsumerWidget {
           // 📱 DISPLAY SETTINGS
           // -----------------------------------------------------------------
           ListTile(
-            title: Text("Display Settings", style: TextStyle(fontWeight: FontWeight.bold, color: iconColor)),
+            title: Text(
+              "Display Settings",
+              style: TextStyle(fontWeight: FontWeight.bold, color: iconColor),
+            ),
           ),
           SwitchListTile(
-            secondary: const Icon(Icons.lightbulb_outline, color: Colors.orange),
+            secondary: const Icon(
+              Icons.lightbulb_outline,
+              color: Colors.orange,
+            ),
             title: const Text("Keep Screen Awake"),
             value: keepScreenOn,
             onChanged: (val) {
-               // Assuming you updated settings_provider.dart to use WakelockPlus logic:
-               ref.read(keepScreenOnProvider.notifier).state = val;
-               // If you are still using simple StateProvider, use: .state = val;
+              // Assuming you updated settings_provider.dart to use WakelockPlus logic:
+              ref.read(keepScreenOnProvider.notifier).state = val;
+              // If you are still using simple StateProvider, use: .state = val;
             },
           ),
           const Divider(),
@@ -176,7 +257,10 @@ class SettingsScreen extends ConsumerWidget {
           // 💾 DATA MANAGEMENT
           // -----------------------------------------------------------------
           ListTile(
-            title: Text("Data Management", style: TextStyle(fontWeight: FontWeight.bold, color: iconColor)),
+            title: Text(
+              "Data Management",
+              style: TextStyle(fontWeight: FontWeight.bold, color: iconColor),
+            ),
           ),
           ListTile(
             leading: const Icon(Icons.delete_sweep, color: Colors.red),
@@ -189,15 +273,20 @@ class SettingsScreen extends ConsumerWidget {
           // ℹ️ ABOUT & SUPPORT SECTION
           // -----------------------------------------------------------------
           ListTile(
-            title: Text("About", style: TextStyle(fontWeight: FontWeight.bold, color: iconColor)),
+            title: Text(
+              "About",
+              style: TextStyle(fontWeight: FontWeight.bold, color: iconColor),
+            ),
           ),
           ListTile(
             leading: const Icon(Icons.share_outlined),
             title: const Text("Share App"),
             subtitle: const Text("Share with friends and family"),
             onTap: () {
-               // Replace [YOUR LINK] with your actual Play Store / App Store link
-               Share.share('Check out Advent Study Hub! A comprehensive study tool for SDA faithfuls. Download here: https://play.google.com/store/apps/details?id=adventist.study.hub');
+              // Replace [YOUR LINK] with your actual Play Store / App Store link
+              Share.share(
+                'Check out Advent Study Hub! A comprehensive study tool for SDA faithfuls. Download here: https://play.google.com/store/apps/details?id=adventist.study.hub',
+              );
             },
           ),
           ListTile(
@@ -213,7 +302,13 @@ class SettingsScreen extends ConsumerWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text("Powered by", style: TextStyle(color: isDarkMode ? Colors.white54 : Colors.grey[600], fontSize: 12)),
+                Text(
+                  "Powered by",
+                  style: TextStyle(
+                    color: isDarkMode ? Colors.white54 : Colors.grey[600],
+                    fontSize: 12,
+                  ),
+                ),
                 const SizedBox(height: 8),
                 Opacity(
                   opacity: 0.8,
@@ -223,7 +318,7 @@ class SettingsScreen extends ConsumerWidget {
                     color: isDarkMode ? Colors.white : Colors.black87,
                   ),
                 ),
-                const SizedBox(height: 40), 
+                const SizedBox(height: 40),
               ],
             ),
           ),
@@ -238,7 +333,9 @@ class SettingsScreen extends ConsumerWidget {
       context: context,
       builder: (context) {
         return AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -248,7 +345,11 @@ class SettingsScreen extends ConsumerWidget {
                   color: Colors.blue.withOpacity(0.1),
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(Icons.menu_book_rounded, size: 40, color: Colors.blue),
+                child: const Icon(
+                  Icons.menu_book_rounded,
+                  size: 40,
+                  color: Colors.blue,
+                ),
               ),
               const SizedBox(height: 16),
               const Text(
@@ -280,14 +381,21 @@ class SettingsScreen extends ConsumerWidget {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text("Clear Favorites?"),
-        content: const Text("This will remove all books from your favorites list."),
+        content: const Text(
+          "This will remove all books from your favorites list.",
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text("CANCEL")),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text("CANCEL"),
+          ),
           TextButton(
             onPressed: () {
               ref.read(favoritesProvider.notifier).clearAll();
               Navigator.pop(context);
-              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("All favorites cleared")));
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text("All favorites cleared")),
+              );
             },
             child: const Text("CLEAR ALL", style: TextStyle(color: Colors.red)),
           ),

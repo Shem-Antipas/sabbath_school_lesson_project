@@ -3,112 +3,112 @@
     "id": "sc",
     "title": "Steps to Christ",
     "author": "Ellen G. White",
-    "cover_image": "assets/images/sc_cover.png",
+    "cover_image": "assets/Images/sc_cover.png",
     "file_path": "assets/data/sc.json"
   },
   {
     "id": "da",
     "title": "The Desire of Ages",
     "author": "Ellen G. White",
-    "cover_image": "assets/images/da_cover.png",
+    "cover_image": "assets/Images/da_cover.png",
     "file_path": "assets/data/da.json"
   },
   {
     "id": "gc",
     "title": "The Great Controversy",
     "author": "Ellen G. White",
-    "cover_image": "assets/images/gc_cover.png",
+    "cover_image": "assets/Images/gc_cover.png",
     "file_path": "assets/data/gc.json"
   },
   {
     "id": "pp",
     "title": "Patriarchs and Prophets",
     "author": "Ellen G. White",
-    "cover_image": "assets/images/pp_cover.png",
+    "cover_image": "assets/Images/pp_cover.png",
     "file_path": "assets/data/pp.json"
   },
   {
     "id": "aa",
     "title": "The Acts of the Apostles",
     "author": "Ellen G. White",
-    "cover_image": "assets/images/aa_cover.png",
+    "cover_image": "assets/Images/aa_cover.png",
     "file_path": "assets/data/aa.json"
   },
   {
     "id": "ah",
     "title": "The Adventist Home",
     "author": "Ellen G. White",
-    "cover_image": "assets/images/ah_cover.png",
+    "cover_image": "assets/Images/ah_cover.png",
     "file_path": "assets/data/ah.json"
   },
   {
     "id": "csa",
     "title": "A Call to Stand Apart",
     "author": "Ellen G. White",
-    "cover_image": "assets/images/csa_cover.png",
+    "cover_image": "assets/Images/csa_cover.png",
     "file_path": "assets/data/csa.json"
   },
   {
     "id": "cme",
     "title": "A Call To Medical Evangelism",
     "author": "Ellen G. White",
-    "cover_image": "assets/images/cme_cover.png",
+    "cover_image": "assets/Images/cme_cover.png",
     "file_path": "assets/data/cme.json"
   },
   {
     "id": "cg",
     "title": "Child Guidance",
     "author": "Ellen G. White",
-    "cover_image": "assets/images/cg_cover.png",
+    "cover_image": "assets/Images/cg_cover.png",
     "file_path": "assets/data/cg.json"
   },
   {
     "id": "ce",
     "title": "Christian Education",
     "author": "Ellen G. White",
-    "cover_image": "assets/images/ce_cover.png",
+    "cover_image": "assets/Images/ce_cover.png",
     "file_path": "assets/data/ce.json"
   },
   {
     "id": "cihs",
     "title": "Christ In His Sanctuary",
     "author": "Ellen G. White",
-    "cover_image": "assets/images/cihs_cover.png",
+    "cover_image": "assets/Images/cihs_cover.png",
     "file_path": "assets/data/cihs.json"
   },
   {
     "id": "cet",
     "title": "Christian Experience and Teachings of Ellen G. White",
     "author": "Ellen G. White",
-    "cover_image": "assets/images/cet_cover.jpg",
+    "cover_image": "assets/Images/cet_cover.jpg",
     "file_path": "assets/data/cet.json"
   },
     {
     "id": "chl",
     "title": "Christian Leadership",
     "author": "Ellen G. White",
-    "cover_image": "assets/images/chl_cover.jpg",
+    "cover_image": "assets/Images/chl_cover.jpg",
     "file_path": "assets/data/chl.json"
   },
    {
     "id": "col",
     "title": "Christ Object lesson",
     "author": "Ellen G. White",
-    "cover_image": "assets/images/col_cover.png",
+    "cover_image": "assets/Images/col_cover.png",
     "file_path": "assets/data/col.json"
   },
   {
     "id": "cch",
     "title": "Counsels for the Church",
     "author": "Ellen G. White",
-    "cover_image": "assets/images/cch_cover.png",
+    "cover_image": "assets/Images/cch_cover.png",
     "file_path": "assets/data/cch.json"
   },
   {
     "id": "cd",
     "title": "Counsels on Diet and Foods",
     "author": "Ellen G. White",
-    "cover_image": "assets/images/cd_cover.png",
+    "cover_image": "assets/Images/cd_cover.png",
     "file_path": "assets/data/cd.json"
   }
 ]

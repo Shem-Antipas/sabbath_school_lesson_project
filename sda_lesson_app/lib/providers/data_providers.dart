@@ -62,19 +62,82 @@ final quarterlyListProvider = FutureProvider<List<Quarterly>>((ref) async {
   }
 });
 
+final quarterliesByGroupProvider = FutureProvider.family<List<Quarterly>, String>((ref, group) async {
+  final api = ref.watch(apiProvider);
+  final lang = ref.watch(languageProvider);
+  return api.getQuarterliesByGroup(lang, group);
+});
+
+final aliveInJesusResourcesProvider = FutureProvider<List<Quarterly>>((ref) async {
+  final api = ref.watch(apiProvider);
+  final lang = ref.watch(languageProvider);
+  return api.getAliveInJesusResources(lang);
+});
+
+final recentAliveInJesusQuarterliesProvider = FutureProvider<List<Quarterly>>((ref) async {
+  final api = ref.watch(apiProvider);
+  final lang = ref.watch(languageProvider);
+  return api.discoverRecentAliveInJesusQuarterlies(lang);
+});
+
+final babiesSiblingsProvider = FutureProvider.family<List<Quarterly>, String>((ref, seedQuarterlyId) async {
+  final api = ref.watch(apiProvider);
+  return api.discoverBabiesSiblingQuarterlies(seedQuarterlyId);
+});
+
 // --- LESSON LIST (Standard - Adult/Cornerstone) ---
 final lessonsProvider = FutureProvider.family<List<Lesson>, String>((
   ref,
   quarterlyId,
 ) async {
   final api = ref.watch(apiProvider);
+  final youthApi = ref.watch(youthApiProvider);
   
   // ✅ 1. WATCH LANGUAGE
   // Get the current language ('en' or 'sw')
   final lang = ref.watch(languageProvider); 
 
-  // ✅ 2. PASS LANGUAGE TO API
-  // You need to update your fetchLessons method to accept the language
+  final id = quarterlyId.toLowerCase();
+  final isSpecialType = id.contains('alive-in-jesus') ||
+      id.contains('aij') ||
+      id.contains('-cc') ||
+      id.contains('cornerstone') ||
+      id.contains('-rt') ||
+      id.contains('real-time') ||
+      id.contains('realtime') ||
+      id.contains('rtf') ||
+      id.contains('-pp') ||
+      id.contains('powerpoints') ||
+      id.contains('-jr') ||
+      id.contains('junior') ||
+      id.contains('-primary') ||
+      id.contains('primary') ||
+      id.contains('-pr') ||
+      id.contains('-kd') ||
+      id.contains('kindergarten') ||
+      id.contains('-kg') ||
+      id.contains('-bg') ||
+      id.contains('beginner') ||
+      id.contains('beginners') ||
+      id.contains('-bb') ||
+      id.contains('babies') ||
+      id.contains('baby') ||
+      id.contains('yaq') ||
+      id.contains('teacher-guide');
+
+  if (isSpecialType) {
+    // YouthApiService expects "<lang>/<quarterly-id>"
+    String normalizedId = quarterlyId;
+    if (normalizedId.contains('/')) {
+      final parts = normalizedId.split('/');
+      normalizedId = "$lang/${parts.last}";
+    } else {
+      normalizedId = "$lang/$normalizedId";
+    }
+    return youthApi.fetchLessons(normalizedId);
+  }
+
+  // ✅ Standard adult / inverse / easy reading route
   return api.fetchLessons(quarterlyId, language: lang);
 });
 

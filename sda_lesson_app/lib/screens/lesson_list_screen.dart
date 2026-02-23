@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/data_providers.dart';
 import 'reader_screen.dart';
 import '../services/analytics_service.dart';
+import '../widgets/skeleton_loader.dart';
 
 class LessonListScreen extends ConsumerWidget {
   final String quarterlyId;
@@ -54,16 +55,12 @@ class LessonListScreen extends ConsumerWidget {
                         "https://sabbath-school.adventech.io/api/v1/en/quarterlies/$quarterlyId/lessons/${lesson.id}/cover.png";
                   }
 
-                  return _buildLessonCard(
-                    context,
-                    lesson,
-                    imageUrl,
-                    index,
-                  );
+                  return _buildLessonCard(context, lesson, imageUrl, index);
                 },
               );
             },
-            loading: () => const Center(child: CircularProgressIndicator()),
+            loading: () =>
+                const AppSkeletonLoader(layout: SkeletonLayout.cards),
             // ✅ REPLACED RAW ERROR WITH BEAUTIFUL ERROR CARD
             error: (err, stack) => _buildErrorCard(context, ref),
           ),
@@ -75,7 +72,7 @@ class LessonListScreen extends ConsumerWidget {
   // --- 🔴 NEW: OFFLINE/ERROR CARD UI ---
   Widget _buildErrorCard(BuildContext context, WidgetRef ref) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    
+
     return Center(
       child: Container(
         padding: const EdgeInsets.all(32),

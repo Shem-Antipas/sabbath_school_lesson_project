@@ -186,8 +186,8 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
         String code = json['code'] ?? '';
 
         // Map 'code' to local asset image if available
-        // Ensure you have images like 'assets/images/egw/SC.jpg'
-        String coverPath = "assets/images/egw/$code.jpg";
+        // Ensure you have images like 'assets/Images/egw/SC.jpg'
+        String coverPath = "assets/Images/egw/$code.jpg";
 
         return BookMeta(
           id: json['book_id'].toString(), // ✅ API ID

@@ -6,9 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_tts/flutter_tts.dart';
-import 'package:hive_flutter/hive_flutter.dart'; 
+import 'package:hive_flutter/hive_flutter.dart';
 import '../providers/devotional_provider.dart';
-import '../services/egw_api_service.dart'; 
+import '../services/egw_api_service.dart';
+import '../widgets/skeleton_loader.dart';
 
 // --- MODEL FOR HIGHLIGHTS ---
 class DevotionalHighlight {
@@ -56,7 +57,7 @@ class DevotionalHighlight {
 class DevotionalReaderScreen extends ConsumerStatefulWidget {
   final String bookId;
   final String bookTitle;
-  final String coverImagePath; 
+  final String coverImagePath;
   final int monthIndex;
   final String monthName;
   final int initialDay;
@@ -78,14 +79,15 @@ class DevotionalReaderScreen extends ConsumerStatefulWidget {
       _DevotionalReaderScreenState();
 }
 
-class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen> {
+class _DevotionalReaderScreenState
+    extends ConsumerState<DevotionalReaderScreen> {
   // ✅ API & Cache
   final EgwApiService _apiService = EgwApiService();
-  final Map<int, DevotionalReading> _contentCache = {}; 
-  
+  final Map<int, DevotionalReading> _contentCache = {};
+
   // 🔥 FIX 1: Cache the Futures to prevent UI flickering on setState
   final Map<int, Future<DevotionalReading>> _activeFetches = {};
-  
+
   PageController? _pageController;
   late int _currentDay;
   bool _isInit = true;
@@ -108,19 +110,19 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
   int _totalTextLength = 1;
   int _playedTextLength = 0;
   int _currentChunkProgress = 0;
-  
+
   // 🎤 TTS Highlight Tracking
   int _currentTtsWordStart = 0;
   int _currentTtsWordEnd = 0;
   final Map<int, GlobalKey> _paraKeys = {};
-  
+
   @override
   void initState() {
     super.initState();
     _currentDay = widget.initialDay;
     _loadUserHighlights();
     _saveReadingProgress(widget.initialDay);
-    _initTts(); 
+    _initTts();
   }
 
   @override
@@ -150,7 +152,11 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
     }
 
     flutterTts.setStartHandler(() {
-      if (mounted) setState(() { _isSpeaking = true; _isPaused = false; });
+      if (mounted)
+        setState(() {
+          _isSpeaking = true;
+          _isPaused = false;
+        });
     });
 
     flutterTts.setCompletionHandler(() {
@@ -158,13 +164,22 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
     });
 
     flutterTts.setErrorHandler((msg) {
-      if (mounted) setState(() { _isSpeaking = false; _isPaused = false; });
+      if (mounted)
+        setState(() {
+          _isSpeaking = false;
+          _isPaused = false;
+        });
     });
 
-    flutterTts.setProgressHandler((String text, int start, int end, String word) {
+    flutterTts.setProgressHandler((
+      String text,
+      int start,
+      int end,
+      String word,
+    ) {
       if (mounted) {
-        setState(() { 
-          _currentChunkProgress = start; 
+        setState(() {
+          _currentChunkProgress = start;
           _currentTtsWordStart = start;
           _currentTtsWordEnd = end;
         });
@@ -216,8 +231,10 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
   }
 
   // ✅ OFFLINE-FIRST FETCH LOGIC
- // ✅ OFFLINE-FIRST FETCH LOGIC (WITH DUAL-LOOKUP)
-  Future<DevotionalReading> _fetchFullContent(DevotionalReading metadata) async {
+  // ✅ OFFLINE-FIRST FETCH LOGIC (WITH DUAL-LOOKUP)
+  Future<DevotionalReading> _fetchFullContent(
+    DevotionalReading metadata,
+  ) async {
     if (_contentCache.containsKey(metadata.day)) {
       return _contentCache[metadata.day]!;
     }
@@ -228,7 +245,8 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
 
       // 🛡️ DUAL-LOOKUP: Try BOTH keys saved by the library
       final String hiveKeyChap = "dev_${widget.bookId}_chap_$chapterId";
-      final String hiveKeyDate = "dev_${widget.bookId}_m${metadata.month}_d${metadata.day}";
+      final String hiveKeyDate =
+          "dev_${widget.bookId}_m${metadata.month}_d${metadata.day}";
 
       dynamic rawData;
       if (cacheBox.containsKey(hiveKeyChap)) {
@@ -242,7 +260,7 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
         final Map<String, dynamic> data = Map<String, dynamic>.from(rawData);
         final String rawHtml = data['content'] ?? "";
         final String cachedTitle = data['title'] ?? metadata.title;
-        
+
         final parsed = _parseDevotionalHtml(rawHtml, cachedTitle);
         final fullReading = DevotionalReading(
           month: metadata.month,
@@ -253,21 +271,26 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
           egwRef: parsed['egwRef'] ?? "",
           content: parsed['body'] ?? "",
         );
-        
+
         _contentCache[metadata.day] = fullReading;
         return fullReading;
       }
 
       // 3. Fallback to API if not found in Cache
       if (chapterId == 0 && metadata.content.length > 10) return metadata;
-      if (chapterId == 0) return metadata; 
+      if (chapterId == 0) return metadata;
 
-      String rawHtml = await _apiService.fetchChapterContent(widget.bookId, chapterId);
-      
-      if (rawHtml.toLowerCase().contains("connection error") || 
+      String rawHtml = await _apiService.fetchChapterContent(
+        widget.bookId,
+        chapterId,
+      );
+
+      if (rawHtml.toLowerCase().contains("connection error") ||
           rawHtml.toLowerCase().contains("subtype of type") ||
           rawHtml.isEmpty) {
-        throw Exception("You are offline.\nPlease connect to the internet to download this chapter.");
+        throw Exception(
+          "You are offline.\nPlease connect to the internet to download this chapter.",
+        );
       }
 
       final parsed = _parseDevotionalHtml(rawHtml, metadata.title);
@@ -284,12 +307,12 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
 
       _contentCache[metadata.day] = fullReading;
       return fullReading;
-
     } catch (e) {
       debugPrint("Error fetching day content: $e");
-      throw Exception(e.toString().replaceAll("Exception: ", "")); 
+      throw Exception(e.toString().replaceAll("Exception: ", ""));
     }
   }
+
   Map<String, String> _parseDevotionalHtml(String html, String title) {
     // 🔥 FIX 2: Unescape HTML entities BEFORE regex stripping to clean out rogue <span> tags
     String decoded = html
@@ -299,24 +322,35 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
         .replaceAll('&amp;', '&');
 
     String cleaned = decoded
-        .replaceAll(RegExp(r'<h\d>.*?</h\d>', caseSensitive: false, dotAll: true), '')
+        .replaceAll(
+          RegExp(r'<h\d>.*?</h\d>', caseSensitive: false, dotAll: true),
+          '',
+        )
         .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
         .replaceAll(RegExp(r'</p>', caseSensitive: false), '\n\n')
-        .replaceAll(RegExp(r'<[^>]*>', dotAll: true), '') // Strip all remaining HTML
+        .replaceAll(
+          RegExp(r'<[^>]*>', dotAll: true),
+          '',
+        ) // Strip all remaining HTML
         .trim();
-    
+
     cleaned = cleaned
         .replaceAll('&nbsp;', ' ')
         .replaceAll('&#8217;', "'")
         .replaceAll('&#8220;', '"')
         .replaceAll('&#8221;', '"');
 
-    List<String> lines = cleaned.split('\n').where((s) => s.trim().isNotEmpty).toList();
+    List<String> lines = cleaned
+        .split('\n')
+        .where((s) => s.trim().isNotEmpty)
+        .toList();
 
     if (lines.isNotEmpty) {
       String firstLineNorm = lines[0].toLowerCase().trim();
       String titleNorm = title.toLowerCase().trim();
-      if (firstLineNorm == titleNorm || firstLineNorm.contains(titleNorm) || titleNorm.contains(firstLineNorm)) {
+      if (firstLineNorm == titleNorm ||
+          firstLineNorm.contains(titleNorm) ||
+          titleNorm.contains(firstLineNorm)) {
         lines.removeAt(0);
       }
     }
@@ -327,7 +361,7 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
     String body = "";
 
     if (lines.isNotEmpty) {
-      verse = lines[0]; 
+      verse = lines[0];
       int bodyStartIndex = 1;
 
       if (lines.length > 1) {
@@ -354,7 +388,12 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
       }
     }
 
-    return {'verse': verse, 'bibleRef': bibleRef, 'egwRef': egwRef, 'body': body};
+    return {
+      'verse': verse,
+      'bibleRef': bibleRef,
+      'egwRef': egwRef,
+      'body': body,
+    };
   }
 
   bool _isBibleRef(String text) {
@@ -365,12 +404,12 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
   bool _isEgwRef(String text) {
     if (text.length > 150) return false;
     final lower = text.toLowerCase();
-    
-    if (lower.contains("letter") || 
-        lower.contains("manuscript") || 
-        lower.contains("ms") || 
+
+    if (lower.contains("letter") ||
+        lower.contains("manuscript") ||
+        lower.contains("ms") ||
         lower.contains("vol") ||
-        lower.contains("review") || 
+        lower.contains("review") ||
         lower.contains("signs") ||
         lower.contains("testimony")) {
       return true;
@@ -391,17 +430,17 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
     }
 
     final reading = _contentCache[_currentDay];
-    
+
     if (reading == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Please wait for content to load."))
+        const SnackBar(content: Text("Please wait for content to load.")),
       );
       return;
     }
 
     List<String> cleanParas = _reflowText(reading.content);
     List<String> chunks = [];
-    
+
     // Chunk 0: Header Info
     String header = "${reading.title}. ";
     if (reading.verse.isNotEmpty) header += "${reading.verse}. ";
@@ -432,7 +471,11 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
     if (_isSpeaking && !_isPaused) {
       await _pause();
     } else {
-      if (mounted) setState(() { _isSpeaking = true; _isPaused = false; });
+      if (mounted)
+        setState(() {
+          _isSpeaking = true;
+          _isPaused = false;
+        });
       _playCurrentChunk();
     }
   }
@@ -441,16 +484,25 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
     await flutterTts.stop();
     if (mounted) {
       setState(() {
-        _isSpeaking = false; _isPaused = false; _showAudioPlayer = false;
-        _currentQueueIndex = 0; _playedTextLength = 0; _currentChunkProgress = 0;
-        _currentTtsWordStart = 0; _currentTtsWordEnd = 0;
+        _isSpeaking = false;
+        _isPaused = false;
+        _showAudioPlayer = false;
+        _currentQueueIndex = 0;
+        _playedTextLength = 0;
+        _currentChunkProgress = 0;
+        _currentTtsWordStart = 0;
+        _currentTtsWordEnd = 0;
       });
     }
   }
 
   Future<void> _pause() async {
     await flutterTts.pause();
-    if (mounted) setState(() { _isSpeaking = false; _isPaused = true; });
+    if (mounted)
+      setState(() {
+        _isSpeaking = false;
+        _isPaused = true;
+      });
   }
 
   void _changeSpeed(double newRate) {
@@ -466,7 +518,8 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
     final reading = _contentCache[_currentDay];
     if (reading == null) return;
 
-    double rawProgress = (_playedTextLength + _currentChunkProgress) / _totalTextLength;
+    double rawProgress =
+        (_playedTextLength + _currentChunkProgress) / _totalTextLength;
     double safeProgress = rawProgress.clamp(0.0, 1.0);
 
     showModalBottomSheet(
@@ -658,10 +711,14 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
                 fit: BoxFit.cover,
                 errorBuilder: (context, error, stackTrace) {
                   return Container(
-                    width: 40, 
-                    height: 60, 
+                    width: 40,
+                    height: 60,
                     color: Colors.grey,
-                    child: const Icon(Icons.book, size: 20, color: Colors.white),
+                    child: const Icon(
+                      Icons.book,
+                      size: 20,
+                      color: Colors.white,
+                    ),
                   );
                 },
               ),
@@ -759,12 +816,16 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
           IconButton(
             icon: const Icon(Icons.share),
             onPressed: () {
-               final reading = _contentCache[_currentDay];
-               if (reading != null) {
-                  _shareContent(reading, widget.bookTitle);
-               } else {
-                 ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Wait for content to load to share.")));
-               }
+              final reading = _contentCache[_currentDay];
+              if (reading != null) {
+                _shareContent(reading, widget.bookTitle);
+              } else {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text("Wait for content to load to share."),
+                  ),
+                );
+              }
             },
           ),
         ],
@@ -772,13 +833,27 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
       bottomSheet: _showAudioPlayer ? _buildMiniPlayer() : null,
 
       body: asyncData.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () => const AppSkeletonLoader(
+          layout: SkeletonLayout.reader,
+          itemCount: 8,
+        ),
         error: (err, stack) => Center(child: Text('Error: $err')),
         data: (allReadings) {
-          final monthReadings = allReadings
-              .where((r) => r.month == widget.monthIndex)
+          final filtered = allReadings
+              .where(
+                (r) =>
+                    r.month == widget.monthIndex &&
+                    r.content.toString().trim().isNotEmpty &&
+                    r.content.toString().trim() != '0',
+              )
               .toList();
-          monthReadings.sort((a, b) => a.day.compareTo(b.day));
+
+          final byDay = <int, DevotionalReading>{};
+          for (final reading in filtered) {
+            byDay[reading.day] = reading;
+          }
+          final monthReadings = byDay.values.toList()
+            ..sort((a, b) => a.day.compareTo(b.day));
 
           if (monthReadings.isEmpty) {
             return const Center(child: Text("No content."));
@@ -812,30 +887,23 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
                 },
                 itemBuilder: (context, index) {
                   final metadata = monthReadings[index];
-                  
+
                   // 🔥 FIX 1: Retrieve or create a stable Future to stop UI flickering
                   final future = _activeFetches.putIfAbsent(
-                    metadata.day, 
-                    () => _fetchFullContent(metadata)
+                    metadata.day,
+                    () => _fetchFullContent(metadata),
                   );
 
                   return FutureBuilder<DevotionalReading>(
                     future: future,
                     builder: (context, snapshot) {
-                      
                       if (snapshot.connectionState == ConnectionState.waiting) {
-                        return Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const CircularProgressIndicator(),
-                              const SizedBox(height: 16),
-                              Text("Loading ${metadata.title}...", style: TextStyle(color: textColor)),
-                            ],
-                          ),
+                        return const AppSkeletonLoader(
+                          layout: SkeletonLayout.reader,
+                          itemCount: 8,
                         );
                       }
-                      
+
                       // 🔥 FIX 3: Catch API mapping errors gracefully
                       if (snapshot.hasError) {
                         return Center(
@@ -844,57 +912,78 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                const Icon(Icons.cloud_off, size: 60, color: Colors.redAccent),
+                                const Icon(
+                                  Icons.cloud_off,
+                                  size: 60,
+                                  color: Colors.redAccent,
+                                ),
                                 const SizedBox(height: 16),
                                 Text(
                                   "Failed to load content",
-                                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: textColor),
+                                  style: TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.bold,
+                                    color: textColor,
+                                  ),
                                 ),
                                 const SizedBox(height: 8),
                                 Text(
                                   snapshot.error.toString(),
                                   textAlign: TextAlign.center,
-                                  style: TextStyle(color: textColor!.withOpacity(0.7)),
+                                  style: TextStyle(
+                                    color: textColor!.withOpacity(0.7),
+                                  ),
                                 ),
                                 const SizedBox(height: 24),
                                 ElevatedButton.icon(
                                   onPressed: () {
                                     setState(() {
-                                      _activeFetches.remove(metadata.day); // Clears cache to retry
+                                      _activeFetches.remove(
+                                        metadata.day,
+                                      ); // Clears cache to retry
                                     });
                                   },
                                   icon: const Icon(Icons.refresh),
                                   label: const Text("Retry"),
-                                )
+                                ),
                               ],
                             ),
-                          )
+                          ),
                         );
                       }
 
                       final reading = snapshot.data ?? metadata;
-                      final List<String> cleanParagraphs = _reflowText(reading.content);
+                      final List<String> cleanParagraphs = _reflowText(
+                        reading.content,
+                      );
 
                       return NotificationListener<ScrollUpdateNotification>(
                         onNotification: (notification) {
                           if (notification.metrics.axis == Axis.vertical) {
                             final metrics = notification.metrics;
                             double newProgress = 0.0;
-                            
+
                             if (metrics.maxScrollExtent > 0) {
-                              newProgress = metrics.pixels / metrics.maxScrollExtent;
+                              newProgress =
+                                  metrics.pixels / metrics.maxScrollExtent;
                             } else {
-                              newProgress = 1.0; 
+                              newProgress = 1.0;
                             }
-                            
-                           _progressNotifier.value = newProgress.clamp(0.0, 1.0);
+
+                            _progressNotifier.value = newProgress.clamp(
+                              0.0,
+                              1.0,
+                            );
                           }
-                          return false; 
+                          return false;
                         },
                         child: SingleChildScrollView(
                           padding: _showAudioPlayer
                               ? const EdgeInsets.fromLTRB(20, 10, 20, 130)
-                              : const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                              : const EdgeInsets.symmetric(
+                                  horizontal: 20,
+                                  vertical: 10,
+                                ),
                           child: Column(
                             children: [
                               SelectableText(
@@ -903,23 +992,36 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
                                 style: TextStyle(
                                   fontSize: _fontSize + 6,
                                   fontWeight: FontWeight.bold,
-                                  color: isDark ? Colors.tealAccent : const Color(0xFF7D2D3B),
+                                  color: isDark
+                                      ? Colors.tealAccent
+                                      : const Color(0xFF7D2D3B),
                                   fontFamily: 'Georgia',
                                   height: 1.3,
                                 ),
                               ),
                               const SizedBox(height: 24),
-                              
+
                               if (reading.verse.isNotEmpty)
                                 Stack(
                                   children: [
                                     Container(
                                       margin: const EdgeInsets.only(bottom: 20),
-                                      padding: const EdgeInsets.fromLTRB(20, 25, 20, 25),
+                                      padding: const EdgeInsets.fromLTRB(
+                                        20,
+                                        25,
+                                        20,
+                                        25,
+                                      ),
                                       decoration: BoxDecoration(
-                                        color: isDark ? Colors.grey[850] : const Color(0xFFF9F9F9),
+                                        color: isDark
+                                            ? Colors.grey[850]
+                                            : const Color(0xFFF9F9F9),
                                         borderRadius: BorderRadius.circular(12),
-                                        border: Border.all(color: isDark ? Colors.teal.withOpacity(0.3) : Colors.grey.shade300),
+                                        border: Border.all(
+                                          color: isDark
+                                              ? Colors.teal.withOpacity(0.3)
+                                              : Colors.grey.shade300,
+                                        ),
                                       ),
                                       child: Column(
                                         children: [
@@ -947,31 +1049,47 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
                                                 ),
                                               ),
                                             ),
-                                          ]
+                                          ],
                                         ],
                                       ),
                                     ),
-                                    Positioned(top: 10, left: 10, child: Icon(Icons.format_quote, color: Colors.grey.withOpacity(0.2), size: 40)),
+                                    Positioned(
+                                      top: 10,
+                                      left: 10,
+                                      child: Icon(
+                                        Icons.format_quote,
+                                        color: Colors.grey.withOpacity(0.2),
+                                        size: 40,
+                                      ),
+                                    ),
                                   ],
                                 ),
 
                               if (reading.egwRef.isNotEmpty)
                                 Container(
                                   width: double.infinity,
-                                  margin: const EdgeInsets.only(bottom: 24, left: 8, right: 8),
+                                  margin: const EdgeInsets.only(
+                                    bottom: 24,
+                                    left: 8,
+                                    right: 8,
+                                  ),
                                   child: Text(
                                     reading.egwRef,
                                     textAlign: TextAlign.center,
                                     style: TextStyle(
                                       fontStyle: FontStyle.italic,
                                       fontWeight: FontWeight.w600,
-                                      color: isDark ? Colors.tealAccent : Colors.teal[800],
+                                      color: isDark
+                                          ? Colors.tealAccent
+                                          : Colors.teal[800],
                                       fontSize: _fontSize - 2,
                                     ),
                                   ),
                                 ),
 
-                              ...List.generate(cleanParagraphs.length, (paraIndex) {
+                              ...List.generate(cleanParagraphs.length, (
+                                paraIndex,
+                              ) {
                                 final paraText = cleanParagraphs[paraIndex];
                                 final bool containsSearch =
                                     widget.searchQuery != null &&
@@ -979,25 +1097,32 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
                                     paraText.toLowerCase().contains(
                                       widget.searchQuery!.toLowerCase(),
                                     );
-                                
+
                                 if (containsSearch) {
-                                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                                  WidgetsBinding.instance.addPostFrameCallback((
+                                    _,
+                                  ) {
                                     final key = _paraKeys[paraIndex];
                                     if (key?.currentContext != null) {
                                       Scrollable.ensureVisible(
                                         key!.currentContext!,
-                                        duration: const Duration(milliseconds: 600),
+                                        duration: const Duration(
+                                          milliseconds: 600,
+                                        ),
                                         curve: Curves.easeInOut,
                                         alignment: 0.3,
                                       );
                                     }
                                   });
                                 }
-                                
+
                                 return Padding(
                                   padding: const EdgeInsets.only(bottom: 18.0),
                                   child: Container(
-                                    key: _paraKeys.putIfAbsent(paraIndex, () => GlobalKey()),
+                                    key: _paraKeys.putIfAbsent(
+                                      paraIndex,
+                                      () => GlobalKey(),
+                                    ),
                                     child: SelectableText.rich(
                                       TextSpan(
                                         children: _buildRichText(
@@ -1019,31 +1144,71 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
                                         _currentSelection = selection;
                                         _focusedParagraphIndex = paraIndex;
                                       },
-                                      contextMenuBuilder: (context, editableTextState) {
-                                        return AdaptiveTextSelectionToolbar(
-                                          anchors: editableTextState.contextMenuAnchors,
-                                          children: [
-                                            TextSelectionToolbarTextButton(
-                                              padding: const EdgeInsets.all(12.0),
-                                              onPressed: () => editableTextState
-                                                  .copySelection(SelectionChangedCause.toolbar),
-                                              child: const Icon(Icons.copy, size: 20),
-                                            ),
-                                            _buildColorButton(paraIndex, "0xFF81C784", Colors.green, editableTextState),
-                                            _buildColorButton(paraIndex, "0xFFFFF59D", Colors.yellow, editableTextState),
-                                            _buildColorButton(paraIndex, "0xFF64B5F6", Colors.blue, editableTextState),
-                                            _buildColorButton(paraIndex, "0xFFF06292", Colors.pink, editableTextState),
-                                            TextSelectionToolbarTextButton(
-                                              padding: const EdgeInsets.all(12.0),
-                                              onPressed: () {
-                                                _clearHighlightsForParagraph(paraIndex);
-                                                editableTextState.hideToolbar();
-                                              },
-                                              child: const Icon(Icons.format_clear, size: 20, color: Colors.red),
-                                            ),
-                                          ],
-                                        );
-                                      },
+                                      contextMenuBuilder:
+                                          (context, editableTextState) {
+                                            return AdaptiveTextSelectionToolbar(
+                                              anchors: editableTextState
+                                                  .contextMenuAnchors,
+                                              children: [
+                                                TextSelectionToolbarTextButton(
+                                                  padding: const EdgeInsets.all(
+                                                    12.0,
+                                                  ),
+                                                  onPressed: () =>
+                                                      editableTextState
+                                                          .copySelection(
+                                                            SelectionChangedCause
+                                                                .toolbar,
+                                                          ),
+                                                  child: const Icon(
+                                                    Icons.copy,
+                                                    size: 20,
+                                                  ),
+                                                ),
+                                                _buildColorButton(
+                                                  paraIndex,
+                                                  "0xFF81C784",
+                                                  Colors.green,
+                                                  editableTextState,
+                                                ),
+                                                _buildColorButton(
+                                                  paraIndex,
+                                                  "0xFFFFF59D",
+                                                  Colors.yellow,
+                                                  editableTextState,
+                                                ),
+                                                _buildColorButton(
+                                                  paraIndex,
+                                                  "0xFF64B5F6",
+                                                  Colors.blue,
+                                                  editableTextState,
+                                                ),
+                                                _buildColorButton(
+                                                  paraIndex,
+                                                  "0xFFF06292",
+                                                  Colors.pink,
+                                                  editableTextState,
+                                                ),
+                                                TextSelectionToolbarTextButton(
+                                                  padding: const EdgeInsets.all(
+                                                    12.0,
+                                                  ),
+                                                  onPressed: () {
+                                                    _clearHighlightsForParagraph(
+                                                      paraIndex,
+                                                    );
+                                                    editableTextState
+                                                        .hideToolbar();
+                                                  },
+                                                  child: const Icon(
+                                                    Icons.format_clear,
+                                                    size: 20,
+                                                    color: Colors.red,
+                                                  ),
+                                                ),
+                                              ],
+                                            );
+                                          },
                                     ),
                                   ),
                                 );
@@ -1051,7 +1216,11 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
                               const SizedBox(height: 20),
                               Divider(color: Colors.grey.withOpacity(0.3)),
                               const SizedBox(height: 20),
-                              _buildBottomNavigation(context, index, monthReadings.length), 
+                              _buildBottomNavigation(
+                                context,
+                                index,
+                                monthReadings.length,
+                              ),
                               const SizedBox(height: 50),
                             ],
                           ),
@@ -1078,7 +1247,7 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
                       child: Align(
                         alignment: Alignment.topCenter,
                         child: FractionallySizedBox(
-                          heightFactor: value <= 0.05 ? 0.05 : value, 
+                          heightFactor: value <= 0.05 ? 0.05 : value,
                           widthFactor: 1.0,
                           child: Container(
                             decoration: BoxDecoration(
@@ -1100,7 +1269,11 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
   }
 
   // ✅ HELPER: Bottom Navigation
-  Widget _buildBottomNavigation(BuildContext context, int index, int totalLength) {
+  Widget _buildBottomNavigation(
+    BuildContext context,
+    int index,
+    int totalLength,
+  ) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
@@ -1114,7 +1287,9 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
             label: const Text("Previous"),
             style: OutlinedButton.styleFrom(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(30),
+              ),
             ),
           )
         else
@@ -1129,14 +1304,21 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
             label: const Icon(Icons.arrow_forward_ios, size: 16),
             style: ElevatedButton.styleFrom(
               padding: const EdgeInsets.symmetric(horizontal: 25, vertical: 12),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(30),
+              ),
             ),
           ),
       ],
     );
   }
 
-  Widget _buildColorButton(int index, String hex, Color color, EditableTextState state) {
+  Widget _buildColorButton(
+    int index,
+    String hex,
+    Color color,
+    EditableTextState state,
+  ) {
     return InkWell(
       onTap: () {
         if (_currentSelection != null && _focusedParagraphIndex == index) {
@@ -1157,31 +1339,100 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
     );
   }
 
-  List<TextSpan> _buildRichText(String text, String? query, int paraIndex, Color? baseColor, bool isDark) {
+  List<TextSpan> _buildRichText(
+    String text,
+    String? query,
+    int paraIndex,
+    Color? baseColor,
+    bool isDark,
+  ) {
     List<Map<String, dynamic>> charStyles = List.generate(
       text.length,
-      (index) => {'bgColor': null, 'color': baseColor, 'fontWeight': FontWeight.normal},
+      (index) => {
+        'bgColor': null,
+        'color': baseColor,
+        'fontWeight': FontWeight.normal,
+      },
     );
 
     final citationColor = isDark ? Colors.tealAccent : Colors.teal[800];
     final citationWeight = FontWeight.w700;
 
     const List<String> egwBooks = [
-      "The Desire of Ages", "Desire of Ages", "DA", "The Great Controversy", "Great Controversy", "GC",
-      "Patriarchs and Prophets", "Patriarchs & Prophets", "PP", "Prophets and Kings", "Prophets & Kings", "PK",
-      "The Acts of the Apostles", "Acts of the Apostles", "AA", "The Ministry of Healing", "Ministry of Healing", "MH",
-      "Steps to Christ", "SC", "Christ's Object Lessons", "COL", "Education", "Ed", "Early Writings", "EW",
-      "Testimonies for the Church", "Testimonies", "1T", "2T", "3T", "4T", "5T", "6T", "7T", "8T", "9T",
-      "Selected Messages", "1SM", "2SM", "3SM", "Counsels on Diet and Foods", "CDF", "Counsels on Stewardship", "CS",
-      "Evangelism", "Ev", "Gospel Workers", "GW", "Life Sketches", "LS", "Thoughts from the Mount of Blessing", "MB",
-      "Messages to Young People", "MYP", "Spiritual Gifts", "Review and Herald", "RH", "Signs of the Times", "ST",
-      "Youth's Instructor", "YI", "Manuscript Releases", "MR", "Letter", "Lt", "Ms", "Manuscript" 
+      "The Desire of Ages",
+      "Desire of Ages",
+      "DA",
+      "The Great Controversy",
+      "Great Controversy",
+      "GC",
+      "Patriarchs and Prophets",
+      "Patriarchs & Prophets",
+      "PP",
+      "Prophets and Kings",
+      "Prophets & Kings",
+      "PK",
+      "The Acts of the Apostles",
+      "Acts of the Apostles",
+      "AA",
+      "The Ministry of Healing",
+      "Ministry of Healing",
+      "MH",
+      "Steps to Christ",
+      "SC",
+      "Christ's Object Lessons",
+      "COL",
+      "Education",
+      "Ed",
+      "Early Writings",
+      "EW",
+      "Testimonies for the Church",
+      "Testimonies",
+      "1T",
+      "2T",
+      "3T",
+      "4T",
+      "5T",
+      "6T",
+      "7T",
+      "8T",
+      "9T",
+      "Selected Messages",
+      "1SM",
+      "2SM",
+      "3SM",
+      "Counsels on Diet and Foods",
+      "CDF",
+      "Counsels on Stewardship",
+      "CS",
+      "Evangelism",
+      "Ev",
+      "Gospel Workers",
+      "GW",
+      "Life Sketches",
+      "LS",
+      "Thoughts from the Mount of Blessing",
+      "MB",
+      "Messages to Young People",
+      "MYP",
+      "Spiritual Gifts",
+      "Review and Herald",
+      "RH",
+      "Signs of the Times",
+      "ST",
+      "Youth's Instructor",
+      "YI",
+      "Manuscript Releases",
+      "MR",
+      "Letter",
+      "Lt",
+      "Ms",
+      "Manuscript",
     ];
 
     final bookPattern = egwBooks.map((b) => RegExp.escape(b)).join('|');
     final egwRegex = RegExp(
       r'\b(' + bookPattern + r')(?:,\s*Vol\.\s*\d+)?(?:,\s*|\s+)(\d+(?:-\d+)?)',
-      caseSensitive: false, 
+      caseSensitive: false,
     );
 
     for (final match in egwRegex.allMatches(text)) {
@@ -1191,7 +1442,9 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
       }
     }
 
-    final bibleRegex = RegExp(r'\b((?:1|2|3|I|II|III)\s?)?[A-Z][a-z]+\s\d+:\d+(?:-\d+)?');
+    final bibleRegex = RegExp(
+      r'\b((?:1|2|3|I|II|III)\s?)?[A-Z][a-z]+\s\d+:\d+(?:-\d+)?',
+    );
     for (final match in bibleRegex.allMatches(text)) {
       for (int i = match.start; i < match.end; i++) {
         charStyles[i]['color'] = citationColor;
@@ -1208,9 +1461,13 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
     }
 
     // 🖍️ User Highlights
-    final myHighlights = _userHighlights.where((h) =>
-        h.bookId == widget.bookId && h.month == widget.monthIndex &&
-        h.day == _currentDay && h.paragraphIndex == paraIndex);
+    final myHighlights = _userHighlights.where(
+      (h) =>
+          h.bookId == widget.bookId &&
+          h.month == widget.monthIndex &&
+          h.day == _currentDay &&
+          h.paragraphIndex == paraIndex,
+    );
 
     for (var h in myHighlights) {
       int safeStart = h.startOffset.clamp(0, text.length);
@@ -1226,23 +1483,33 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
       String lowerQuery = query.toLowerCase();
       int matchIndex = lowerText.indexOf(lowerQuery);
       while (matchIndex != -1) {
-        for (int i = matchIndex; i < matchIndex + lowerQuery.length && i < text.length; i++) {
-          charStyles[i]['bgColor'] = isDark ? Colors.tealAccent.withOpacity(0.5) : Colors.yellow;
+        for (
+          int i = matchIndex;
+          i < matchIndex + lowerQuery.length && i < text.length;
+          i++
+        ) {
+          charStyles[i]['bgColor'] = isDark
+              ? Colors.tealAccent.withOpacity(0.5)
+              : Colors.yellow;
         }
-        matchIndex = lowerText.indexOf(lowerQuery, matchIndex + lowerQuery.length);
+        matchIndex = lowerText.indexOf(
+          lowerQuery,
+          matchIndex + lowerQuery.length,
+        );
       }
     }
 
     // 🎤 LIVE TTS WORD HIGHLIGHT
-    bool isSpeakingThisPara = _showAudioPlayer && (_currentQueueIndex - 1 == paraIndex);
+    bool isSpeakingThisPara =
+        _showAudioPlayer && (_currentQueueIndex - 1 == paraIndex);
 
     if (isSpeakingThisPara) {
       int safeStart = _currentTtsWordStart.clamp(0, text.length);
       int safeEnd = _currentTtsWordEnd.clamp(0, text.length);
-      
+
       for (int i = safeStart; i < safeEnd; i++) {
-        charStyles[i]['bgColor'] = isDark 
-            ? Colors.orange.withOpacity(0.5) 
+        charStyles[i]['bgColor'] = isDark
+            ? Colors.orange.withOpacity(0.5)
             : Colors.orangeAccent.withOpacity(0.4);
       }
     }
@@ -1250,35 +1517,42 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
     // 🏗️ Build Spans
     List<TextSpan> spans = [];
     if (text.isEmpty) return spans;
-    
+
     int currentStart = 0;
     var currentStyle = charStyles[0];
 
     for (int i = 1; i < text.length; i++) {
       var style = charStyles[i];
-      bool hasChanged = style['bgColor'] != currentStyle['bgColor'] ||
-                        style['color'] != currentStyle['color'] ||
-                        style['fontWeight'] != currentStyle['fontWeight'];
+      bool hasChanged =
+          style['bgColor'] != currentStyle['bgColor'] ||
+          style['color'] != currentStyle['color'] ||
+          style['fontWeight'] != currentStyle['fontWeight'];
 
       if (hasChanged) {
-        spans.add(TextSpan(
+        spans.add(
+          TextSpan(
             text: text.substring(currentStart, i),
             style: TextStyle(
               backgroundColor: currentStyle['bgColor'],
               color: currentStyle['color'],
               fontWeight: currentStyle['fontWeight'],
-            )));
+            ),
+          ),
+        );
         currentStart = i;
         currentStyle = style;
       }
     }
-    spans.add(TextSpan(
+    spans.add(
+      TextSpan(
         text: text.substring(currentStart),
         style: TextStyle(
           backgroundColor: currentStyle['bgColor'],
           color: currentStyle['color'],
           fontWeight: currentStyle['fontWeight'],
-        )));
+        ),
+      ),
+    );
     return spans;
   }
 
@@ -1286,18 +1560,18 @@ class _DevotionalReaderScreenState extends ConsumerState<DevotionalReaderScreen>
     String cleanContent = rawContent
         .replaceAll(RegExp(r'<br\s*/?>'), '\n')
         .replaceAll(RegExp(r'</p>'), '\n\n')
-        .replaceAll(RegExp(r'<[^>]*>'), ''); 
-        
+        .replaceAll(RegExp(r'<[^>]*>'), '');
+
     cleanContent = cleanContent
         .replaceAll(RegExp(r'\[\d+\]'), '')
         .replaceAll(RegExp(r'\(\d+\)'), '')
         .replaceAllMapped(RegExp(r'\.(\d+)([A-Z])'), (match) {
-           return '. ${match.group(2)}'; 
+          return '. ${match.group(2)}';
         })
         .replaceAllMapped(RegExp(r'(?<=[a-z])(\d+)([A-Z])'), (match) {
-           return ' ${match.group(2)}'; 
+          return ' ${match.group(2)}';
         })
-        .replaceAll(RegExp(r'\s+'), ' '); 
+        .replaceAll(RegExp(r'\s+'), ' ');
 
     List<String> finalParagraphs = [];
     StringBuffer currentBuffer = StringBuffer();
@@ -1422,10 +1696,16 @@ class FullScreenDevotionalPlayer extends StatelessWidget {
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(12),
                   child: Image.asset(
-                    coverImagePath, 
+                    coverImagePath,
                     fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) => 
-                        Container(color: Colors.grey, child: const Icon(Icons.book, size: 50, color: Colors.white)),
+                    errorBuilder: (context, error, stackTrace) => Container(
+                      color: Colors.grey,
+                      child: const Icon(
+                        Icons.book,
+                        size: 50,
+                        color: Colors.white,
+                      ),
+                    ),
                   ),
                 ),
               ),

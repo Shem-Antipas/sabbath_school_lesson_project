@@ -1,0 +1,4 @@
+storePassword=welcome@1
+keyPassword=welcome@1
+keyAlias=upload
+storeFile=../upload-keystore.jks

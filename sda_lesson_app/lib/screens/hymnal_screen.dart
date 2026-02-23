@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/hymnal_provider.dart';
@@ -7,16 +9,82 @@ import '../services/analytics_service.dart';
 class HymnalScreen extends ConsumerWidget {
   const HymnalScreen({super.key});
 
-  // Helper method to group hymns by topic
-  Map<String, List<Hymn>> _groupHymns(List<Hymn> hymns) {
-    Map<String, List<Hymn>> groups = {};
-    for (var hymn in hymns) {
-      if (!groups.containsKey(hymn.topic)) {
-        groups[hymn.topic] = [];
-      }
-      groups[hymn.topic]!.add(hymn);
+  static const List<String> _topicOrder = <String>[
+    'Sabbath Hymns',
+    'Adoration and Praise',
+    'Morning Worship',
+    'Evening Worship',
+    'Opening of Worship',
+    'Holy Trinity',
+    'God the Father',
+    'Jesus Christ',
+    'Holy Spirit',
+    'Holy Scripture',
+    'Gospel Invitation',
+    'Repentance/Forgiveness',
+    'Christian Gratitude',
+    'Christian Prayer',
+    'Christian Life',
+    'The Sabbath',
+    'The Sanctuary',
+    'Baptism',
+    "Lord's Supper",
+    'The Second Coming',
+    'General',
+  ];
+
+  bool _isSabbathHymn(Hymn hymn) {
+    final topic = hymn.topic.toLowerCase();
+    final title = hymn.title.toLowerCase();
+    final lyrics = hymn.lyrics.toLowerCase();
+    return topic.contains('sabbath') ||
+        title.contains('sabbath') ||
+        title.contains('sabato') ||
+        lyrics.contains('sabbath') ||
+        lyrics.contains('sabato');
+  }
+
+  LinkedHashMap<String, List<Hymn>> _groupHymnsByTopic(List<Hymn> hymns) {
+    final groups = <String, List<Hymn>>{};
+    for (final hymn in hymns) {
+      final topic = hymn.topic.trim().isEmpty ? 'General' : hymn.topic.trim();
+      groups.putIfAbsent(topic, () => <Hymn>[]).add(hymn);
     }
-    return groups;
+
+    final sabbath = hymns.where(_isSabbathHymn).toList()
+      ..sort((a, b) => a.id.compareTo(b.id));
+
+    if (sabbath.isNotEmpty) {
+      final sabbathIds = sabbath.map((h) => h.id).toSet();
+      groups.update(
+        'The Sabbath',
+        (list) => list.where((h) => !sabbathIds.contains(h.id)).toList(),
+        ifAbsent: () => <Hymn>[],
+      );
+      groups.removeWhere((key, value) => value.isEmpty);
+      groups['Sabbath Hymns'] = sabbath;
+    }
+
+    for (final entry in groups.entries) {
+      entry.value.sort((a, b) => a.id.compareTo(b.id));
+    }
+
+    final ordered = LinkedHashMap<String, List<Hymn>>();
+    for (final topic in _topicOrder) {
+      if (groups.containsKey(topic) && groups[topic]!.isNotEmpty) {
+        ordered[topic] = groups[topic]!;
+      }
+    }
+
+    final extras =
+        groups.keys.where((topic) => !ordered.containsKey(topic)).toList()
+          ..sort();
+    for (final topic in extras) {
+      if (groups[topic]!.isNotEmpty) {
+        ordered[topic] = groups[topic]!;
+      }
+    }
+    return ordered;
   }
 
   String _cleanTitle(String rawTitle) {
@@ -40,7 +108,8 @@ class HymnalScreen extends ConsumerWidget {
 
     showDialog(
       context: context,
-      builder: (dialogContext) { // Renamed to differentiate contexts
+      builder: (dialogContext) {
+        // Renamed to differentiate contexts
         return StatefulBuilder(
           builder: (context, setDialogState) {
             return AlertDialog(
@@ -74,11 +143,11 @@ class HymnalScreen extends ConsumerWidget {
                         physics: const NeverScrollableScrollPhysics(),
                         gridDelegate:
                             const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 3,
-                          mainAxisSpacing: 8,
-                          crossAxisSpacing: 8,
-                          childAspectRatio: 1.3,
-                        ),
+                              crossAxisCount: 3,
+                              mainAxisSpacing: 8,
+                              crossAxisSpacing: 8,
+                              childAspectRatio: 1.3,
+                            ),
                         itemCount: 12,
                         itemBuilder: (context, index) {
                           String label = "";
@@ -95,8 +164,9 @@ class HymnalScreen extends ConsumerWidget {
                               backgroundColor: isGoBtn
                                   ? const Color(0xFF7D2D3B)
                                   : btnBg,
-                              foregroundColor:
-                                  isGoBtn ? Colors.white : textColor,
+                              foregroundColor: isGoBtn
+                                  ? Colors.white
+                                  : textColor,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
                               ),
@@ -110,12 +180,12 @@ class HymnalScreen extends ConsumerWidget {
                                   // Find the hymn safely
                                   try {
                                     final target = allHymns.firstWhere(
-                                      (h) => h.id.toString() == input
+                                      (h) => h.id.toString() == input,
                                     );
-                                    
+
                                     // Close Dialog
                                     Navigator.pop(dialogContext);
-                                    
+
                                     // Navigate to Detail Screen
                                     Navigator.push(
                                       dialogContext, // Use outer context reference
@@ -132,7 +202,10 @@ class HymnalScreen extends ConsumerWidget {
                                       input = ""; // Clear input to show error
                                     });
                                     ScaffoldMessenger.of(context).showSnackBar(
-                                       const SnackBar(content: Text("Hymn not found"), duration: Duration(seconds: 1)),
+                                      const SnackBar(
+                                        content: Text("Hymn not found"),
+                                        duration: Duration(seconds: 1),
+                                      ),
                                     );
                                   }
                                 }
@@ -181,10 +254,12 @@ class HymnalScreen extends ConsumerWidget {
     });
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    
+
     // Theme Colors
-    final backgroundColor = isDark ? const Color(0xFF121212) : const Color(0xFFF7F4F2);
-    const brandColor = Color(0xFF7D2D3B); 
+    final backgroundColor = isDark
+        ? const Color(0xFF121212)
+        : const Color(0xFFF7F4F2);
+    const brandColor = Color(0xFF7D2D3B);
     const appBarTextColor = Colors.white;
 
     return Scaffold(
@@ -199,11 +274,16 @@ class HymnalScreen extends ConsumerWidget {
             Text(
               "Hymnal",
               style: TextStyle(
-                  color: appBarTextColor, fontWeight: FontWeight.bold),
+                color: appBarTextColor,
+                fontWeight: FontWeight.bold,
+              ),
             ),
             Text(
-              currentLanguage.label, 
-              style: TextStyle(color: appBarTextColor.withOpacity(0.7), fontSize: 12),
+              currentLanguage.label,
+              style: TextStyle(
+                color: appBarTextColor.withOpacity(0.7),
+                fontSize: 12,
+              ),
             ),
           ],
         ),
@@ -216,12 +296,17 @@ class HymnalScreen extends ConsumerWidget {
               offset: const Offset(0, 50),
               color: isDark ? const Color(0xFF252525) : Colors.white,
               elevation: 4,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
               onSelected: (HymnLanguage lang) {
                 ref.read(hymnLanguageProvider.notifier).state = lang;
               },
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 4,
+                ),
                 decoration: BoxDecoration(
                   color: Colors.white.withOpacity(0.2),
                   borderRadius: BorderRadius.circular(20),
@@ -265,7 +350,9 @@ class HymnalScreen extends ConsumerWidget {
                         Text(
                           lang.label,
                           style: TextStyle(
-                            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                            fontWeight: isSelected
+                                ? FontWeight.bold
+                                : FontWeight.normal,
                             color: isDark ? Colors.white : Colors.black87,
                             fontSize: 16,
                           ),
@@ -388,17 +475,12 @@ class HymnalScreen extends ConsumerWidget {
       return ListView.builder(
         padding: const EdgeInsets.symmetric(horizontal: 16),
         itemCount: hymns.length,
-        itemBuilder: (context, index) => _buildHymnCard(
-          context,
-          hymns[index],
-          hymns,
-          isDark,
-          ref, 
-        ),
+        itemBuilder: (context, index) =>
+            _buildHymnCard(context, hymns[index], hymns, isDark, ref),
       );
     }
 
-    final grouped = _groupHymns(hymns);
+    final grouped = _groupHymnsByTopic(hymns);
     final topics = grouped.keys.toList();
 
     return CustomScrollView(
@@ -461,16 +543,13 @@ class HymnalScreen extends ConsumerWidget {
           backgroundColor: avatarBg,
           child: Text(
             "${hymn.id}",
-            style: TextStyle(
-              color: numberColor,
-              fontWeight: FontWeight.bold,
-            ),
+            style: TextStyle(color: numberColor, fontWeight: FontWeight.bold),
           ),
         ),
         title: Text(
           _cleanTitle(hymn.title),
           style: TextStyle(
-            fontWeight: FontWeight.w600, 
+            fontWeight: FontWeight.w600,
             color: textColor,
             fontSize: 16,
           ),
@@ -478,7 +557,9 @@ class HymnalScreen extends ConsumerWidget {
         trailing: IconButton(
           icon: const Icon(Icons.play_arrow_rounded, color: Colors.grey),
           onPressed: () async {
-            bool success = await ref.read(audioProvider.notifier).playHymn(hymn);
+            bool success = await ref
+                .read(audioProvider.notifier)
+                .playHymn(hymn);
             if (!success && context.mounted) {
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
@@ -492,14 +573,14 @@ class HymnalScreen extends ConsumerWidget {
         ),
         onTap: () {
           AnalyticsService().logSelectHymn(
-            hymnId: hymn.id, 
-            hymnTitle: hymn.title
+            hymnId: hymn.id,
+            hymnTitle: hymn.title,
           );
 
           // 1. Read the base provider (Change 'hymnalProvider' if your base provider has a different name)
-          final fullListState = ref.read(allHymnsProvider); 
+          final fullListState = ref.read(allHymnsProvider);
 
-          // 2. Safely extract the data to fix the 'Object?' error. 
+          // 2. Safely extract the data to fix the 'Object?' error.
           // If it's null (still loading), we fallback to 'allHymns' so the app doesn't crash.
           final List<Hymn> fullHymns = fullListState.value ?? allHymns;
 
@@ -507,15 +588,15 @@ class HymnalScreen extends ConsumerWidget {
             context,
             MaterialPageRoute(
               builder: (context) => HymnDetailScreen(
-                initialHymn: hymn, 
+                initialHymn: hymn,
                 // 3. ✅ Pass the FULL book to the detail screen!
-                allHymns: fullHymns, 
+                allHymns: fullHymns,
               ),
             ),
           );
         },
-      ),    
-      );
+      ),
+    );
   }
 
   Widget _buildMiniPlayer(WidgetRef ref, bool isDark) {
@@ -546,8 +627,7 @@ class HymnalScreen extends ConsumerWidget {
           LinearProgressIndicator(
             value: progress,
             backgroundColor: isDark ? Colors.grey[700] : Colors.grey[200],
-            valueColor:
-                const AlwaysStoppedAnimation<Color>(Color(0xFF7D2D3B)),
+            valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF7D2D3B)),
             minHeight: 2,
           ),
           const SizedBox(height: 8),
@@ -582,18 +662,18 @@ class HymnalScreen extends ConsumerWidget {
                 iconSize: 40,
                 color: isDark ? Colors.white : const Color(0xFF333333),
                 onPressed: () async {
-                   await ref.read(audioProvider.notifier).togglePlay();
+                  await ref.read(audioProvider.notifier).togglePlay();
                 },
               ),
               IconButton(
-                  icon: const Icon(Icons.close),
-                  iconSize: 24,
-                  color: Colors.grey,
-                  tooltip: "Stop & Close",
-                  onPressed: () async {
-                    ref.read(audioProvider.notifier).stop();
-                  },
-                ),
+                icon: const Icon(Icons.close),
+                iconSize: 24,
+                color: Colors.grey,
+                tooltip: "Stop & Close",
+                onPressed: () async {
+                  ref.read(audioProvider.notifier).stop();
+                },
+              ),
             ],
           ),
           SizedBox(height: MediaQuery.of(ref.context).padding.bottom),

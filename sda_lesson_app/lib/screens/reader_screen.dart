@@ -10,10 +10,11 @@ import 'package:flutter_tts/flutter_tts.dart';
 import 'dart:io';
 import 'dart:convert';
 import 'lesson_list_screen.dart';
-import 'bible_reader_screen.dart'; 
+import 'bible_reader_screen.dart';
 import '../services/bible_api_service.dart';
 import 'package:flutter/services.dart';
 import 'package:sda_lesson_app/utils/bible_reference_parser.dart';
+import '../widgets/skeleton_loader.dart';
 // --- STATE PROVIDERS ---
 
 final textSizeProvider = StateProvider<double>((ref) => 18.0);
@@ -38,9 +39,11 @@ final specificDayContentProvider =
       } catch (e) {
         debugPrint("Cache read error: $e");
       }
-      
+
       // ✅ 2. Pass the language to the fetcher
-      return ref.read(apiProvider).fetchLessonContent(lessonIndex, language: lang);
+      return ref
+          .read(apiProvider)
+          .fetchLessonContent(lessonIndex, language: lang);
     });
 
 class ReaderScreen extends ConsumerStatefulWidget {
@@ -524,7 +527,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       },
       loading: () => Scaffold(
         backgroundColor: backgroundColor,
-        body: const Center(child: CircularProgressIndicator()),
+        body: const AppSkeletonLoader(
+          layout: SkeletonLayout.reader,
+          itemCount: 10,
+        ),
       ),
       error: (err, stack) =>
           _buildErrorBody(backgroundColor, "Error loading lesson: $err"),
@@ -554,6 +560,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     bool isDesktop,
     String? contentToRead,
   ) {
+    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    final popupBgColor = isDarkMode ? const Color(0xFF1F1F1F) : Colors.white;
+    final popupIconColor = isDarkMode ? Colors.white70 : Colors.black54;
+    final popupTextColor = isDarkMode ? Colors.white : Colors.black87;
+
     return AppBar(
       backgroundColor: Colors.black.withOpacity(0.4),
       elevation: 0,
@@ -603,6 +614,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         ),
         PopupMenuButton<String>(
           icon: const Icon(Icons.more_vert, color: Colors.white),
+          color: popupBgColor,
           onSelected: (value) {
             if (value == 'grid') {
               if (quarterlyId.isNotEmpty) {
@@ -627,30 +639,39 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
             }
           },
           itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
-            const PopupMenuItem<String>(
+            PopupMenuItem<String>(
               value: 'grid',
               child: ListTile(
-                leading: Icon(Icons.grid_view_rounded, color: Colors.black54),
-                title: Text('Quarterly View'),
+                leading: Icon(Icons.grid_view_rounded, color: popupIconColor),
+                title: Text(
+                  'Quarterly View',
+                  style: TextStyle(color: popupTextColor),
+                ),
                 contentPadding: EdgeInsets.zero,
               ),
             ),
-            const PopupMenuItem<String>(
+            PopupMenuItem<String>(
               value: 'share',
               child: ListTile(
-                leading: Icon(Icons.share, color: Colors.black54),
-                title: Text('Share Lesson'),
+                leading: Icon(Icons.share, color: popupIconColor),
+                title: Text(
+                  'Share Lesson',
+                  style: TextStyle(color: popupTextColor),
+                ),
                 contentPadding: EdgeInsets.zero,
               ),
             ),
-            const PopupMenuItem<String>(
+            PopupMenuItem<String>(
               value: 'download',
               child: ListTile(
                 leading: Icon(
                   Icons.download_for_offline_outlined,
-                  color: Colors.black54,
+                  color: popupIconColor,
                 ),
-                title: Text('Download Offline'),
+                title: Text(
+                  'Download Offline',
+                  style: TextStyle(color: popupTextColor),
+                ),
                 contentPadding: EdgeInsets.zero,
               ),
             ),
@@ -669,7 +690,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     );
   }
 
-// --- MAIN CONTENT BODY ---
+  // --- MAIN CONTENT BODY ---
   Widget _buildMainContent(
     WidgetRef ref,
     reader.Day activeDay,
@@ -681,12 +702,16 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
     // This is the internal builder that actually renders the HTML
     Widget contentBuilder(String content, String date) {
-      final htmlTextColor = isDark ? const Color(0xFFE0E0E0) : const Color(0xFF2C3E50);
+      final htmlTextColor = isDark
+          ? const Color(0xFFE0E0E0)
+          : const Color(0xFF2C3E50);
 
       return SingleChildScrollView(
         controller: _scrollController,
         // Add padding at the bottom so the content isn't hidden by the Audio Mini Player
-        padding: _showAudioPlayer ? const EdgeInsets.only(bottom: 140) : EdgeInsets.zero,
+        padding: _showAudioPlayer
+            ? const EdgeInsets.only(bottom: 140)
+            : EdgeInsets.zero,
         child: Column(
           children: [
             // Header Image (The blurred lesson cover)
@@ -708,14 +733,18 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                               date.toUpperCase(),
                               style: TextStyle(
                                 fontWeight: FontWeight.bold,
-                                color: isDark ? Colors.grey[400] : Colors.blueGrey,
+                                color: isDark
+                                    ? Colors.grey[400]
+                                    : Colors.blueGrey,
                                 letterSpacing: 1.2,
                               ),
                             ),
                           const SizedBox(height: 20),
                           // The actual lesson text rendered from HTML
                           HtmlWidget(
-                            content.isEmpty ? "<p>No content available.</p>" : content,
+                            content.isEmpty
+                                ? "<p>No content available.</p>"
+                                : content,
                             textStyle: TextStyle(
                               fontSize: textSize,
                               height: 1.7,
@@ -734,22 +763,37 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                                 return {
                                   'margin': '10px 0',
                                   'padding': '10px 15px',
-                                  'background-color': isDark ? '#2C2C2C' : '#F5F5F5',
-                                  'border-left': '4px solid ${isDark ? '#64B5F6' : '#1A73E8'}',
+                                  'background-color': isDark
+                                      ? '#2C2C2C'
+                                      : '#F5F5F5',
+                                  'border-left':
+                                      '4px solid ${isDark ? '#64B5F6' : '#1A73E8'}',
                                   'font-style': 'italic',
                                 };
                               }
                               return null;
                             },
                             onTapUrl: (url) async {
-                              if (url.contains('bible')) {
-                                _showBibleVerse(context, url, activeDay, isDark);
-                                return true;
-                              }
-                              final uri = Uri.tryParse(url);
-                              if (uri != null && await canLaunchUrl(uri)) {
-                                await launchUrl(uri, mode: LaunchMode.externalApplication);
-                                return true;
+                              try {
+                                if (url.contains('bible')) {
+                                  _showBibleVerse(
+                                    context,
+                                    url,
+                                    activeDay,
+                                    isDark,
+                                  );
+                                  return true;
+                                }
+                                final uri = Uri.tryParse(url);
+                                if (uri != null && await canLaunchUrl(uri)) {
+                                  await launchUrl(
+                                    uri,
+                                    mode: LaunchMode.externalApplication,
+                                  );
+                                  return true;
+                                }
+                              } catch (e) {
+                                debugPrint("Bible link tap error: $e");
                               }
                               return false;
                             },
@@ -768,29 +812,39 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
     // 1. If we are in "Single Page" mode, use the content passed directly
     if (forcedContent != null) {
-      return contentBuilder(forcedContent, activeDay.date ?? "");
+      return contentBuilder(forcedContent, activeDay.date);
     }
 
     // 2. Standard Mode: Use the async provider to load the specific day's content
-    final asyncDayContent = ref.watch(specificDayContentProvider(widget.lessonIndex));
+    final asyncDayContent = ref.watch(
+      specificDayContentProvider(widget.lessonIndex),
+    );
 
     return asyncDayContent.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      
+      loading: () =>
+          const AppSkeletonLoader(layout: SkeletonLayout.reader, itemCount: 10),
+
       // ✅ REPLACED RAW ERROR WITH BEAUTIFUL ERROR CARD
       error: (err, _) => _buildErrorCard(context, ref, isDark),
-      
+
       data: (displayData) {
         // 1. Get the raw content from the API or fallback to activeDay
-        final String rawContent = (displayData.content != null && displayData.content!.isNotEmpty)
+        final String rawContent =
+            (displayData.content != null && displayData.content!.isNotEmpty)
             ? displayData.content!
             : activeDay.content;
 
         // 2. Process the content to make all Bible references clickable
-        final String linkedContent = wrapBibleReferences(rawContent);
+        final String linkedContent = wrapBibleReferences(
+          rawContent,
+          _getApiBookId,
+        );
 
         // 3. Pass the processed 'linkedContent' into your existing UI builder
-        return contentBuilder(linkedContent, displayData.date ?? activeDay.date);
+        return contentBuilder(
+          linkedContent,
+          displayData.date ?? activeDay.date,
+        );
       },
     );
   }
@@ -854,7 +908,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
               child: ElevatedButton.icon(
                 onPressed: () {
                   // ✅ MAGIC HAPPENS HERE: Invalidating forces a retry
-                  ref.invalidate(specificDayContentProvider(widget.lessonIndex));
+                  ref.invalidate(
+                    specificDayContentProvider(widget.lessonIndex),
+                  );
                 },
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Theme.of(context).primaryColor,
@@ -876,6 +932,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       ),
     );
   }
+
   // --- TEXT SIZE SETTINGS MODAL ---
   void _showTextSettings(BuildContext context) {
     showModalBottomSheet(
@@ -962,51 +1019,70 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     }
   }
 
-// --- BIBLE VERSE POPUP ---
-void _showBibleVerse(
+  // --- BIBLE VERSE POPUP ---
+  void _showBibleVerse(
     BuildContext context,
     String url,
     reader.Day activeDay,
     bool isDark,
   ) {
+    if (!mounted) return;
+
     // ✅ GET THE CURRENT LANGUAGE
-    final String currentLang = ref.read(languageProvider); 
+    final String currentLang = ref.read(languageProvider);
 
-    final String sanitizedUrl = url
-        .replaceAll('ssv://', 'https://ss.app/')
-        .replaceAll('bible://', 'https://ss.app/');
-    
-    final Uri? uri = Uri.tryParse(sanitizedUrl);
-    if (uri == null) return;
+    try {
+      final String sanitizedUrl = url
+          .replaceAll('ssv://', 'https://ss.app/')
+          .replaceAll('bible://', 'https://ss.app/');
 
-    String verseReference = uri.queryParameters['verse'] ??
-        (uri.pathSegments.isNotEmpty ? uri.pathSegments.last : "");
-    
-    verseReference = Uri.decodeComponent(verseReference).replaceAll('+', ' ').trim();
+      final Uri? uri = Uri.tryParse(sanitizedUrl);
+      if (uri == null) return;
 
-    if (verseReference.isEmpty) return;
+      String verseReference =
+          uri.queryParameters['verse'] ??
+          (uri.pathSegments.isNotEmpty ? uri.pathSegments.last : "");
 
-    // ✅ SELECT VERSION BASED ON LANGUAGE
-    // If language is sw, use SUV. Otherwise, use what's in the URL or NKJV.
-    final String version = currentLang == 'sw' 
-        ? "SUV" 
-        : (uri.queryParameters['version'] ?? "NKJV");
+      try {
+        verseReference = Uri.decodeComponent(verseReference);
+      } catch (_) {
+        // Keep raw value if URL decoding fails for malformed remote links.
+      }
+      verseReference = verseReference
+          .replaceAll('+', ' ')
+          .replaceAll('\u00A0', ' ')
+          .replaceAll('—', '-')
+          .replaceAll('–', '-')
+          .trim();
 
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) {
-        return BibleVerseSheet(
-          reference: verseReference,
-          version: version,
-          activeDay: activeDay,
-          isDark: isDark,
-          language: currentLang, // ✅ Pass the language here
-        );
-      },
-    );
+      if (verseReference.isEmpty) return;
+
+      // ✅ SELECT VERSION BASED ON LANGUAGE
+      // If language is sw, use SUV. Otherwise, use what's in the URL or NKJV.
+      final String version = currentLang == 'sw'
+          ? "SUV"
+          : (uri.queryParameters['version'] ?? "NKJV");
+
+      if (!mounted) return;
+      showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (context) {
+          return BibleVerseSheet(
+            reference: verseReference,
+            version: version,
+            activeDay: activeDay,
+            isDark: isDark,
+            language: currentLang, // ✅ Pass the language here
+          );
+        },
+      );
+    } catch (e) {
+      debugPrint("Show Bible verse sheet error: $e");
+    }
   }
+
   // ✅ HELPER: Builds the header for the Bible Popup
   Widget _buildPopupHeader(String title, String version, bool isDark) {
     return Padding(
@@ -1037,7 +1113,9 @@ void _showBibleVerse(
             decoration: BoxDecoration(
               color: isDark ? Colors.white10 : Colors.grey[100],
               borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: isDark ? Colors.white10 : Colors.black12),
+              border: Border.all(
+                color: isDark ? Colors.white10 : Colors.black12,
+              ),
             ),
             child: Text(
               version,
@@ -1058,7 +1136,11 @@ void _showBibleVerse(
   }
 
   // ✅ HELPER: Builds the "Not Found" View with Navigation
-  Widget _buildNotFoundView(BuildContext context, String reference, bool isDark) {
+  Widget _buildNotFoundView(
+    BuildContext context,
+    String reference,
+    bool isDark,
+  ) {
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -1082,85 +1164,72 @@ void _showBibleVerse(
               foregroundColor: isDark ? Colors.white : Colors.black87,
               elevation: 0,
             ),
-          )
+          ),
         ],
       ),
     );
   }
 
-/// ✅ LOGIC: Navigate to Bible Screen (Adventech Flow)
-void _navigateToBibleReader(String reference) {
-  try {
-    // Get current language from the provider
-    final String currentLang = ref.read(languageProvider);
+  /// ✅ LOGIC: Navigate to Bible Screen (Adventech Flow)
+  void _navigateToBibleReader(String reference) {
+    try {
+      // Get current language from the provider
+      final String currentLang = ref.read(languageProvider);
 
-    final p = BibleReferenceParser.parse(reference, _getApiBookId);
-    
-    if (p.isEmpty) return;
+      final p = BibleReferenceParser.parse(reference, _getApiBookId);
 
-    final String bookId = p['bookId'] ?? "";
-    final int chapter = p['chapter'] ?? 1;
-    final String fullName = p['fullName'] ?? p['bookId'] ?? "Bible";
+      if (p.isEmpty) return;
 
-    // ✅ Set the version based on language
-    final targetVersion = currentLang == 'sw' ? BibleVersion.suv : BibleVersion.nkjv;
+      final String bookId = p['bookId'] ?? "";
+      final int chapter = p['chapter'] ?? 1;
+      // ✅ Set the version based on language
+      final targetVersion = currentLang == 'sw'
+          ? BibleVersion.suv
+          : BibleVersion.nkjv;
+      final String fullName = BibleApiService.displayBookName(
+        bookId,
+        version: targetVersion,
+      );
+
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => BibleReaderScreen(
+            chapterId: "$bookId.$chapter",
+            reference: "$fullName $chapter",
+            targetVerse: 1,
+            version: targetVersion, // ✅ Pass version here
+          ),
+        ),
+      );
+    } catch (e) {
+      debugPrint("Navigation Error: $e");
+    }
+  }
+
+  // ✅ SINGLE DEFINITION: Opens the actual Reader Screen
+  // Ensure you have DELETED any other version of _openChapter in this file.
+  void _openChapter(String bookId, int chapter, int verse, {String? fullName}) {
+    // Use the full name from the parser (e.g., "Philippians") for the screen title
+    final String displayTitle =
+        fullName ?? (BibleApiService.englishNames[bookId] ?? bookId);
 
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (context) => BibleReaderScreen(
           chapterId: "$bookId.$chapter",
-          reference: "$fullName $chapter",
-          targetVerse: 1,
-          version: targetVersion, // ✅ Pass version here
+          reference: "$displayTitle $chapter",
+          targetVerse: verse,
         ),
       ),
     );
-  } catch (e) {
-    debugPrint("Navigation Error: $e");
   }
-}
-// ✅ SINGLE DEFINITION: Opens the actual Reader Screen
-// Ensure you have DELETED any other version of _openChapter in this file.
-void _openChapter(String bookId, int chapter, int verse, {String? fullName}) {
-  // Use the full name from the parser (e.g., "Philippians") for the screen title
-  final String displayTitle = fullName ?? (BibleApiService.englishNames[bookId] ?? bookId);
-  
-  Navigator.push(
-    context,
-    MaterialPageRoute(
-      builder: (context) => BibleReaderScreen(
-        chapterId: "$bookId.$chapter",
-        reference: "$displayTitle $chapter",
-        targetVerse: verse,
-      ),
-    ),
-  );
-}
-// ✅ CONSOLIDATED MAPPER: Maps messy input to API Keys
-String _getApiBookId(String rawName) {
-  String clean = rawName.toLowerCase().replaceAll('.', '').replaceAll(RegExp(r'\s+'), ''); 
 
-  final map = {
-    'genesis': 'Gen', 'exodus': 'Exod', 'leviticus': 'Lev', 'numbers': 'Num', 'deuteronomy': 'Deut',
-    'joshua': 'Josh', 'judges': 'Judg', 'ruth': 'Ruth', '1samuel': '1Sam', '2samuel': '2Sam',
-    '1kings': '1Kgs', '2kings': '2Kgs', '1chronicles': '1Chr', '2chronicles': '2Chr', 'ezra': 'Ezra',
-    'nehemiah': 'Neh', 'esther': 'Esth', 'job': 'Job', 'psalms': 'Ps', 'psalm': 'Ps', 'proverbs': 'Prov',
-    'ecclesiastes': 'Eccl', 'songofsolomon': 'Song', 'isaiah': 'Isa', 'jeremiah': 'Jer', 'lamentations': 'Lam',
-    'ezekiel': 'Ezek', 'daniel': 'Dan', 'hosea': 'Hos', 'joel': 'Joel', 'amos': 'Amos', 'obadiah': 'Obad',
-    'jonah': 'Jonah', 'micah': 'Mic', 'nahum': 'Nah', 'habakkuk': 'Hab', 'zephaniah': 'Zeph',
-    'haggai': 'Hag', 'zechariah': 'Zech', 'malachi': 'Mal',
-    'matthew': 'Matt', 'mark': 'Mark', 'luke': 'Luke', 'john': 'John', 'acts': 'Acts', 'romans': 'Rom',
-    '1corinthians': '1Cor', '2corinthians': '2Cor', 'galatians': 'Gal', 'ephesians': 'Eph',
-    'philippians': 'Phil', 'colossians': 'Col', '1thessalonians': '1Thess', '2thessalonians': '2Thess',
-    '1timothy': '1Tim', '2timothy': '2Tim', 'titus': 'Titus', 'philemon': 'Phlm', 'hebrews': 'Heb',
-    'james': 'Jas', '1peter': '1Pet', '2peter': '2Pet', '1john': '1John', '2john': '2John', '3john': '3John',
-    'jude': 'Jude', 'revelation': 'Rev',
-    'mic': 'Mic', 'phil': 'Phil', 'php': 'Phil', 'rev': 'Rev', 'psa': 'Ps', 'mat': 'Matt'
-  };
-
-  return map[clean] ?? (clean.length > 1 ? clean[0].toUpperCase() + clean.substring(1) : clean.toUpperCase());
-}
+  // ✅ CONSOLIDATED MAPPER: Maps messy input to API Keys
+  String _getApiBookId(String rawName) {
+    return BibleReferenceParser.resolveBookId(rawName);
+  }
 
   // --- HEADER IMAGE ---
   Widget _buildHeaderImage(String title, String? imageUrl) {
@@ -1606,8 +1675,12 @@ class FullScreenLessonPlayer extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: isCurrent ? Theme.of(context).primaryColor : textColor,
-                      fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal,
+                      color: isCurrent
+                          ? Theme.of(context).primaryColor
+                          : textColor,
+                      fontWeight: isCurrent
+                          ? FontWeight.bold
+                          : FontWeight.normal,
                     ),
                   ),
                   trailing: isCurrent
@@ -1627,30 +1700,58 @@ class FullScreenLessonPlayer extends StatelessWidget {
     );
   }
 }
-String wrapBibleReferences(String rawHtml) {
-  // ✅ This Regex handles spaces, commas, and all types of dashes
+
+String wrapBibleReferences(
+  String rawHtml,
+  String Function(String) bookResolver,
+) {
   final RegExp bibleRegex = RegExp(
-    r'\b(?!(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\b)(?:[1-3]\s?|[I]{1,3}\s?)?[A-Z][a-z]{1,11}\.?\s\d+[:\s]\d+(?:[\s,–-]*(?![A-Z])\d+)*',
-    caseSensitive: true,
+    r'\b((?:[1-3]|I{1,3})?\s*(?:[A-Za-zÀ-ÿ]+\.?\s*){1,4}\d{1,3}(?:(?::\d{1,3}(?:\s*[–—-]\s*\d{1,3})?(?:\s*,\s*\d{1,3}(?:\s*[–—-]\s*\d{1,3})?)*)|(?:\s*[–—-]\s*\d{1,3})|(?:\s*,\s*\d{1,3}(?:\s*[–—-]\s*\d{1,3})?)+)?)',
+    caseSensitive: false,
   );
 
-  return rawHtml.replaceAllMapped(bibleRegex, (match) {
-    final String reference = match.group(0)!;
-    if (!reference.contains(':') && _isLikelyDate(reference)) return reference;
+  final matches = bibleRegex.allMatches(rawHtml).toList();
+  if (matches.isEmpty) return rawHtml;
 
-    final String cleanRef = reference.replaceAll('.', '').trim();
-    final String encodedRef = Uri.encodeComponent(cleanRef);
-    
-    return '<a href="ssv://bible?verse=$encodedRef" style="text-decoration:none; color:#1A73E8; font-weight:bold;">$reference</a>';
-  });
+  final out = StringBuffer();
+  int cursor = 0;
+  bool linkedAny = false;
+
+  for (final match in matches) {
+    final start = match.start;
+    final end = match.end;
+    final reference = (match.group(1) ?? '').trim();
+    if (reference.isEmpty || start < cursor) continue;
+
+    final insideTag =
+        rawHtml.lastIndexOf('<', start) > rawHtml.lastIndexOf('>', start);
+    if (insideTag) continue;
+
+    final parsed = BibleReferenceParser.parse(reference, bookResolver);
+    if (parsed.isEmpty) continue;
+
+    final bookId = (parsed['bookId'] ?? '').toString();
+    final chapter = parsed['chapter'];
+    if (bookId.isEmpty || chapter == null) continue;
+
+    out.write(rawHtml.substring(cursor, start));
+    final encodedRef = Uri.encodeComponent(
+      reference.replaceAll('.', '').trim(),
+    );
+    out.write(
+      '<a href="ssv://bible?verse=$encodedRef" style="text-decoration:none; color:#1A73E8; font-weight:bold;">$reference</a>',
+    );
+    linkedAny = true;
+    cursor = end;
+  }
+
+  if (!linkedAny) return rawHtml;
+  if (cursor < rawHtml.length) {
+    out.write(rawHtml.substring(cursor));
+  }
+  return out.toString();
 }
 
-// Helper to catch remaining false positives like "February 14"
-bool _isLikelyDate(String text) {
-  final months = ['January', 'February', 'March', 'April', 'May', 'June', 
-                  'July', 'August', 'September', 'October', 'November', 'December'];
-  return months.any((month) => text.startsWith(month));
-}
 // ✅ NEW WIDGET: Handles Local Search + Remote Fetching
 // ✅ PLACE THIS AT THE VERY BOTTOM OF reader_screen.dart, OUTSIDE OF ANY OTHER CLASS
 
@@ -1676,7 +1777,7 @@ class BibleVerseSheet extends StatefulWidget {
 
 class _BibleVerseSheetState extends State<BibleVerseSheet> {
   late Future<String> _contentFuture;
-  String _rawTextForCopy = ""; 
+  String _rawTextForCopy = "";
   String displayTitle = "";
 
   @override
@@ -1686,14 +1787,15 @@ class _BibleVerseSheetState extends State<BibleVerseSheet> {
   }
 
   Future<String> _loadContent() async {
-    final localMatch = widget.activeDay.bible?.firstWhere(
-      (v) {
-        String local = v.name.replaceAll(RegExp(r'\s+'), '').toLowerCase();
-        String target = widget.reference.replaceAll(RegExp(r'\s+'), '').toLowerCase();
-        return local == target || target.contains(local) || local.contains(target);
-      },
-      orElse: () => reader.BibleVerse(name: "", content: ""),
-    );
+    final localMatch = widget.activeDay.bible?.firstWhere((v) {
+      String local = v.name.replaceAll(RegExp(r'\s+'), '').toLowerCase();
+      String target = widget.reference
+          .replaceAll(RegExp(r'\s+'), '')
+          .toLowerCase();
+      return local == target ||
+          target.contains(local) ||
+          local.contains(target);
+    }, orElse: () => reader.BibleVerse(name: "", content: ""));
 
     if (localMatch != null && localMatch.content.isNotEmpty) {
       if (mounted) setState(() => displayTitle = widget.reference);
@@ -1703,122 +1805,114 @@ class _BibleVerseSheetState extends State<BibleVerseSheet> {
   }
 
   Future<String> _fetchFromApi(String refString) async {
-  try {
-    final api = BibleApiService();
-    
-    // 1. ✅ Parse using our language-aware mapper
-    final p = BibleReferenceParser.parse(refString, _getApiBookId);
-    if (p.isEmpty) return "<i>Reference Not Found</i>";
+    try {
+      final api = BibleApiService();
+      final normalizedRef = refString
+          .replaceAll('\u00A0', ' ')
+          .replaceAll('—', '-')
+          .replaceAll('–', '-')
+          .trim();
 
-    String bookId = p['bookId'];
-    int chapter = p['chapter'];
-    String verseString = p['verseString'];
-    String fullName = p['fullName'];
-
-    if (mounted) {
-      setState(() => displayTitle = verseString.isEmpty 
-          ? "$fullName $chapter" 
-          : "$fullName $chapter:$verseString");
-    }
-
-    Set<int> targetVerses = BibleReferenceParser.expandVerseString(verseString);
-
-    // 2. ✅ SELECT BIBLE VERSION BASED ON LANGUAGE
-    // Force SUV for Swahili, otherwise use widget version or default to NKJV
-    BibleVersion apiVersion;
-    if (widget.language == 'sw') {
-      apiVersion = BibleVersion.values.firstWhere(
-        (e) => e.name.toLowerCase() == 'suv', 
-        orElse: () => BibleVersion.nkjv
+      // 1. ✅ Parse using our language-aware mapper
+      Map<String, dynamic> p = BibleReferenceParser.parse(
+        normalizedRef,
+        _getApiBookId,
       );
-    } else {
-      apiVersion = BibleVersion.values.firstWhere(
-        (e) => e.name.toLowerCase() == widget.version.toLowerCase(),
-        orElse: () => BibleVersion.nkjv,
-      );
-    }
-
-    // 3. Fetch from Database
-    String chapterId = "$bookId.$chapter";
-    final verses = await api.fetchChapterVerses(chapterId, version: apiVersion);
-    
-    if (verses.isEmpty) {
-      return widget.language == 'sw' 
-          ? "<i>Maandishi hayakupatikana kwa $fullName $chapter.</i>"
-          : "<i>No verses found for $fullName $chapter.</i>";
-    }
-
-    StringBuffer buffer = StringBuffer();
-    bool foundAny = false;
-
-    for (var v in verses) {
-      String rawNum = v['number']?.toString() ?? "";
-      int vNum = int.tryParse(rawNum.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
-
-      if (targetVerses.isEmpty || targetVerses.contains(vNum)) {
-        foundAny = true;
-        buffer.write("<p><sup style='color:#7D2D3B; font-weight:bold; font-size:0.8em;'>$vNum</sup> ${v['text']}</p>");
+      if (p.isEmpty) {
+        final firstRef = _extractFirstBibleReference(normalizedRef);
+        if (firstRef.isNotEmpty) {
+          p = BibleReferenceParser.parse(firstRef, _getApiBookId);
+        }
       }
+      if (p.isEmpty) return "<i>Reference Not Found</i>";
+
+      String bookId = (p['bookId'] ?? '').toString();
+      int chapter = p['chapter'] is int ? p['chapter'] as int : 1;
+      String verseString = (p['verseString'] ?? '').toString();
+      BibleVersion apiVersion;
+      if (widget.language == 'sw') {
+        apiVersion = BibleVersion.values.firstWhere(
+          (e) => e.name.toLowerCase() == 'suv',
+          orElse: () => BibleVersion.nkjv,
+        );
+      } else {
+        apiVersion = BibleVersion.values.firstWhere(
+          (e) => e.name.toLowerCase() == widget.version.toLowerCase(),
+          orElse: () => BibleVersion.nkjv,
+        );
+      }
+      final String fullName = BibleApiService.displayBookName(
+        bookId,
+        version: apiVersion,
+      );
+
+      if (mounted) {
+        setState(
+          () => displayTitle = verseString.isEmpty
+              ? "$fullName $chapter"
+              : "$fullName $chapter:$verseString",
+        );
+      }
+
+      Set<int> targetVerses = BibleReferenceParser.expandVerseString(
+        verseString,
+      );
+
+      // 3. Fetch from Database
+      String chapterId = "$bookId.$chapter";
+      final verses = await api.fetchChapterVerses(
+        chapterId,
+        version: apiVersion,
+      );
+
+      if (verses.isEmpty) {
+        return widget.language == 'sw'
+            ? "<i>Maandishi hayakupatikana kwa $fullName $chapter.</i>"
+            : "<i>No verses found for $fullName $chapter.</i>";
+      }
+
+      StringBuffer buffer = StringBuffer();
+      bool foundAny = false;
+
+      for (var v in verses) {
+        String rawNum = v['number']?.toString() ?? "";
+        int vNum = int.tryParse(rawNum.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+
+        if (targetVerses.isEmpty || targetVerses.contains(vNum)) {
+          foundAny = true;
+          buffer.write(
+            "<p><sup style='color:#7D2D3B; font-weight:bold; font-size:0.8em;'>$vNum</sup> ${v['text']}</p>",
+          );
+        }
+      }
+
+      if (!foundAny) {
+        return widget.language == 'sw'
+            ? "<i>Mistari haikupatikana.</i>"
+            : "<i>Verses not found.</i>";
+      }
+
+      return buffer.toString();
+    } catch (e) {
+      debugPrint("Bible Fetch Error: $e");
+      return widget.language == 'sw'
+          ? "<i>Hitilafu imetokea wakati wa kupakia.</i>"
+          : "<i>Error loading content.</i>";
     }
-    
-    if (!foundAny) {
-       return widget.language == 'sw' ? "<i>Mistari haikupatikana.</i>" : "<i>Verses not found.</i>";
-    }
-    
-    return buffer.toString();
-  } catch (e) {
-    debugPrint("Bible Fetch Error: $e");
-    return widget.language == 'sw' 
-        ? "<i>Hitilafu imetokea wakati wa kupakia.</i>" 
-        : "<i>Error loading content.</i>";
   }
-}
+
+  String _extractFirstBibleReference(String input) {
+    final matcher = RegExp(
+      r'((?:[1-3]|I{1,3})?\s*(?:[A-Za-zÀ-ÿ]+\.?\s*){1,4}\d{1,3}(?:(?::\d{1,3}(?:\s*-\s*\d{1,3})?(?:\s*,\s*\d{1,3}(?:\s*-\s*\d{1,3})?)*)|(?:\s*,\s*\d{1,3}(?:\s*-\s*\d{1,3})?)+)?)',
+      caseSensitive: false,
+    ).firstMatch(input);
+    return (matcher?.group(1) ?? '').trim();
+  }
+
   String _getApiBookId(String rawName) {
-  // Clean the input: lowercase, remove dots, remove spaces
-  String clean = rawName.toLowerCase().replaceAll('.', '').replaceAll(RegExp(r'\s+'), '');
+    return BibleReferenceParser.resolveBookId(rawName);
+  }
 
-  final map = {
-    // --- SWAHILI NAMES ---
-    'mwanzo': 'Gen', 'kutoka': 'Exod', 'mambo': 'Lev', 'walawi': 'Lev', 'hesabu': 'Num', 'kumbukumbu': 'Deut',
-    'yoshua': 'Josh', 'waamuzi': 'Judg', 'ruthi': 'Ruth', '1samweli': '1Sam', '2samweli': '2Sam',
-    '1wafalme': '1Kgs', '2wafalme': '2Kgs', '1mambo': '1Chr', '2mambo': '2Chr', 'ezra': 'Ezra',
-    'nehemia': 'Neh', 'esta': 'Esth', 'ayubu': 'Job', 'zaburi': 'Ps', 'mithali': 'Prov',
-    'mhubiri': 'Eccl', 'wimbo': 'Song', 'isaya': 'Isa', 'yeremia': 'Jer', 'maombolezo': 'Lam',
-    'ezekieli': 'Ezek', 'danieli': 'Dan', 'osea': 'Hos', 'yoeli': 'Joel', 'amosi': 'Amos', 'obadia': 'Obad',
-    'yona': 'Jonah', 'mika': 'Mic', 'nahumu': 'Nah', 'habakuki': 'Hab', 'sefania': 'Zeph',
-    'hagai': 'Hag', 'zakaria': 'Zech', 'malaki': 'Mal',
-    'mathayo': 'Matt', 'marko': 'Mark', 'luka': 'Luke', 'yohana': 'John', 'matendo': 'Acts', 'warumi': 'Rom',
-    '1wakorintho': '1Cor', '2wakorintho': '2Cor', 'wagalatia': 'Gal', 'waefeso': 'Eph',
-    'wafilipi': 'Phil', 'wakolosai': 'Col', '1wathesalonike': '1Thess', '2wathesalonike': '2Thess',
-    '1timotheo': '1Tim', '2timotheo': '2Tim', 'tito': 'Titus', 'filemoni': 'Phlm', 'waebrania': 'Heb',
-    'yakobo': 'Jas', '1petro': '1Pet', '2petro': '2Pet', '1yohana': '1John', '2yohana': '2John', '3yohana': '3John',
-    'yuda': 'Jude', 'ufunuo': 'Rev',
-
-    // --- ENGLISH & SHORT CODES (Existing) ---
-    'genesis': 'Gen', 'exodus': 'Exod', 'leviticus': 'Lev', 'numbers': 'Num', 'deuteronomy': 'Deut',
-    'joshua': 'Josh', 'judges': 'Judg', 'ruth': 'Ruth', '1samuel': '1Sam', '2samuel': '2Sam',
-    '1kings': '1Kgs', '2kings': '2Kgs', '1chronicles': '1Chr', '2chronicles': '2Chr', 'ezra': 'Ezra',
-    'nehemiah': 'Neh', 'esther': 'Esth', 'job': 'Job', 'psalms': 'Ps', 'psalm': 'Ps', 'proverbs': 'Prov',
-    'ecclesiastes': 'Eccl', 'songofsolomon': 'Song', 'isaiah': 'Isa', 'jeremiah': 'Jer', 'lamentations': 'Lam',
-    'ezekiel': 'Ezek', 'daniel': 'Dan', 'hosea': 'Hos', 'joel': 'Joel', 'amos': 'Amos', 'obadiah': 'Obad',
-    'jonah': 'Jonah', 'micah': 'Mic', 'nahum': 'Nah', 'habakkuk': 'Hab', 'zephaniah': 'Zeph',
-    'haggai': 'Hag', 'zechariah': 'Zech', 'malachi': 'Mal',
-    'matthew': 'Matt', 'mark': 'Mark', 'luke': 'Luke', 'john': 'John', 'acts': 'Acts', 'romans': 'Rom',
-    '1corinthians': '1Cor', '2corinthians': '2Cor', 'galatians': 'Gal', 'ephesians': 'Eph',
-    'philippians': 'Phil', 'colossians': 'Col', '1thessalonians': '1Thess', '2thessalonians': '2Thess',
-    '1timothy': '1Tim', '2timothy': '2Tim', 'titus': 'Titus', 'philemon': 'Phlm', 'hebrews': 'Heb',
-    'james': 'Jas', '1peter': '1Pet', '2peter': '2Pet', '1john': '1John', '2john': '2John', '3john': '3John',
-    'jude': 'Jude', 'revelation': 'Rev',
-    'mic': 'Mic', 'phil': 'Phil', '1cor': '1Cor', '2cor': '2Cor', 'php': 'Phil', 'heb': 'Heb',
-    'rom': 'Rom', 'mat': 'Matt', 'rev': 'Rev', 'psa': 'Ps'
-  };
-
-  if (map.containsKey(clean)) return map[clean]!;
-  
-  // Fallback for codes already in proper format
-  if (clean.length > 1) return clean[0].toUpperCase() + clean.substring(1);
-  return clean.toUpperCase();
-}
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -1832,13 +1926,14 @@ class _BibleVerseSheetState extends State<BibleVerseSheet> {
           // Drag Handle
           Container(
             margin: const EdgeInsets.symmetric(vertical: 12),
-            width: 40, height: 4,
+            width: 40,
+            height: 4,
             decoration: BoxDecoration(
               color: widget.isDark ? Colors.white24 : Colors.black12,
               borderRadius: BorderRadius.circular(2),
             ),
           ),
-          
+
           // --- HEADER ---
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 10, 0),
@@ -1851,15 +1946,16 @@ class _BibleVerseSheetState extends State<BibleVerseSheet> {
                       Text(
                         displayTitle.isEmpty ? widget.reference : displayTitle,
                         style: TextStyle(
-                          fontSize: 22, // Slightly larger to match your Bible header style
+                          fontSize:
+                              22, // Slightly larger to match your Bible header style
                           fontWeight: FontWeight.bold,
                           fontFamily: 'Georgia', // Matching the Bible font
                           color: widget.isDark ? Colors.white : Colors.black87,
                         ),
                       ),
                       Text(
-                        "Sabbath School Bible", 
-                        style: TextStyle(fontSize: 12, color: Colors.grey[500])
+                        "Sabbath School Bible",
+                        style: TextStyle(fontSize: 12, color: Colors.grey[500]),
                       ),
                     ],
                   ),
@@ -1869,9 +1965,16 @@ class _BibleVerseSheetState extends State<BibleVerseSheet> {
                   icon: const Icon(Icons.copy_all_rounded, size: 22),
                   onPressed: () {
                     if (_rawTextForCopy.isNotEmpty) {
-                      Clipboard.setData(ClipboardData(text: "$displayTitle\n\n$_rawTextForCopy"));
+                      Clipboard.setData(
+                        ClipboardData(
+                          text: "$displayTitle\n\n$_rawTextForCopy",
+                        ),
+                      );
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text("Verses copied"), duration: Duration(seconds: 1)),
+                        const SnackBar(
+                          content: Text("Verses copied"),
+                          duration: Duration(seconds: 1),
+                        ),
                       );
                     }
                   },
@@ -1891,9 +1994,13 @@ class _BibleVerseSheetState extends State<BibleVerseSheet> {
               future: _contentFuture,
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const Center(child: CircularProgressIndicator());
+                  return const AppSkeletonLoader(
+                    layout: SkeletonLayout.reader,
+                    itemCount: 5,
+                    padding: EdgeInsets.fromLTRB(24, 10, 24, 20),
+                  );
                 }
-                
+
                 final htmlData = snapshot.data ?? "";
                 _rawTextForCopy = htmlData
                     .replaceAll(RegExp(r'<p>'), '\n')
@@ -1910,15 +2017,20 @@ class _BibleVerseSheetState extends State<BibleVerseSheet> {
                           // ✅ Updated Styling to match Screenshot 1
                           textStyle: TextStyle(
                             fontSize: 20, // Adjusted for readability
-                            height: 1.5, // Line spacing similar to your Bible screen
-                            fontFamily: 'Georgia', // Set this to the exact font name used in your app
-                            color: widget.isDark ? Colors.grey[300] : const Color(0xFF212121),
+                            height:
+                                1.5, // Line spacing similar to your Bible screen
+                            fontFamily:
+                                'Georgia', // Set this to the exact font name used in your app
+                            color: widget.isDark
+                                ? Colors.grey[300]
+                                : const Color(0xFF212121),
                           ),
                           // Optional: Custom styling for superscripts if needed
                           customStylesBuilder: (element) {
                             if (element.localName == 'sup') {
                               return {
-                                'color': '#7D2D3B', // Matching your accent color
+                                'color':
+                                    '#7D2D3B', // Matching your accent color
                                 'font-weight': 'bold',
                                 'font-size': '0.7em',
                                 'margin-right': '4px',
@@ -1929,52 +2041,71 @@ class _BibleVerseSheetState extends State<BibleVerseSheet> {
                         ),
                       ),
                     ),
-                    
+
                     // READ FULL CHAPTER BUTTON
                     Padding(
                       padding: const EdgeInsets.all(16.0),
                       child: SizedBox(
                         width: double.infinity,
                         child: ElevatedButton.icon(
-  icon: const Icon(Icons.menu_book_rounded),
-  // ✅ Switch label text based on language
-  label: Text(widget.language == 'sw' ? "SOMA SURA NZIMA" : "READ FULL CHAPTER"),
-  style: ElevatedButton.styleFrom(
-    backgroundColor: widget.isDark ? Colors.blueGrey[800] : const Color(0xFFF5F5F5),
-    foregroundColor: widget.isDark ? Colors.white : const Color(0xFF7D2D3B),
-    elevation: 0,
-    padding: const EdgeInsets.symmetric(vertical: 14),
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-  ),
-  onPressed: () {
-    Navigator.pop(context);
+                          icon: const Icon(Icons.menu_book_rounded),
+                          // ✅ Switch label text based on language
+                          label: Text(
+                            widget.language == 'sw'
+                                ? "SOMA SURA NZIMA"
+                                : "READ FULL CHAPTER",
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: widget.isDark
+                                ? Colors.blueGrey[800]
+                                : const Color(0xFFF5F5F5),
+                            foregroundColor: widget.isDark
+                                ? Colors.white
+                                : const Color(0xFF7D2D3B),
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          onPressed: () {
+                            Navigator.pop(context);
 
-    // Parse 'displayTitle' (e.g., "Yohana 3:16")
-    final p = BibleReferenceParser.parse(displayTitle, _getApiBookId);
+                            // Parse 'displayTitle' (e.g., "Yohana 3:16")
+                            final p = BibleReferenceParser.parse(
+                              displayTitle,
+                              _getApiBookId,
+                            );
 
-    if (p.isNotEmpty) {
-      // ✅ Determine the correct Bible Version for the full reader screen
-      final targetVersion = widget.language == 'sw' 
-          ? BibleVersion.suv 
-          : BibleVersion.nkjv;
+                            if (p.isNotEmpty) {
+                              // ✅ Determine the correct Bible Version for the full reader screen
+                              final targetVersion = widget.language == 'sw'
+                                  ? BibleVersion.suv
+                                  : BibleVersion.nkjv;
+                              final chapterReference =
+                                  BibleApiService.displayBookName(
+                                    (p['bookId'] ?? '').toString(),
+                                    version: targetVersion,
+                                  );
 
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (context) => BibleReaderScreen(
-            chapterId: "${p['bookId']}.${p['chapter']}",
-            reference: "${p['fullName']} ${p['chapter']}",
-            targetVerse: 1, // Start at Verse 1
-            // ✅ PASS THE VERSION: This tells BibleReaderScreen which table to query
-            version: targetVersion,
-          )
-            ),
-          );
-        }
-      },
-    ),
-  ),
-),
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (context) => BibleReaderScreen(
+                                    chapterId: "${p['bookId']}.${p['chapter']}",
+                                    reference:
+                                        "$chapterReference ${p['chapter']}",
+                                    targetVerse: 1, // Start at Verse 1
+                                    // ✅ PASS THE VERSION: This tells BibleReaderScreen which table to query
+                                    version: targetVersion,
+                                  ),
+                                ),
+                              );
+                            }
+                          },
+                        ),
+                      ),
+                    ),
                   ],
                 );
               },

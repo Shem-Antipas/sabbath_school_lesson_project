@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'dart:async';
 // ✅ FIX 1: Add 'as fln' to alias the package. This prevents namespace collisions.
-import 'package:flutter_local_notifications/flutter_local_notifications.dart' as fln;
+import 'package:flutter_local_notifications/flutter_local_notifications.dart'
+    as fln;
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:flutter_timezone/flutter_timezone.dart';
@@ -13,82 +16,204 @@ class NotificationService {
   // ✅ FIX 2: Use the alias 'fln' for the plugin instance
   final fln.FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin =
       fln.FlutterLocalNotificationsPlugin();
+  final StreamController<String?> _notificationTapController =
+      StreamController<String?>.broadcast();
+  String _resolvedTzName = 'UTC';
+
+  Stream<String?> get notificationTapStream =>
+      _notificationTapController.stream;
+
+  static const List<fln.AndroidNotificationAction> _androidActions =
+      <fln.AndroidNotificationAction>[
+        fln.AndroidNotificationAction(
+          'read_now',
+          'Read Now',
+          showsUserInterface: true,
+          cancelNotification: true,
+        ),
+        fln.AndroidNotificationAction(
+          'open_app',
+          'Open App',
+          showsUserInterface: true,
+          cancelNotification: true,
+        ),
+      ];
+
+  String? _payloadFromResponse(fln.NotificationResponse response) {
+    if (response.actionId == 'read_now') {
+      return 'open_today_lesson';
+    }
+    if (response.actionId == 'open_app') {
+      return 'open_app';
+    }
+    final payload = response.payload;
+    if (payload != null && payload.isNotEmpty) {
+      return payload;
+    }
+    return 'open_today_lesson';
+  }
 
   Future<void> init() async {
-    tz.initializeTimeZones();
-    
-    try {
-      final dynamic locationName = await FlutterTimezone.getLocalTimezone();
-      tz.setLocalLocation(tz.getLocation(locationName.toString()));
-    } catch (e) {
-      debugPrint("Could not get local timezone: $e");
-      tz.setLocalLocation(tz.getLocation('UTC')); 
-    }
+    await _configureLocalTimezone();
 
     const fln.AndroidInitializationSettings initializationSettingsAndroid =
         fln.AndroidInitializationSettings('@mipmap/launcher_icon');
 
     const fln.DarwinInitializationSettings initializationSettingsDarwin =
         fln.DarwinInitializationSettings(
-      requestAlertPermission: false,
-      requestBadgePermission: false,
-      requestSoundPermission: false,
-    );
+          requestAlertPermission: false,
+          requestBadgePermission: false,
+          requestSoundPermission: false,
+        );
 
-    const fln.InitializationSettings initializationSettings = fln.InitializationSettings(
-      android: initializationSettingsAndroid,
-      iOS: initializationSettingsDarwin,
-    );
+    const fln.InitializationSettings initializationSettings =
+        fln.InitializationSettings(
+          android: initializationSettingsAndroid,
+          iOS: initializationSettingsDarwin,
+        );
 
     await flutterLocalNotificationsPlugin.initialize(
       // ✅ FIX 3: Use 'settings' (Required for v20.1.0)
-      settings: initializationSettings, 
+      settings: initializationSettings,
       onDidReceiveNotificationResponse: (fln.NotificationResponse response) {
-        debugPrint("Notification tapped: ${response.payload}");
+        final resolvedPayload = _payloadFromResponse(response);
+        debugPrint(
+          "Notification tapped: payload=${response.payload}, action=${response.actionId}, resolved=$resolvedPayload",
+        );
+        _notificationTapController.add(resolvedPayload);
       },
+    );
+
+    final launchDetails = await flutterLocalNotificationsPlugin
+        .getNotificationAppLaunchDetails();
+    if ((launchDetails?.didNotificationLaunchApp ?? false) &&
+        launchDetails?.notificationResponse != null) {
+      final payload = _payloadFromResponse(
+        launchDetails!.notificationResponse!,
+      );
+      Future<void>.delayed(const Duration(milliseconds: 350), () {
+        _notificationTapController.add(payload);
+      });
+    }
+  }
+
+  Future<void> _configureLocalTimezone() async {
+    tz.initializeTimeZones();
+
+    final now = DateTime.now();
+    final offset = now.timeZoneOffset;
+    final candidates = <String>{};
+
+    try {
+      final dynamic locationName = await FlutterTimezone.getLocalTimezone();
+      final name = locationName.toString().trim();
+      if (name.isNotEmpty) {
+        candidates.add(name);
+        candidates.add(name.replaceAll(' ', '_'));
+      }
+    } catch (e) {
+      debugPrint("Could not get plugin timezone name: $e");
+    }
+
+    final deviceTzName = now.timeZoneName.trim();
+    if (deviceTzName.isNotEmpty) {
+      candidates.add(deviceTzName);
+      candidates.add(deviceTzName.replaceAll(' ', '_'));
+    }
+
+    final int offsetHours = offset.inMinutes ~/ 60;
+    if (offsetHours == 0) {
+      candidates.add('Etc/UTC');
+      candidates.add('UTC');
+    } else {
+      // Note: Etc/GMT sign is inverted by IANA convention.
+      final sign = offsetHours >= 0 ? '-' : '+';
+      candidates.add('Etc/GMT$sign${offsetHours.abs()}');
+    }
+
+    tz.Location? resolved;
+    for (final name in candidates) {
+      try {
+        resolved = tz.getLocation(name);
+        _resolvedTzName = name;
+        break;
+      } catch (_) {}
+    }
+
+    if (resolved == null) {
+      resolved = tz.getLocation('UTC');
+      _resolvedTzName = 'UTC';
+    }
+
+    tz.setLocalLocation(resolved);
+    debugPrint(
+      'Notification timezone resolved: $_resolvedTzName, '
+      'deviceNow=$now, tzNow=${tz.TZDateTime.now(tz.local)}',
     );
   }
 
   Future<bool> requestPermissions() async {
-    bool? androidGranted = false;
-    bool? iosGranted = false;
+    bool androidGranted = true;
+    bool iosGranted = true;
 
     final androidImplementation = flutterLocalNotificationsPlugin
         .resolvePlatformSpecificImplementation<
-            fln.AndroidFlutterLocalNotificationsPlugin>();
-    
+          fln.AndroidFlutterLocalNotificationsPlugin
+        >();
+
     if (androidImplementation != null) {
-      androidGranted = await androidImplementation.requestNotificationsPermission();
+      final enabled = await androidImplementation.areNotificationsEnabled();
+      if (enabled == true) {
+        androidGranted = true;
+      } else {
+        final requested = await androidImplementation
+            .requestNotificationsPermission();
+        androidGranted = requested ?? false;
+      }
+
+      // Request exact alarm capability when needed (Android 12+).
+      try {
+        final canExact =
+            await androidImplementation.canScheduleExactNotifications() ?? true;
+        if (!canExact) {
+          await androidImplementation.requestExactAlarmsPermission();
+        }
+      } catch (e) {
+        debugPrint("Exact alarm permission check failed: $e");
+      }
     }
 
     final iosImplementation = flutterLocalNotificationsPlugin
         .resolvePlatformSpecificImplementation<
-            fln.IOSFlutterLocalNotificationsPlugin>();
-            
+          fln.IOSFlutterLocalNotificationsPlugin
+        >();
+
     if (iosImplementation != null) {
-      iosGranted = await iosImplementation.requestPermissions(
-        alert: true,
-        badge: true,
-        sound: true,
-      );
+      iosGranted =
+          await iosImplementation.requestPermissions(
+            alert: true,
+            badge: true,
+            sound: true,
+          ) ??
+          false;
     }
 
-    return (androidGranted ?? false) || (iosGranted ?? false);
+    return androidGranted && iosGranted;
   }
 
   Future<void> scheduleDailyNotification({
-  required int id,
-  required String title,
-  required String body,
-  required TimeOfDay time,
-}) async {
-  
-  await flutterLocalNotificationsPlugin.zonedSchedule(
-    id: id,
-    title: title,
-    body: body,
-    scheduledDate: _nextInstanceOfTime(time),
-    notificationDetails: const fln.NotificationDetails(
+    required int id,
+    required String title,
+    required String body,
+    required TimeOfDay time,
+    String payload = 'open_today_lesson',
+    bool allowNearPastTrigger = false,
+  }) async {
+    final scheduledDate = _nextInstanceOfTime(
+      time,
+      allowNearPastTrigger: allowNearPastTrigger,
+    );
+    const notificationDetails = fln.NotificationDetails(
       android: fln.AndroidNotificationDetails(
         'daily_reminder_channel',
         'Daily Study Reminders',
@@ -96,22 +221,66 @@ class NotificationService {
         importance: fln.Importance.max,
         priority: fln.Priority.high,
         icon: '@mipmap/launcher_icon',
+        actions: _androidActions,
       ),
       iOS: fln.DarwinNotificationDetails(
         presentAlert: true,
         presentBadge: true,
         presentSound: true,
       ),
-    ),
-    
-    // ✅ FIX 4: Explicitly use the alias 'fln' to find the Enums
-    androidScheduleMode: fln.AndroidScheduleMode.exactAllowWhileIdle,
-        
-    matchDateTimeComponents: fln.DateTimeComponents.time,
-  );
-  
-  debugPrint("Scheduled daily notification for ${time.hour}:${time.minute}");
-}
+    );
+
+    final androidImplementation = flutterLocalNotificationsPlugin
+        .resolvePlatformSpecificImplementation<
+          fln.AndroidFlutterLocalNotificationsPlugin
+        >();
+    bool useExact = true;
+    if (androidImplementation != null) {
+      try {
+        useExact =
+            await androidImplementation.canScheduleExactNotifications() ?? true;
+      } catch (e) {
+        debugPrint("Exact alarm capability check failed: $e");
+      }
+    }
+
+    // Replace any previous reminder with same id.
+    await flutterLocalNotificationsPlugin.cancel(id: id);
+
+    try {
+      await flutterLocalNotificationsPlugin.zonedSchedule(
+        id: id,
+        title: title,
+        body: body,
+        scheduledDate: scheduledDate,
+        notificationDetails: notificationDetails,
+        payload: payload,
+        androidScheduleMode: useExact
+            ? fln.AndroidScheduleMode.exactAllowWhileIdle
+            : fln.AndroidScheduleMode.inexactAllowWhileIdle,
+        matchDateTimeComponents: fln.DateTimeComponents.time,
+      );
+    } catch (e) {
+      debugPrint('Exact reminder scheduling failed, retrying inexact: $e');
+      await flutterLocalNotificationsPlugin.zonedSchedule(
+        id: id,
+        title: title,
+        body: body,
+        scheduledDate: scheduledDate,
+        notificationDetails: notificationDetails,
+        payload: payload,
+        androidScheduleMode: fln.AndroidScheduleMode.inexactAllowWhileIdle,
+        matchDateTimeComponents: fln.DateTimeComponents.time,
+      );
+    }
+
+    await debugDumpPendingReminders();
+    debugPrint(
+      "Scheduled daily notification for ${time.hour}:${time.minute}. "
+      "Next: $scheduledDate (exact=$useExact, tz=$_resolvedTzName)",
+    );
+  }
+
   Future<void> cancelNotification(int id) async {
     await flutterLocalNotificationsPlugin.cancel(id: id);
   }
@@ -120,20 +289,103 @@ class NotificationService {
     await flutterLocalNotificationsPlugin.cancelAll();
   }
 
-  tz.TZDateTime _nextInstanceOfTime(TimeOfDay time) {
-    final tz.TZDateTime now = tz.TZDateTime.now(tz.local);
-    
-    tz.TZDateTime scheduledDate = tz.TZDateTime(
-      tz.local,
-      now.year,
-      now.month,
-      now.day,
+  Future<bool> isNotificationScheduled(int id) async {
+    final pending = await flutterLocalNotificationsPlugin
+        .pendingNotificationRequests();
+    return pending.any((request) => request.id == id);
+  }
+
+  Future<void> showTestNotification() async {
+    await flutterLocalNotificationsPlugin.show(
+      id: 9901,
+      title: 'Sabbath School',
+      body: "Test reminder delivered successfully.",
+      payload: 'open_today_lesson',
+      notificationDetails: const fln.NotificationDetails(
+        android: fln.AndroidNotificationDetails(
+          'daily_reminder_channel',
+          'Daily Study Reminders',
+          channelDescription: 'Reminds you to study the lesson daily',
+          importance: fln.Importance.max,
+          priority: fln.Priority.high,
+          icon: '@mipmap/launcher_icon',
+          actions: _androidActions,
+        ),
+        iOS: fln.DarwinNotificationDetails(
+          presentAlert: true,
+          presentBadge: true,
+          presentSound: true,
+        ),
+      ),
+    );
+  }
+
+  Future<bool> canScheduleExactAlarms() async {
+    final androidImplementation = flutterLocalNotificationsPlugin
+        .resolvePlatformSpecificImplementation<
+          fln.AndroidFlutterLocalNotificationsPlugin
+        >();
+    if (androidImplementation == null) return true;
+    try {
+      return await androidImplementation.canScheduleExactNotifications() ??
+          true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> resyncReminderFromStorage() async {
+    final prefs = await SharedPreferences.getInstance();
+    final enabled = prefs.getBool('reminder_enabled') ?? false;
+    if (!enabled) {
+      await cancelNotification(0);
+      return;
+    }
+
+    final hour = prefs.getInt('reminder_hour') ?? 8;
+    final minute = prefs.getInt('reminder_minute') ?? 0;
+    await scheduleDailyNotification(
+      id: 0,
+      title: "Sabbath School",
+      body: "It's time for your daily lesson study!",
+      time: TimeOfDay(hour: hour, minute: minute),
+    );
+  }
+
+  Future<void> debugDumpPendingReminders() async {
+    final pending = await flutterLocalNotificationsPlugin
+        .pendingNotificationRequests();
+    final summary = pending
+        .map((e) => '${e.id}:${e.title ?? ''} payload=${e.payload ?? ''}')
+        .join(' | ');
+    debugPrint('Pending notifications count=${pending.length} => $summary');
+  }
+
+  tz.TZDateTime _nextInstanceOfTime(
+    TimeOfDay time, {
+    bool allowNearPastTrigger = false,
+  }) {
+    final DateTime nowLocal = DateTime.now();
+    DateTime nextLocal = DateTime(
+      nowLocal.year,
+      nowLocal.month,
+      nowLocal.day,
       time.hour,
       time.minute,
     );
+    tz.TZDateTime scheduledDate = tz.TZDateTime.from(nextLocal, tz.local);
+    final now = tz.TZDateTime.now(tz.local);
 
     if (scheduledDate.isBefore(now)) {
-      scheduledDate = scheduledDate.add(const Duration(days: 1));
+      final difference = now.difference(scheduledDate);
+      if (allowNearPastTrigger && difference.inMinutes < 10) {
+        // For testing from Settings: if user picks a very recent past time,
+        // trigger shortly instead of waiting until tomorrow.
+        scheduledDate = now.add(const Duration(seconds: 20));
+      } else {
+        nextLocal = nextLocal.add(const Duration(days: 1));
+        scheduledDate = tz.TZDateTime.from(nextLocal, tz.local);
+      }
     }
     return scheduledDate;
   }

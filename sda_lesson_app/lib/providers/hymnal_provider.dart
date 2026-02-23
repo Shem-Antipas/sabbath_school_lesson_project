@@ -24,8 +24,8 @@ enum HymnLanguage {
 class Hymn {
   final int id;
   final String title;
-  final String lyrics;      
-  final String htmlContent; 
+  final String lyrics;
+  final String htmlContent;
   final String topic;
   final String language;
 
@@ -41,12 +41,12 @@ class Hymn {
   factory Hymn.fromJson(Map<String, dynamic> json) {
     int safeId = 0;
     if (json.containsKey('number')) {
-      safeId = json['number'] is int 
-          ? json['number'] 
+      safeId = json['number'] is int
+          ? json['number']
           : int.tryParse(json['number'].toString()) ?? 0;
     } else if (json.containsKey('id')) {
-      safeId = json['id'] is int 
-          ? json['id'] 
+      safeId = json['id'] is int
+          ? json['id']
           : int.tryParse(json['id'].toString()) ?? 0;
     }
 
@@ -64,7 +64,10 @@ class Hymn {
   }
 
   static String _stripHtml(String htmlString) {
-    String spaced = htmlString.replaceAll(RegExp(r'<(br|p|div)[^>]*>', caseSensitive: false), ' ');
+    String spaced = htmlString.replaceAll(
+      RegExp(r'<(br|p|div)[^>]*>', caseSensitive: false),
+      ' ',
+    );
     RegExp exp = RegExp(r"<[^>]*>", multiLine: true, caseSensitive: true);
     String stripped = spaced.replaceAll(exp, '');
     return stripped.replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -101,7 +104,9 @@ class AudioState {
 }
 
 // --- 1. STATE PROVIDERS ---
-final hymnLanguageProvider = StateProvider<HymnLanguage>((ref) => HymnLanguage.english);
+final hymnLanguageProvider = StateProvider<HymnLanguage>(
+  (ref) => HymnLanguage.english,
+);
 final hymnSearchProvider = StateProvider<String>((ref) => "");
 final hymnSortModeProvider = StateProvider<String>((ref) => 'Numerical');
 final hymnFontSizeProvider = StateProvider<double>((ref) => 18.0);
@@ -109,9 +114,11 @@ final hymnFontSizeProvider = StateProvider<double>((ref) => 18.0);
 // --- 2. BASE DATA PROVIDER ---
 final allHymnsProvider = FutureProvider<List<Hymn>>((ref) async {
   final selectedLanguage = ref.watch(hymnLanguageProvider);
-  
+
   try {
-    final String response = await rootBundle.loadString(selectedLanguage.assetPath);
+    final String response = await rootBundle.loadString(
+      selectedLanguage.assetPath,
+    );
     final List<dynamic> data = json.decode(response);
     return data.map((json) => Hymn.fromJson(json)).toList();
   } catch (e) {
@@ -170,9 +177,22 @@ final audioProvider = StateNotifierProvider<AudioNotifier, AudioState>((ref) {
 class AudioNotifier extends StateNotifier<AudioState> {
   final Ref ref; // ✅ Access to read other providers
   final AudioPlayer _player = AudioPlayer();
-  
+
   // MIDI MAPPING LOGIC
-  final Map<int, String> _midiFiles = {};
+  final Map<HymnLanguage, Map<int, String>> _midiFilesByLanguage = {
+    HymnLanguage.english: <int, String>{},
+    HymnLanguage.swahili: <int, String>{},
+    HymnLanguage.luo: <int, String>{},
+  };
+  final Map<HymnLanguage, Map<int, int>> _explicitIdMapByLanguage = {
+    HymnLanguage.swahili: <int, int>{},
+    HymnLanguage.luo: <int, int>{},
+  };
+  final Map<HymnLanguage, Map<int, String>> _explicitPathMapByLanguage = {
+    HymnLanguage.swahili: <int, String>{},
+    HymnLanguage.luo: <int, String>{},
+  };
+  final Map<String, String> _allMidiByPathKey = <String, String>{};
   bool _isMapLoaded = false;
 
   AudioNotifier(this.ref) : super(AudioState()) {
@@ -191,8 +211,105 @@ class AudioNotifier extends StateNotifier<AudioState> {
       if (mounted) state = state.copyWith(isPlaying: s == PlayerState.playing);
     });
     _player.onPlayerComplete.listen((_) {
-      if (mounted) state = state.copyWith(isPlaying: false, position: Duration.zero);
+      if (mounted) {
+        state = state.copyWith(isPlaying: false, position: Duration.zero);
+      }
     });
+  }
+
+  HymnLanguage _detectMidiLanguage(String fullPath, String fileNameUpper) {
+    final lowerPath = fullPath.toLowerCase();
+    if (lowerPath.contains('/sw/') ||
+        lowerPath.contains('/swahili/') ||
+        fileNameUpper.startsWith('SWH')) {
+      return HymnLanguage.swahili;
+    }
+    if (lowerPath.contains('/lu/') ||
+        lowerPath.contains('/luo/') ||
+        lowerPath.contains('/dholuo/') ||
+        fileNameUpper.startsWith('LUH')) {
+      return HymnLanguage.luo;
+    }
+    return HymnLanguage.english;
+  }
+
+  int? _extractHymnIdFromFileName(String fileName) {
+    final upper = fileName.toUpperCase();
+
+    final prefixed = RegExp(
+      r'(?:SAH|SWH|LUH)[-_ ]*0*(\d{1,3})',
+    ).firstMatch(upper);
+    if (prefixed != null) {
+      return int.tryParse(prefixed.group(1) ?? '');
+    }
+
+    final leading = RegExp(r'^0*(\d{1,3})').firstMatch(upper);
+    if (leading != null) {
+      return int.tryParse(leading.group(1) ?? '');
+    }
+
+    return null;
+  }
+
+  HymnLanguage? _languageFromMappingKey(String keyRaw) {
+    final key = keyRaw.trim().toLowerCase();
+    if (key == 'sw' || key == 'swahili' || key == 'kiswahili') {
+      return HymnLanguage.swahili;
+    }
+    if (key == 'lu' || key == 'luo' || key == 'dholuo') {
+      return HymnLanguage.luo;
+    }
+    if (key == 'en' || key == 'english') {
+      return HymnLanguage.english;
+    }
+    return null;
+  }
+
+  Future<void> _loadExplicitMidiMapIfAvailable() async {
+    try {
+      final raw = await rootBundle.loadString('assets/data/hymn_midi_map.json');
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return;
+
+      for (final entry in decoded.entries) {
+        final language = _languageFromMappingKey(entry.key.toString());
+        if (language == null || language == HymnLanguage.english) continue;
+        if (entry.value is! Map) continue;
+
+        final map = Map<String, dynamic>.from(entry.value as Map);
+        final idMap = _explicitIdMapByLanguage.putIfAbsent(
+          language,
+          () => <int, int>{},
+        );
+        final pathMap = _explicitPathMapByLanguage.putIfAbsent(
+          language,
+          () => <int, String>{},
+        );
+
+        for (final e in map.entries) {
+          final int? hymnId = int.tryParse(e.key.toString());
+          if (hymnId == null || hymnId <= 0) continue;
+
+          final value = e.value;
+          if (value is int) {
+            idMap[hymnId] = value;
+            continue;
+          }
+          if (value is String) {
+            final trimmed = value.trim();
+            if (trimmed.isEmpty) continue;
+            final mappedId = int.tryParse(trimmed);
+            if (mappedId != null && mappedId > 0) {
+              idMap[hymnId] = mappedId;
+            } else {
+              pathMap[hymnId] = trimmed;
+            }
+          }
+        }
+      }
+    } catch (_) {
+      // Optional mapping file: absence should not break the app.
+    }
   }
 
   // ✅ NEW: Uses AssetManifest class (Fixes the "Unable to load asset" error)
@@ -203,21 +320,42 @@ class AudioNotifier extends StateNotifier<AudioState> {
       final assets = manifest.listAssets();
 
       // Filter for files inside assets/midi/
-      final midiPaths = assets.where((path) => path.contains('assets/midi/')).toList();
+      final midiPaths = assets
+          .where(
+            (path) =>
+                path.startsWith('assets/midi/') &&
+                path.toLowerCase().endsWith('.mid'),
+          )
+          .toList();
 
       for (var path in midiPaths) {
-        final filename = path.split('/').last; // e.g., "SAH001_Title.MID"
-        
-        // Regex: Find "SAH" followed by digits (e.g. SAH001)
-        final match = RegExp(r'SAH(\d+)').firstMatch(filename);
-        
-        if (match != null) {
-          final id = int.parse(match.group(1)!);
-          _midiFiles[id] = path;
-        }
+        final fileName = path.split('/').last; // e.g. SAH001_Title.MID
+        _allMidiByPathKey[path.toLowerCase()] = path;
+        _allMidiByPathKey[fileName.toLowerCase()] = path;
+
+        final hymnId = _extractHymnIdFromFileName(fileName);
+        if (hymnId == null || hymnId <= 0) continue;
+
+        final language = _detectMidiLanguage(path, fileName.toUpperCase());
+        final map = _midiFilesByLanguage.putIfAbsent(
+          language,
+          () => <int, String>{},
+        );
+        map.putIfAbsent(hymnId, () => path);
       }
+
+      await _loadExplicitMidiMapIfAvailable();
       _isMapLoaded = true;
-      debugPrint("Midi Map Loaded: Found ${_midiFiles.length} files.");
+      final enCount = _midiFilesByLanguage[HymnLanguage.english]?.length ?? 0;
+      final swCount = _midiFilesByLanguage[HymnLanguage.swahili]?.length ?? 0;
+      final luCount = _midiFilesByLanguage[HymnLanguage.luo]?.length ?? 0;
+      final swMapped =
+          _explicitIdMapByLanguage[HymnLanguage.swahili]?.length ?? 0;
+      final luMapped = _explicitIdMapByLanguage[HymnLanguage.luo]?.length ?? 0;
+      debugPrint(
+        "Midi Map Loaded: English=$enCount, Swahili=$swCount, Dholuo=$luCount, "
+        "explicitMap(sw=$swMapped, lu=$luMapped).",
+      );
     } catch (e) {
       debugPrint("Error loading midi manifest: $e");
     }
@@ -225,28 +363,54 @@ class AudioNotifier extends StateNotifier<AudioState> {
 
   Future<bool> playHymn(Hymn hymn) async {
     try {
-      // 1. ✅ CHECK LANGUAGE: If not English, stop immediately
+      // 1. Resolve language-specific MIDI with fallback to English.
       final currentLang = ref.read(hymnLanguageProvider);
-      if (currentLang != HymnLanguage.english) {
-        debugPrint("Skipping audio: MIDI only available for English.");
-        return false;
-      }
 
       // 2. Toggle if same hymn
       if (state.currentHymn?.id == hymn.id) {
         await togglePlay();
-        return true; 
+        return true;
       }
 
       // 3. Ensure Map is Loaded
       if (!_isMapLoaded) await _loadMidiFiles();
 
-      // 4. Find File
-      String? fullPath = _midiFiles[hymn.id];
+      String? fullPath;
+
+      // 4a. Native language midi first.
+      fullPath = _midiFilesByLanguage[currentLang]?[hymn.id];
+
+      // 4b. Optional explicit path map (for mismatched numbering).
+      if (fullPath == null && currentLang != HymnLanguage.english) {
+        final mappedPath = _explicitPathMapByLanguage[currentLang]?[hymn.id];
+        if (mappedPath != null && mappedPath.trim().isNotEmpty) {
+          final normalized = mappedPath.trim();
+          fullPath =
+              _allMidiByPathKey[normalized.toLowerCase()] ??
+              _allMidiByPathKey[normalized.split('/').last.toLowerCase()];
+        }
+      }
+
+      // 4c. Optional explicit ID map to another midi index (typically English SAH id).
+      if (fullPath == null && currentLang != HymnLanguage.english) {
+        final mappedId = _explicitIdMapByLanguage[currentLang]?[hymn.id];
+        if (mappedId != null && mappedId > 0) {
+          fullPath = _midiFilesByLanguage[currentLang]?[mappedId];
+          fullPath ??= _midiFilesByLanguage[HymnLanguage.english]?[mappedId];
+        }
+      }
+
+      // 4d. English uses direct id map only.
+      if (fullPath == null && currentLang == HymnLanguage.english) {
+        fullPath = _midiFilesByLanguage[HymnLanguage.english]?[hymn.id];
+      }
 
       if (fullPath == null) {
-        debugPrint("EXCEPTION: Audio missing for Hymn #${hymn.id}");
-        return false; 
+        debugPrint(
+          "EXCEPTION: Audio missing for Hymn #${hymn.id} (${currentLang.label}); "
+          "add a language midi file or hymn_midi_map.json mapping.",
+        );
+        return false;
       }
 
       // 5. Clean Path for AudioPlayer (Remove 'assets/' prefix if present)
@@ -257,13 +421,12 @@ class AudioNotifier extends StateNotifier<AudioState> {
       // 6. Play
       await _player.stop();
       await _player.play(AssetSource(fullPath));
-      
+
       state = state.copyWith(currentHymn: hymn, isPlaying: true);
       return true; // Success!
-
     } catch (e) {
       debugPrint("Error playing audio: $e");
-      return false; 
+      return false;
     }
   }
 

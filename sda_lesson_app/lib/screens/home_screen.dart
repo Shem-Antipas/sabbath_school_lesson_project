@@ -4,6 +4,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import '../providers/data_providers.dart';
 import 'lesson_list_screen.dart';
 import 'package:sda_lesson_app/widgets/connection_error_card.dart';
+import 'package:sda_lesson_app/widgets/skeleton_loader.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -14,7 +15,7 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   final Color royalBlue = const Color(0xFF142042);
-  
+
   // --- SEARCH STATE ---
   bool _isSearching = false;
   final TextEditingController _searchController = TextEditingController();
@@ -30,10 +31,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget build(BuildContext context) {
     final asyncQuarterlies = ref.watch(quarterlyListProvider);
     // ✅ Watch the current language to update UI if needed
-    final currentLang = ref.watch(languageProvider); 
+    final currentLang = ref.watch(languageProvider);
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final backgroundColor = isDark ? const Color(0xFF121212) : Colors.white;
+    final appBarColor = isDark ? const Color(0xFF0F1B3D) : royalBlue;
+    final activeLangColor = isDark ? Colors.lightBlueAccent : royalBlue;
+    final popupBgColor = isDark ? const Color(0xFF1F1F1F) : Colors.white;
 
     return Scaffold(
       backgroundColor: backgroundColor,
@@ -48,7 +52,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   hintStyle: TextStyle(color: Colors.white70),
                   border: InputBorder.none,
                 ),
-                onChanged: (value) => setState(() => _searchQuery = value.toLowerCase()),
+                onChanged: (value) =>
+                    setState(() => _searchQuery = value.toLowerCase()),
               )
             : const Text(
                 "Sabbath School",
@@ -60,7 +65,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ),
         centerTitle: true,
         elevation: 0,
-        backgroundColor: royalBlue,
+        backgroundColor: appBarColor,
         iconTheme: const IconThemeData(color: Colors.white),
         automaticallyImplyLeading: false,
         actions: [
@@ -69,6 +74,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             PopupMenuButton<String>(
               icon: const Icon(Icons.language, color: Colors.white),
               tooltip: "Change Language",
+              color: popupBgColor,
               onSelected: (String value) {
                 // This updates the provider, triggering a full app refresh!
                 ref.read(languageProvider.notifier).state = value;
@@ -78,18 +84,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   value: 'en',
                   child: Row(
                     children: [
-                      const Text("🇺🇸 ", style: TextStyle(fontSize: 20)), // Flag Emoji
+                      const Text(
+                        "🇺🇸 ",
+                        style: TextStyle(fontSize: 20),
+                      ), // Flag Emoji
                       const SizedBox(width: 8),
-                      Text("English", 
+                      Text(
+                        "English",
                         style: TextStyle(
-                          fontWeight: currentLang == 'en' ? FontWeight.bold : FontWeight.normal,
-                          color: currentLang == 'en' ? royalBlue : null,
-                        )
+                          fontWeight: currentLang == 'en'
+                              ? FontWeight.bold
+                              : FontWeight.normal,
+                          color: currentLang == 'en' ? activeLangColor : null,
+                        ),
                       ),
                       if (currentLang == 'en') ...[
                         const Spacer(),
-                        Icon(Icons.check, size: 18, color: royalBlue),
-                      ]
+                        Icon(Icons.check, size: 18, color: activeLangColor),
+                      ],
                     ],
                   ),
                 ),
@@ -97,18 +109,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   value: 'sw',
                   child: Row(
                     children: [
-                      const Text("🇹🇿 ", style: TextStyle(fontSize: 20)), // Flag Emoji
+                      const Text(
+                        "🇹🇿 ",
+                        style: TextStyle(fontSize: 20),
+                      ), // Flag Emoji
                       const SizedBox(width: 8),
-                      Text("Swahili",
+                      Text(
+                        "Swahili",
                         style: TextStyle(
-                          fontWeight: currentLang == 'sw' ? FontWeight.bold : FontWeight.normal,
-                          color: currentLang == 'sw' ? royalBlue : null,
-                        )
+                          fontWeight: currentLang == 'sw'
+                              ? FontWeight.bold
+                              : FontWeight.normal,
+                          color: currentLang == 'sw' ? activeLangColor : null,
+                        ),
                       ),
                       if (currentLang == 'sw') ...[
                         const Spacer(),
-                        Icon(Icons.check, size: 18, color: royalBlue),
-                      ]
+                        Icon(Icons.check, size: 18, color: activeLangColor),
+                      ],
                     ],
                   ),
                 ),
@@ -141,111 +159,158 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
           // --- 2. AGGRESSIVE EXCLUSION (Hide Youth/Children) ---
           filteredList = filteredList.where((q) {
-            final id = (q.id ?? "").toString().toLowerCase();
-            final title = q.title.toString().toLowerCase();
-            
-            // LIST OF KEYWORDS TO BAN FROM HOME SCREEN
-            final bannedKeywords = [
-              // Categories
-              'beginner', 'babies', 'kindergarten', 'primary', 'junior', 
-              'powerpoints', 'cornerstone', 'real time faith', 'rtf', 
-              'alive in jesus', 'alive-in-jesus', 
-              
-              // Specific Titles seen in screenshots
-              'yaq',                // "Student YAQ1" (Beginner)
-              'colliding kingdoms', // Real Time Faith title
-              'teacher guide'       // Often usually for children's lessons
-            ];
-
-            // 1. Check Keywords in ID and Title
-            for (var k in bannedKeywords) {
-              if (id.contains(k) || title.contains(k)) return false;
-            }
-            
-            // 2. Check Specific ID Suffixes (Adventech Standard)
-            if (id.contains('-bg') || // Beginner
-                id.contains('-kd') || // Kindergarten
-                id.contains('-pr') || // Primary
-                id.contains('-jr') || // Junior
-                id.contains('-pp') || // PowerPoints
-                id.contains('-rt') || // Real Time Faith
-                id.contains('-cc'))   // Conerstone Connections
-            {
-               return false;
-            }
-
-            return true;
+            return !_isYouthOrChildrenQuarterly(q.id, q.title, q.group);
           }).toList();
 
           // --- 3. CATEGORIZATION LOGIC ---
-          
+
           // A. Easy Reading (Explicitly marked)
           final easyReading = filteredList.where((q) {
-             final t = q.title.toString().toLowerCase();
-             final id = (q.id ?? "").toString().toLowerCase();
-             return id.contains('er') || t.contains('easy reading');
+            final t = q.title.toString().toLowerCase();
+            final id = q.id.toString().toLowerCase();
+            return id.contains('er') || t.contains('easy reading');
           }).toList();
 
           // B. Inverse / Collegiate (Young Adult) - Keep on Home
           final inverse = filteredList.where((q) {
-             final t = q.title.toString().toLowerCase();
-             final id = (q.id ?? "").toString().toLowerCase();
-             return id.contains('cq') || id.contains('in') || t.contains('inverse') || t.contains('collegiate');
+            final t = q.title.toString().toLowerCase();
+            final id = q.id.toString().toLowerCase();
+            return id.contains('cq') ||
+                id.contains('in') ||
+                t.contains('inverse') ||
+                t.contains('collegiate');
           }).toList();
 
           // C. Standard Adult (Whatever is left)
           final adult = filteredList.where((q) {
             final t = q.title.toString().toLowerCase();
-            final id = (q.id ?? "").toString().toLowerCase();
-            
+            final id = q.id.toString().toLowerCase();
+
             bool isEasy = id.contains('er') || t.contains('easy reading');
-            bool isInverse = id.contains('cq') || id.contains('in') || t.contains('inverse') || t.contains('collegiate');
-            
+            bool isInverse =
+                id.contains('cq') ||
+                id.contains('in') ||
+                t.contains('inverse') ||
+                t.contains('collegiate');
+
             return !isEasy && !isInverse;
           }).toList();
 
           // --- 4. BUILD UI ---
           if (filteredList.isEmpty) {
-             return Center(
-               child: Column(
-                 mainAxisAlignment: MainAxisAlignment.center,
-                 children: [
-                   Icon(Icons.search_off, size: 60, color: Colors.grey[400]),
-                   const SizedBox(height: 10),
-                   const Text("No lessons found", style: TextStyle(color: Colors.grey)),
-                 ],
-               ),
-             );
+            return Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.search_off, size: 60, color: Colors.grey[400]),
+                  const SizedBox(height: 10),
+                  const Text(
+                    "No lessons found",
+                    style: TextStyle(color: Colors.grey),
+                  ),
+                ],
+              ),
+            );
           }
 
           return ListView(
             padding: const EdgeInsets.only(top: 20, bottom: 50),
             children: [
               if (currentLang == 'sw') ...[
-      if (adult.isNotEmpty)
-        _buildSwahiliGrid(context, "Standard Adult", adult),
-      // Note: easyReading and inverse are skipped as they don't exist in Swahili
-    ]  
-              else ...[
-      if (adult.isNotEmpty)
-        _QuarterlySection(title: "Standard Adult", items: adult, seeAllColor: royalBlue),
-      if (easyReading.isNotEmpty)
-        _QuarterlySection(title: "Easy Reading", items: easyReading, seeAllColor: royalBlue),
-      if (inverse.isNotEmpty)
-        _QuarterlySection(title: "Inverse & Young Adult", items: inverse, seeAllColor: royalBlue),
-    ],
-  ],
-);
+                if (adult.isNotEmpty)
+                  _buildSwahiliGrid(context, "Standard Adult", adult),
+                // Note: easyReading and inverse are skipped as they don't exist in Swahili
+              ] else ...[
+                if (adult.isNotEmpty)
+                  _QuarterlySection(
+                    title: "Standard Adult",
+                    items: adult,
+                    seeAllColor: appBarColor,
+                  ),
+                if (easyReading.isNotEmpty)
+                  _QuarterlySection(
+                    title: "Easy Reading",
+                    items: easyReading,
+                    seeAllColor: appBarColor,
+                  ),
+                if (inverse.isNotEmpty)
+                  _QuarterlySection(
+                    title: "Inverse & Young Adult",
+                    items: inverse,
+                    seeAllColor: appBarColor,
+                  ),
+              ],
+            ],
+          );
         },
         error: (err, stack) => Center(
-          child: ConnectionErrorCard(onRetry: () => ref.refresh(quarterlyListProvider)),
+          child: ConnectionErrorCard(
+            onRetry: () => ref.refresh(quarterlyListProvider),
+          ),
         ),
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () =>
+            const AppSkeletonLoader(layout: SkeletonLayout.cards, itemCount: 6),
       ),
     );
   }
+
+  bool _isYouthOrChildrenQuarterly(
+    String idRaw,
+    String titleRaw,
+    String groupRaw,
+  ) {
+    final id = idRaw.toLowerCase();
+    final title = titleRaw.toLowerCase();
+    final group = groupRaw.toLowerCase();
+
+    if (group.contains('alive-in-jesus') ||
+        id.contains('zaij') ||
+        id.contains('aij')) {
+      return true;
+    }
+
+    const bannedKeywords = [
+      'beginner',
+      'babies',
+      'baby',
+      'baby steps',
+      'growing with jesus',
+      'parent book',
+      'handouts',
+      'kindergarten',
+      'primary',
+      'junior',
+      'powerpoints',
+      'cornerstone',
+      'real time faith',
+      'rtf',
+      'alive in jesus',
+      'alive-in-jesus',
+      'yaq',
+      'colliding kingdoms',
+      'teacher guide',
+    ];
+
+    for (final k in bannedKeywords) {
+      if (id.contains(k) || title.contains(k)) return true;
+    }
+
+    return id.contains('-bg') ||
+        id.contains('-bb') ||
+        id.contains('-kd') ||
+        id.contains('-pr') ||
+        id.contains('-jr') ||
+        id.contains('-pp') ||
+        id.contains('-rt') ||
+        id.contains('-cc');
+  }
 }
-Widget _buildSwahiliGrid(BuildContext context, String title, List<dynamic> items) {
+
+Widget _buildSwahiliGrid(
+  BuildContext context,
+  String title,
+  List<dynamic> items,
+) {
   final isDark = Theme.of(context).brightness == Brightness.dark;
   final headerColor = isDark ? Colors.blue[200] : const Color(0xFF142042);
 
@@ -272,11 +337,15 @@ Widget _buildSwahiliGrid(BuildContext context, String title, List<dynamic> items
                 onPressed: () {
                   Navigator.push(
                     context,
-                    MaterialPageRoute(builder: (_) => SectionViewScreen(
-                      title: title, 
-                      items: items,
-                      appBarColor: const Color(0xFF142042),
-                    ))
+                    MaterialPageRoute(
+                      builder: (_) => SectionViewScreen(
+                        title: title,
+                        items: items,
+                        appBarColor: isDark
+                            ? const Color(0xFF0F1B3D)
+                            : const Color(0xFF142042),
+                      ),
+                    ),
                   );
                 },
                 child: const Row(
@@ -289,10 +358,10 @@ Widget _buildSwahiliGrid(BuildContext context, String title, List<dynamic> items
           ],
         ),
       ),
-      
+
       GridView.builder(
         shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(), 
+        physics: const NeverScrollableScrollPhysics(),
         padding: const EdgeInsets.symmetric(horizontal: 24),
         // Limit to 6 items to keep the "Library" feel, or more if you want to fill the whole page
         itemCount: items.length > 6 ? 6 : items.length,
@@ -325,7 +394,7 @@ class _QuarterlySection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final headerColor = isDark ? Colors.blue[200] : const Color(0xFF142042); 
+    final headerColor = isDark ? Colors.blue[200] : const Color(0xFF142042);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -348,12 +417,14 @@ class _QuarterlySection extends StatelessWidget {
                 InkWell(
                   onTap: () {
                     Navigator.push(
-                      context, 
-                      MaterialPageRoute(builder: (_) => SectionViewScreen(
-                        title: title, 
-                        items: items,
-                        appBarColor: seeAllColor,
-                      ))
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => SectionViewScreen(
+                          title: title,
+                          items: items,
+                          appBarColor: seeAllColor,
+                        ),
+                      ),
                     );
                   },
                   child: Padding(
@@ -372,20 +443,20 @@ class _QuarterlySection extends StatelessWidget {
                           Icons.chevron_right,
                           size: 18,
                           color: isDark ? Colors.grey[400] : seeAllColor,
-                        )
+                        ),
                       ],
                     ),
                   ),
-                )
+                ),
             ],
           ),
         ),
         SizedBox(
-          height: 260, 
+          height: 260,
           child: ListView.separated(
             padding: const EdgeInsets.symmetric(horizontal: 24),
             scrollDirection: Axis.horizontal,
-            itemCount: items.length > 5 ? 5 : items.length, 
+            itemCount: items.length > 5 ? 5 : items.length,
             separatorBuilder: (_, __) => const SizedBox(width: 16),
             itemBuilder: (context, index) {
               return SizedBox(
@@ -438,7 +509,7 @@ class SectionViewScreen extends StatelessWidget {
 }
 
 class QuarterlyCard extends StatelessWidget {
-  final dynamic item; 
+  final dynamic item;
 
   const QuarterlyCard({super.key, required this.item});
 
@@ -468,11 +539,11 @@ class QuarterlyCard extends StatelessWidget {
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(12),
                 boxShadow: [
-                   BoxShadow(
-                     color: Colors.black.withOpacity(0.1),
-                     blurRadius: 8,
-                     offset: const Offset(0, 4),
-                   )
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.1),
+                    blurRadius: 8,
+                    offset: const Offset(0, 4),
+                  ),
                 ],
               ),
               child: ClipRRect(
@@ -481,8 +552,10 @@ class QuarterlyCard extends StatelessWidget {
                   imageUrl: item.fullCoverUrl,
                   fit: BoxFit.cover,
                   width: double.infinity,
-                  placeholder: (context, url) => Container(color: Colors.grey[300]),
-                  errorWidget: (context, url, error) => const Icon(Icons.broken_image),
+                  placeholder: (context, url) =>
+                      Container(color: Colors.grey[300]),
+                  errorWidget: (context, url, error) =>
+                      const Icon(Icons.broken_image),
                 ),
               ),
             ),
@@ -502,10 +575,7 @@ class QuarterlyCard extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             item.humanDate,
-            style: TextStyle(
-              color: subtitleColor,
-              fontSize: 12,
-            ),
+            style: TextStyle(color: subtitleColor, fontSize: 12),
           ),
         ],
       ),

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/devotional_provider.dart';
 import 'devotional_reader_screen.dart';
-import '../utils/local_devotional_search.dart'; 
+import '../utils/local_devotional_search.dart';
 
 class DevotionalDailyListScreen extends ConsumerWidget {
   final String bookId;
@@ -46,7 +46,8 @@ class DevotionalDailyListScreen extends ConsumerWidget {
                     allReadings: allReadings,
                     bookId: bookId,
                     bookTitle: bookTitle,
-                    coverImagePath: coverImagePath, // ✅ NOW VALID (See Step 2 below)
+                    coverImagePath:
+                        coverImagePath, // ✅ NOW VALID (See Step 2 below)
                   ),
                 );
               },
@@ -61,11 +62,23 @@ class DevotionalDailyListScreen extends ConsumerWidget {
         error: (err, _) => Center(child: Text("Error: $err")),
         data: (allReadings) {
           // 1. Filter for the selected month
-          final monthReadings = allReadings
-              .where((r) => r.month == monthIndex)
+          final filtered = allReadings
+              .where(
+                (r) =>
+                    r.month == monthIndex &&
+                    r.content.toString().trim().isNotEmpty &&
+                    r.content.toString().trim() != '0',
+              )
               .toList();
 
-          // 2. Sort strictly by Day
+          // 2. De-duplicate by day (keep the latest parsed entry for that day).
+          final monthByDay = <int, DevotionalReading>{};
+          for (final reading in filtered) {
+            monthByDay[reading.day] = reading;
+          }
+          final monthReadings = monthByDay.values.toList();
+
+          // 3. Sort strictly by Day
           monthReadings.sort((a, b) => a.day.compareTo(b.day));
 
           if (monthReadings.isEmpty) {

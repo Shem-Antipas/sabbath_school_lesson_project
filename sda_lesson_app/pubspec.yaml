@@ -53,6 +53,8 @@ dependencies:
   flutter_timezone: ^5.0.1
   hive: ^2.2.3
   hive_flutter: ^1.1.0
+  syncfusion_flutter_pdf: ^30.2.4
+  image: ^4.5.4
   
   # flutter_mpesa_stk: ^1.1.0  <-- You can remove this line if you are only using the plugin above
 
@@ -80,9 +82,9 @@ flutter:
     - assets/data/hymns_lu.json
     - assets/data/hymns_sw.json
     - assets/data/hymns_old_en.json
-    - assets/images/
+    - assets/Images/
     - assets/json/devotionals/  
-    - assets/images/devotionals/
+    - assets/Images/devotionals/
     - assets/bible.db
     - assets/bibles/luo.json
     - assets/bibles/swahili.json
@@ -94,10 +96,11 @@ flutter:
     - assets/bibles/niv.json
     - assets/bibles/amp.json
     - assets/bibles/nasb.json
+    - assets/logo.png
     - assets/branding.png
     - assets/data/
     - assets/midi/
-    - assets/images/egw/
+    - assets/Images/egw/
 
 flutter_launcher_icons:
   android: "launcher_icon"

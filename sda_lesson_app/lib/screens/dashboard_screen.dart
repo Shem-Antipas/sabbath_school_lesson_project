@@ -10,7 +10,6 @@ import '../services/greeting_service.dart';
 import '../providers/data_providers.dart';
 
 // --- SCREENS ---
-import 'hymnal_screen.dart';
 import 'settings_screen.dart';
 import 'bible_screen.dart';
 import 'bible_reader_screen.dart';
@@ -23,6 +22,7 @@ import 'devotionals_library_screen.dart';
 import 'donate_screen.dart'; // ✅ NEW: Import Donate Screen
 import 'reader_screen.dart'; // ✅ NEW: Import Reader Screen (Ensure filename matches)
 import 'alive_in_jesus_screen.dart'; // ✅ Add this import
+import 'mission_quarterly_library_screen.dart';
 
 // --- WIDGETS ---
 import 'package:sda_lesson_app/widgets/simple_error_view.dart';
@@ -37,24 +37,24 @@ class DashboardScreen extends ConsumerStatefulWidget {
 class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   // 1. Initialize with a default value (so UI isn't empty on startup)
   DailyVerse _todayVerse = const DailyVerse(
-    text: "Loading verse...", 
-    reference: ""
+    text: "Loading verse...",
+    reference: "",
   );
-  
+
   bool _isLessonLoading = false;
 
   @override
   void initState() {
     super.initState();
-    
+
     // 2. FETCH DATA AFTER FRAME LOADS
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (mounted) await _checkAndShowSabbathPopup();
       _refreshUser();
-      
+
       // ✅ FIX: Just call getTodayVerse(). It handles init() automatically now.
       final verse = await DailyVerseService.getTodayVerse();
-      
+
       if (mounted) {
         setState(() {
           _todayVerse = verse;
@@ -64,19 +64,22 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }
 
   // ✅ 2. NAVIGATION LOGIC (Uses _isLessonLoading)
-  Future<void> _handleIntelligentLessonNavigation(BuildContext context, dynamic quarterly) async {
+  Future<void> _handleIntelligentLessonNavigation(
+    BuildContext context,
+    dynamic quarterly,
+  ) async {
     // Start Loading
     setState(() => _isLessonLoading = true);
 
     try {
       final lessons = await ref.read(lessonListProvider(quarterly.id).future);
-      
+
       final DateTime now = DateTime.now();
       final DateTime today = DateTime(now.year, now.month, now.day);
       final DateFormat dateFormat = DateFormat("dd/MM/yyyy");
 
       dynamic matchedLesson;
-      
+
       for (var lesson in lessons) {
         try {
           final DateTime start = dateFormat.parse(lesson.startDate);
@@ -98,13 +101,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       if (matchedLesson != null) {
         final DateTime lessonStart = dateFormat.parse(matchedLesson.startDate);
         final int dayDifference = today.difference(lessonStart).inDays;
-        
+
         int dayIndex = dayDifference + 1;
         if (dayIndex < 1) dayIndex = 1;
         if (dayIndex > 7) dayIndex = 7;
 
         final String dayString = dayIndex.toString().padLeft(2, '0');
-        
+
         // Clean URL Logic
         String cleanQId = quarterly.id.replaceAll('quarterlies/', '');
         if (!cleanQId.startsWith('en/')) cleanQId = "en/$cleanQId";
@@ -127,7 +130,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             context,
             MaterialPageRoute(
               builder: (context) => ReaderScreen(
-                lessonIndex: targetReadId!, 
+                lessonIndex: targetReadId!,
                 lessonTitle: targetTitle!,
               ),
             ),
@@ -148,7 +151,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     } catch (e) {
       debugPrint("Nav Error: $e");
       if (mounted) setState(() => _isLessonLoading = false);
-      
+
       // Fallback on error
       if (context.mounted) {
         Navigator.push(
@@ -479,8 +482,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   const SizedBox(height: 32),
                   const _SectionLabel(label: "More Resources"),
                   const SizedBox(height: 12),
-                  _buildHymnalTile(context),
-                  
+                  _buildMissionQuarterlyTile(context),
+
                   const SizedBox(height: 16),
                   _buildAliveInJesusTile(context),
 
@@ -608,7 +611,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         color: const Color.fromRGBO(255, 125, 45, 59),
         borderRadius: BorderRadius.circular(24),
         gradient: const LinearGradient(
-          colors: [Color(0xFF7D2D3B), Color.fromARGB(255, 55, 31, 162)], // Purple Gradient
+          colors: [
+            Color(0xFF7D2D3B),
+            Color.fromARGB(255, 55, 31, 162),
+          ], // Purple Gradient
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
@@ -631,17 +637,21 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   color: Colors.white.withOpacity(0.1),
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(Icons.volunteer_activism, color: Color.fromARGB(255, 255, 255, 255), size: 24),
+                child: const Icon(
+                  Icons.volunteer_activism,
+                  color: Color.fromARGB(255, 255, 255, 255),
+                  size: 24,
+                ),
               ),
               const SizedBox(width: 12),
               const Text(
-                "SUPPORT THE MINISTRY", 
+                "SUPPORT THE MINISTRY",
                 style: TextStyle(
-                  color: Color.fromARGB(255, 255, 255, 255), 
-                  fontWeight: FontWeight.bold, 
-                  fontSize: 12, 
-                  letterSpacing: 1.5
-                )
+                  color: Color.fromARGB(255, 255, 255, 255),
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                  letterSpacing: 1.5,
+                ),
               ),
             ],
           ),
@@ -657,11 +667,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           const SizedBox(height: 8),
           const Text(
             "Help us develop more resources and reach more souls by supporting this ministry today.",
-            style: TextStyle(
-              color: subTextColor,
-              fontSize: 14,
-              height: 1.5,
-            ),
+            style: TextStyle(color: subTextColor, fontSize: 14, height: 1.5),
           ),
           const SizedBox(height: 24),
           SizedBox(
@@ -675,19 +681,21 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 );
               },
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color.fromARGB(255, 255, 255, 255), 
+                backgroundColor: const Color.fromARGB(255, 255, 255, 255),
                 foregroundColor: const Color(0xFF7D2D3B),
                 elevation: 4,
                 shadowColor: Colors.black26,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(30),
+                ),
               ),
               child: const Text(
-                "GIVE NOW", 
+                "GIVE NOW",
                 style: TextStyle(
-                  fontWeight: FontWeight.bold, 
+                  fontWeight: FontWeight.bold,
                   letterSpacing: 1.0,
-                  fontSize: 16
-                )
+                  fontSize: 16,
+                ),
               ),
             ),
           ),
@@ -697,7 +705,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }
 
   // ✅ 4. SINGLE DEFINITION OF THIS CARD
-  Widget _buildSabbathSchoolCard(BuildContext context, dynamic quarterly, bool isDark) {
+  Widget _buildSabbathSchoolCard(
+    BuildContext context,
+    dynamic quarterly,
+    bool isDark,
+  ) {
     final cardColor = isDark ? const Color(0xFF1E1E1E) : Colors.white;
     final textColor = isDark ? Colors.white : Colors.black87;
     final subTextColor = isDark ? Colors.grey[400] : Colors.grey[600];
@@ -706,28 +718,56 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       decoration: BoxDecoration(
         color: cardColor,
         borderRadius: BorderRadius.circular(20),
-        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 15, offset: const Offset(0, 5))],
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.05),
+            blurRadius: 15,
+            offset: const Offset(0, 5),
+          ),
+        ],
       ),
       child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 20,
+          vertical: 12,
+        ),
         leading: Container(
           width: 50,
           height: 50,
           decoration: BoxDecoration(
             color: const Color(0xFF7D2D3B).withOpacity(0.1),
             borderRadius: BorderRadius.circular(12),
-            image: DecorationImage(image: NetworkImage(quarterly.fullCoverUrl), fit: BoxFit.cover),
+            image: DecorationImage(
+              image: NetworkImage(quarterly.fullCoverUrl),
+              fit: BoxFit.cover,
+            ),
           ),
         ),
-        title: Text(quarterly.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: textColor)),
-        subtitle: Text(quarterly.humanDate, style: TextStyle(color: subTextColor)),
-        
+        title: Text(
+          quarterly.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: 16,
+            color: textColor,
+          ),
+        ),
+        subtitle: Text(
+          quarterly.humanDate,
+          style: TextStyle(color: subTextColor),
+        ),
+
         // SWITCH ICON WITH SPINNER IF LOADING
         trailing: _isLessonLoading
-            ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+            ? const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
             : const Icon(Icons.arrow_forward_ios, size: 16, color: Colors.grey),
-            
-        onTap: _isLessonLoading 
+
+        onTap: _isLessonLoading
             ? null // Disable click while loading
             : () => _handleIntelligentLessonNavigation(context, quarterly),
       ),
@@ -738,7 +778,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final List<Map<String, dynamic>> items = [
       {
         'title': 'Lesson',
-        'img': 'assets/images/lesson.png',
+        'img': 'assets/Images/lesson.png',
         'onTap': () => Navigator.push(
           context,
           MaterialPageRoute(builder: (c) => const HomeScreen()),
@@ -746,7 +786,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       },
       {
         'title': 'Bible',
-        'img': 'assets/images/bible.png',
+        'img': 'assets/Images/bible.png',
         'onTap': () => Navigator.push(
           context,
           MaterialPageRoute(builder: (c) => const BibleScreen()),
@@ -754,7 +794,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       },
       {
         'title': 'EGW',
-        'img': 'assets/images/egw.png',
+        'img': 'assets/Images/egw.png',
         'onTap': () => Navigator.push(
           context,
           MaterialPageRoute(builder: (c) => const EGWLibraryScreen()),
@@ -762,7 +802,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       },
       {
         'title': 'Devotionals',
-        'img': 'assets/images/sermons.png',
+        'img': 'assets/Images/sermons.png',
         'onTap': () => Navigator.push(
           context,
           MaterialPageRoute(builder: (c) => const DevotionalsLibraryScreen()),
@@ -799,43 +839,64 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   ) {
     return GestureDetector(
       onTap: onTap,
-      child: Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(20),
-          image: DecorationImage(
-            image: AssetImage(imagePath),
-            fit: BoxFit.cover,
-          ),
-        ),
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Colors.transparent, Colors.black.withOpacity(0.7)],
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: Image.asset(
+                imagePath,
+                fit: BoxFit.cover,
+                errorBuilder: (context, error, stackTrace) {
+                  return Container(
+                    color: Colors.blueGrey[700],
+                    alignment: Alignment.center,
+                    child: const Icon(
+                      Icons.broken_image_outlined,
+                      color: Colors.white70,
+                      size: 34,
+                    ),
+                  );
+                },
+              ),
             ),
-          ),
-          padding: const EdgeInsets.all(16),
-          alignment: Alignment.bottomLeft,
-          child: Text(
-            title,
-            style: const TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.bold,
-              fontSize: 16,
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Colors.transparent, Colors.black.withOpacity(0.7)],
+                  ),
+                ),
+              ),
             ),
-          ),
+            Positioned(
+              left: 16,
+              right: 16,
+              bottom: 16,
+              child: Text(
+                title,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildHymnalTile(BuildContext context) {
+  Widget _buildMissionQuarterlyTile(BuildContext context) {
     return InkWell(
       onTap: () => Navigator.push(
         context,
-        MaterialPageRoute(builder: (c) => const HymnalScreen()),
+        MaterialPageRoute(
+          builder: (c) => const MissionQuarterlyLibraryScreen(),
+        ),
       ),
       child: Container(
         padding: const EdgeInsets.all(20),
@@ -845,10 +906,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         ),
         child: const Row(
           children: [
-            Icon(Icons.music_note, color: Colors.white),
+            Icon(Icons.public, color: Colors.white),
             SizedBox(width: 16),
             Text(
-              "SDA Hymnal",
+              "Mission Quarterly",
               style: TextStyle(
                 color: Colors.white,
                 fontWeight: FontWeight.bold,
@@ -856,12 +917,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               ),
             ),
             Spacer(),
-            Icon(Icons.play_circle_outline, color: Colors.white70),
+            Icon(Icons.arrow_forward_ios, color: Colors.white70, size: 16),
           ],
         ),
       ),
     );
   }
+
   Widget _buildAliveInJesusTile(BuildContext context) {
     return InkWell(
       onTap: () => Navigator.push(
@@ -871,9 +933,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       child: Container(
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-          // Matches your Royal Navy branding (0xFF142042) 
+          // Matches your Royal Navy branding (0xFF142042)
           // or keep your specific deep blue: Color.fromARGB(255, 1, 14, 76)
-          color: const Color(0xFF142042), 
+          color: const Color(0xFF142042),
           borderRadius: BorderRadius.circular(20),
           boxShadow: [
             BoxShadow(
@@ -905,10 +967,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     "Alive in Jesus, Cornerstone, PowerPoints...", // UPDATED: Shows variety
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: Colors.white70,
-                      fontSize: 12,
-                    ),
+                    style: TextStyle(color: Colors.white70, fontSize: 12),
                   ),
                 ],
               ),
@@ -920,7 +979,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     );
   }
 
-// ✅ FIX: Robust Navigation Logic
+  // ✅ FIX: Robust Navigation Logic
   void _handleVerseNavigation(String reference) {
     debugPrint("Attempting to navigate to reference: $reference");
 
@@ -934,10 +993,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
       // 2. Get the ID required by your database (e.g., '1 John' -> '1JN')
       final String bookId = _getBookId(bookName);
-      
-      // 3. Construct the ID. 
+
+      // 3. Construct the ID.
       // NOTE: Ensure your BibleReaderScreen expects "1JN.3" format.
-      final String chapterId = "$bookId.$chapter"; 
+      final String chapterId = "$bookId.$chapter";
 
       debugPrint("Parsed successfully. Opening: $chapterId");
 
@@ -965,7 +1024,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   Map<String, dynamic>? parseBibleReference(String reference) {
     try {
       final cleanRef = reference.trim();
-      
+
       // Regex to separate:
       // Group 1: Book Name (Letters, spaces, optional starting numbers)
       // Group 2: Chapter (Digits)
@@ -983,11 +1042,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         if (book == "Psalm") book = "Psalms";
         if (book == "Songs" || book == "Song") book = "Song of Solomon";
 
-        return {
-          'book': book,
-          'chapter': chapter,
-          'verse': verse,
-        };
+        return {'book': book, 'chapter': chapter, 'verse': verse};
       }
       return null;
     } catch (e) {
@@ -1002,34 +1057,90 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
     // Map Full English Names -> Database IDs (e.g. "Philippians" -> "Phil")
     final map = {
-      'Genesis': 'Gen', 'Exodus': 'Exod', 'Leviticus': 'Lev', 'Numbers': 'Num', 'Deuteronomy': 'Deut',
-      'Joshua': 'Josh', 'Judges': 'Judg', 'Ruth': 'Ruth', '1 Samuel': '1Sam', '2 Samuel': '2Sam',
-      '1 Kings': '1Kgs', '2 Kings': '2Kgs', '1 Chronicles': '1Chr', '2 Chronicles': '2Chr',
-      'Ezra': 'Ezra', 'Nehemiah': 'Neh', 'Esther': 'Esth', 'Job': 'Job',
-      'Psalms': 'Ps', 'Psalm': 'Ps', 'Proverbs': 'Prov', 'Ecclesiastes': 'Eccl',
-      'Song of Solomon': 'Song', 'Isaiah': 'Isa', 'Jeremiah': 'Jer', 'Lamentations': 'Lam',
-      'Ezekiel': 'Ezek', 'Daniel': 'Dan', 'Hosea': 'Hos', 'Joel': 'Joel', 'Amos': 'Amos',
-      'Obadiah': 'Obad', 'Jonah': 'Jonah', 'Micah': 'Mic', 'Nahum': 'Nah', 'Habakkuk': 'Hab',
-      'Zephaniah': 'Zeph', 'Haggai': 'Hag', 'Zechariah': 'Zech', 'Malachi': 'Mal',
-      'Matthew': 'Matt', 'Mark': 'Mark', 'Luke': 'Luke', 'John': 'John', 'Acts': 'Acts',
-      'Romans': 'Rom', '1 Corinthians': '1Cor', '2 Corinthians': '2Cor', 'Galatians': 'Gal',
-      'Ephesians': 'Eph', 'Philippians': 'Phil', 'Colossians': 'Col', '1 Thessalonians': '1Thess',
-      '2 Thessalonians': '2Thess', '1 Timothy': '1Tim', '2 Timothy': '2Tim', 'Titus': 'Titus',
-      'Philemon': 'Phlm', 'Hebrews': 'Heb', 'James': 'Jas', '1 Peter': '1Pet', '2 Peter': '2Pet',
-      '1 John': '1John', '2 John': '2John', '3 John': '3John', 'Jude': 'Jude', 'Revelation': 'Rev',
+      'Genesis': 'Gen',
+      'Exodus': 'Exod',
+      'Leviticus': 'Lev',
+      'Numbers': 'Num',
+      'Deuteronomy': 'Deut',
+      'Joshua': 'Josh',
+      'Judges': 'Judg',
+      'Ruth': 'Ruth',
+      '1 Samuel': '1Sam',
+      '2 Samuel': '2Sam',
+      '1 Kings': '1Kgs',
+      '2 Kings': '2Kgs',
+      '1 Chronicles': '1Chr',
+      '2 Chronicles': '2Chr',
+      'Ezra': 'Ezra',
+      'Nehemiah': 'Neh',
+      'Esther': 'Esth',
+      'Job': 'Job',
+      'Psalms': 'Ps',
+      'Psalm': 'Ps',
+      'Proverbs': 'Prov',
+      'Ecclesiastes': 'Eccl',
+      'Song of Solomon': 'Song',
+      'Isaiah': 'Isa',
+      'Jeremiah': 'Jer',
+      'Lamentations': 'Lam',
+      'Ezekiel': 'Ezek',
+      'Daniel': 'Dan',
+      'Hosea': 'Hos',
+      'Joel': 'Joel',
+      'Amos': 'Amos',
+      'Obadiah': 'Obad',
+      'Jonah': 'Jonah',
+      'Micah': 'Mic',
+      'Nahum': 'Nah',
+      'Habakkuk': 'Hab',
+      'Zephaniah': 'Zeph',
+      'Haggai': 'Hag',
+      'Zechariah': 'Zech',
+      'Malachi': 'Mal',
+      'Matthew': 'Matt',
+      'Mark': 'Mark',
+      'Luke': 'Luke',
+      'John': 'John',
+      'Acts': 'Acts',
+      'Romans': 'Rom',
+      '1 Corinthians': '1Cor',
+      '2 Corinthians': '2Cor',
+      'Galatians': 'Gal',
+      'Ephesians': 'Eph',
+      'Philippians': 'Phil',
+      'Colossians': 'Col',
+      '1 Thessalonians': '1Thess',
+      '2 Thessalonians': '2Thess',
+      '1 Timothy': '1Tim',
+      '2 Timothy': '2Tim',
+      'Titus': 'Titus',
+      'Philemon': 'Phlm',
+      'Hebrews': 'Heb',
+      'James': 'Jas',
+      '1 Peter': '1Pet',
+      '2 Peter': '2Pet',
+      '1 John': '1John',
+      '2 John': '2John',
+      '3 John': '3John',
+      'Jude': 'Jude',
+      'Revelation': 'Rev',
     };
 
     // Return the mapped ID, or title-case the input if not found (fallback)
-    return map[name] ?? (name.length > 1 ? name[0].toUpperCase() + name.substring(1) : name);
+    return map[name] ??
+        (name.length > 1 ? name[0].toUpperCase() + name.substring(1) : name);
   }
 }
+
 class _SectionLabel extends StatelessWidget {
   final String label;
   const _SectionLabel({required this.label});
 
   @override
   Widget build(BuildContext context) {
-    final textColor = Theme.of(context).brightness == Brightness.dark ? Colors.grey[400] : Colors.grey[400];
+    final textColor = Theme.of(context).brightness == Brightness.dark
+        ? Colors.grey[400]
+        : Colors.grey[400];
     return Text(
       label,
       style: TextStyle(

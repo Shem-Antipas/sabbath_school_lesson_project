@@ -3,13 +3,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:just_audio_background/just_audio_background.dart';
+import 'package:intl/intl.dart';
+import 'dart:async';
 
 // --- IMPORTS ---
-import 'screens/main_navigation.dart';
+import 'screens/splash_screen.dart';
 import 'providers/theme_provider.dart';
 import 'utils/update_checker.dart';
 import 'services/mpesa_service.dart'; // ✅ 1. ADD THIS IMPORT
+import 'services/notification_service.dart';
 import 'package:hive_flutter/hive_flutter.dart';
+import 'providers/data_providers.dart';
+import 'screens/main_navigation.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -54,6 +59,16 @@ void main() async {
     print("❌ M-Pesa Init Error: $e");
   }
 
+  try {
+    print("🔔 Initializing Notifications...");
+    final notificationService = NotificationService();
+    await notificationService.init();
+    await notificationService.resyncReminderFromStorage();
+    print("✅ Notifications Initialized");
+  } catch (e) {
+    print("❌ Notification Init Error: $e");
+  }
+
   print("🏁 Running App...");
   runApp(const ProviderScope(child: MyApp()));
 }
@@ -66,14 +81,139 @@ class MyApp extends ConsumerStatefulWidget {
 }
 
 class _MyAppState extends ConsumerState<MyApp> {
+  final GlobalKey<NavigatorState> _rootNavigatorKey =
+      GlobalKey<NavigatorState>();
+  StreamSubscription<String?>? _notificationTapSub;
+  bool _isHandlingNotificationTap = false;
+
   @override
   void initState() {
     super.initState();
+
+    _notificationTapSub = NotificationService().notificationTapStream.listen((
+      payload,
+    ) {
+      if (payload == 'open_app') {
+        _openAppHome();
+        return;
+      }
+      if (payload == null ||
+          payload.isEmpty ||
+          payload == 'open_today_lesson') {
+        _openTodayLessonFromReminderTap();
+      }
+    });
 
     // Trigger the "What's New" Dialog after the first frame
     WidgetsBinding.instance.addPostFrameCallback((_) {
       UpdateChecker.checkAndShowUpdate(context);
     });
+  }
+
+  @override
+  void dispose() {
+    _notificationTapSub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _openTodayLessonFromReminderTap() async {
+    if (_isHandlingNotificationTap) return;
+    _isHandlingNotificationTap = true;
+
+    try {
+      final quarterlies = await ref.read(quarterlyListProvider.future);
+      if (quarterlies.isEmpty) return;
+
+      final currentQuarterly = quarterlies.first;
+      final lessons = await ref.read(
+        lessonListProvider(currentQuarterly.id).future,
+      );
+      if (lessons.isEmpty) return;
+
+      final DateTime now = DateTime.now();
+      final DateTime today = DateTime(now.year, now.month, now.day);
+      final DateFormat dateFormat = DateFormat("dd/MM/yyyy");
+
+      dynamic matchedLesson;
+
+      for (final lesson in lessons) {
+        try {
+          final DateTime start = dateFormat.parse(lesson.startDate);
+          final DateTime end = dateFormat.parse(lesson.endDate);
+          if ((today.isAtSameMomentAs(start) || today.isAfter(start)) &&
+              (today.isAtSameMomentAs(end) || today.isBefore(end))) {
+            matchedLesson = lesson;
+            break;
+          }
+        } catch (_) {}
+      }
+
+      final navigator = _rootNavigatorKey.currentState;
+      if (navigator == null) return;
+
+      if (matchedLesson == null) {
+        navigator.pushAndRemoveUntil(
+          MaterialPageRoute(
+            builder: (_) => const MainNavigation(initialIndex: 3),
+          ),
+          (route) => false,
+        );
+        return;
+      }
+
+      final DateTime lessonStart = dateFormat.parse(matchedLesson.startDate);
+      final int dayDifference = today.difference(lessonStart).inDays;
+      int dayIndex = dayDifference + 1;
+      if (dayIndex < 1) dayIndex = 1;
+      if (dayIndex > 7) dayIndex = 7;
+      final String dayString = dayIndex.toString().padLeft(2, '0');
+
+      String cleanQId = currentQuarterly.id.replaceAll('quarterlies/', '');
+      if (!cleanQId.startsWith('en/') && !cleanQId.startsWith('sw/')) {
+        final lang = ref.read(languageProvider);
+        cleanQId = "$lang/$cleanQId";
+      }
+
+      String lessonIndex = matchedLesson.id;
+      if (lessonIndex.contains('/')) {
+        lessonIndex = lessonIndex.split('/').last;
+      }
+
+      final targetReadId = "$cleanQId/$lessonIndex/$dayString";
+
+      navigator.pushAndRemoveUntil(
+        MaterialPageRoute(
+          builder: (_) => MainNavigation(
+            initialIndex: 3,
+            initialLessonIndex: targetReadId,
+            initialLessonTitle: matchedLesson.title,
+          ),
+        ),
+        (route) => false,
+      );
+    } catch (e) {
+      debugPrint("Reminder navigation error: $e");
+      final navigator = _rootNavigatorKey.currentState;
+      if (navigator != null) {
+        navigator.pushAndRemoveUntil(
+          MaterialPageRoute(
+            builder: (_) => const MainNavigation(initialIndex: 0),
+          ),
+          (route) => false,
+        );
+      }
+    } finally {
+      _isHandlingNotificationTap = false;
+    }
+  }
+
+  void _openAppHome() {
+    final navigator = _rootNavigatorKey.currentState;
+    if (navigator == null) return;
+    navigator.pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const MainNavigation(initialIndex: 0)),
+      (route) => false,
+    );
   }
 
   @override
@@ -84,6 +224,7 @@ class _MyAppState extends ConsumerState<MyApp> {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'Advent Study Hub',
+      navigatorKey: _rootNavigatorKey,
 
       // Firebase Analytics tracking
       navigatorObservers: [
@@ -117,7 +258,7 @@ class _MyAppState extends ConsumerState<MyApp> {
       ),
 
       themeMode: themeMode,
-      home: const MainNavigation(),
+      home: const SplashScreen(),
     );
   }
 }
