@@ -9,6 +9,7 @@ import 'package:flutter_tts/flutter_tts.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../providers/devotional_provider.dart';
 import '../services/egw_api_service.dart';
+import '../services/tts_voice_service.dart';
 import '../widgets/skeleton_loader.dart';
 
 // --- MODEL FOR HIGHLIGHTS ---
@@ -133,7 +134,7 @@ class _DevotionalReaderScreenState
 
   // ✅ INITIALIZE TTS ENGINE
   Future<void> _initTts() async {
-    await flutterTts.setLanguage("en-US");
+    await TtsVoiceService.configureBestVoice(flutterTts, languageCode: "en-US");
     await flutterTts.setPitch(1.0);
     await flutterTts.setSpeechRate(_speechRate);
     await flutterTts.awaitSpeakCompletion(true);

@@ -6,6 +6,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import '../providers/data_providers.dart';
 import '../models/lesson_content.dart';
 import '../widgets/skeleton_loader.dart';
+import '../widgets/vertical_reading_progress_bar.dart';
 
 class AliveInJesusReaderScreen extends ConsumerStatefulWidget {
   final String lessonId;
@@ -28,6 +29,62 @@ class _AliveInJesusReaderScreenState
     extends ConsumerState<AliveInJesusReaderScreen> {
   bool _forcePdfMode = false;
   bool _forceTextMode = false;
+  final ScrollController _textScrollController = ScrollController();
+  final ValueNotifier<double> _readingProgressNotifier = ValueNotifier(0.0);
+  int _pdfCurrentPage = 0;
+  int _pdfTotalPages = 0;
+  String? _lastProgressKey;
+
+  @override
+  void initState() {
+    super.initState();
+    _textScrollController.addListener(_updateTextProgress);
+  }
+
+  @override
+  void dispose() {
+    _textScrollController.removeListener(_updateTextProgress);
+    _textScrollController.dispose();
+    _readingProgressNotifier.dispose();
+    super.dispose();
+  }
+
+  void _updateTextProgress() {
+    if (!_textScrollController.hasClients) return;
+    final max = _textScrollController.position.maxScrollExtent;
+    final offset = _textScrollController.offset.clamp(0.0, max);
+    final progress = max <= 0 ? 1.0 : (offset / max);
+    _readingProgressNotifier.value = progress.clamp(0.0, 1.0);
+  }
+
+  void _resetTextProgress() {
+    _readingProgressNotifier.value = 0.0;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _updateTextProgress();
+    });
+  }
+
+  void _resetTextProgressIfNeeded(String key) {
+    if (_lastProgressKey == key) return;
+    _lastProgressKey = key;
+    _resetTextProgress();
+  }
+
+  void _updatePdfProgress(int? page, int? totalPages) {
+    final total = (totalPages ?? _pdfTotalPages).clamp(0, 10000);
+    final current = (page ?? _pdfCurrentPage).clamp(0, 10000);
+    if (!mounted) return;
+    setState(() {
+      _pdfTotalPages = total;
+      _pdfCurrentPage = current;
+      if (_pdfTotalPages <= 0) {
+        _readingProgressNotifier.value = 0.0;
+      } else {
+        _readingProgressNotifier.value =
+            ((_pdfCurrentPage + 1) / _pdfTotalPages).clamp(0.0, 1.0);
+      }
+    });
+  }
 
   bool _isDayOrSegmentRequest(String lessonId) {
     final parts = lessonId.split('/').where((e) => e.isNotEmpty).toList();
@@ -203,9 +260,11 @@ class _AliveInJesusReaderScreenState
                       if (_forcePdfMode) {
                         _forcePdfMode = false;
                         _forceTextMode = true;
+                        _resetTextProgress();
                       } else {
                         _forcePdfMode = true;
                         _forceTextMode = false;
+                        _readingProgressNotifier.value = 0.0;
                       }
                     });
                   },
@@ -253,6 +312,9 @@ class _AliveInJesusReaderScreenState
 
           if (_forceTextMode) {
             if (preferReaderForDeepRequest) {
+              _resetTextProgressIfNeeded(
+                "text|${widget.lessonId}|${effectiveContent.date ?? ''}",
+              );
               return _buildReaderView(effectiveContent, primaryColor);
             }
             if (hasDays) {
@@ -263,12 +325,18 @@ class _AliveInJesusReaderScreenState
               );
             }
             if (hasText) {
+              _resetTextProgressIfNeeded(
+                "text|${widget.lessonId}|${effectiveContent.date ?? ''}",
+              );
               return _buildReaderView(effectiveContent, primaryColor);
             }
             return _buildNoTextFallback();
           }
 
           if (preferReaderForDeepRequest) {
+            _resetTextProgressIfNeeded(
+              "text|${widget.lessonId}|${effectiveContent.date ?? ''}",
+            );
             return _buildReaderView(effectiveContent, primaryColor);
           }
 
@@ -281,6 +349,9 @@ class _AliveInJesusReaderScreenState
           }
 
           if (hasText) {
+            _resetTextProgressIfNeeded(
+              "text|${widget.lessonId}|${effectiveContent.date ?? ''}",
+            );
             return _buildReaderView(effectiveContent, primaryColor);
           }
 
@@ -322,78 +393,103 @@ class _AliveInJesusReaderScreenState
         ? colorScheme.onSurface.withValues(alpha: 0.85)
         : colorScheme.onSurface;
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.only(bottom: 50),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (content.cover != null && content.cover!.startsWith('http'))
-            CachedNetworkImage(
-              imageUrl: content.cover!,
-              width: double.infinity,
-              height: 220,
-              fit: BoxFit.cover,
-              placeholder: (c, u) =>
-                  Container(color: colorScheme.surfaceContainerHighest),
-              errorWidget: (c, u, e) => const SizedBox.shrink(),
-            ),
-
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 24),
-            child: Column(
-              children: [
-                Text(
-                  content.title ?? widget.title,
-                  textAlign: TextAlign.center,
-                  style: textTheme.headlineSmall?.copyWith(
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                  ),
+    return Stack(
+      children: [
+        SingleChildScrollView(
+          controller: _textScrollController,
+          padding: const EdgeInsets.only(bottom: 50),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (content.cover != null && content.cover!.startsWith('http'))
+                CachedNetworkImage(
+                  imageUrl: content.cover!,
+                  width: double.infinity,
+                  height: 220,
+                  fit: BoxFit.cover,
+                  placeholder: (c, u) =>
+                      Container(color: colorScheme.surfaceContainerHighest),
+                  errorWidget: (c, u, e) => const SizedBox.shrink(),
                 ),
-                const SizedBox(height: 10),
-                if (content.date != null && content.date!.isNotEmpty)
-                  Text(
-                    content.date!,
-                    style: TextStyle(
-                      color: colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
 
-                const Divider(height: 30),
-
-                Html(
-                  data: content.content ?? "",
-                  style: {
-                    "body": Style(
-                      fontSize: FontSize(18.0),
-                      lineHeight: const LineHeight(1.6),
-                      color: bodyColor,
-                      padding: HtmlPaddings.zero,
-                      margin: Margins.zero,
-                    ),
-                    "h1": Style(color: primaryColor, fontSize: FontSize(22)),
-                    "h2": Style(
-                      color: primaryColor,
-                      fontSize: FontSize(20),
-                      margin: Margins.only(top: 20),
-                    ),
-                    "blockquote": Style(
-                      backgroundColor: isDark
-                          ? colorScheme.surfaceContainerHigh
-                          : colorScheme.surfaceContainerLowest,
-                      padding: HtmlPaddings.all(12),
-                      border: Border(
-                        left: BorderSide(color: primaryColor, width: 4),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20.0,
+                  vertical: 24,
+                ),
+                child: Column(
+                  children: [
+                    Text(
+                      content.title ?? widget.title,
+                      textAlign: TextAlign.center,
+                      style: textTheme.headlineSmall?.copyWith(
+                        fontSize: 24,
+                        fontWeight: FontWeight.bold,
                       ),
                     ),
-                  },
+                    const SizedBox(height: 10),
+                    if (content.date != null && content.date!.isNotEmpty)
+                      Text(
+                        content.date!,
+                        style: TextStyle(
+                          color: colorScheme.onSurfaceVariant,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+
+                    const Divider(height: 30),
+
+                    Html(
+                      data: content.content ?? "",
+                      style: {
+                        "body": Style(
+                          fontSize: FontSize(18.0),
+                          lineHeight: const LineHeight(1.6),
+                          color: bodyColor,
+                          padding: HtmlPaddings.zero,
+                          margin: Margins.zero,
+                        ),
+                        "h1": Style(
+                          color: primaryColor,
+                          fontSize: FontSize(22),
+                        ),
+                        "h2": Style(
+                          color: primaryColor,
+                          fontSize: FontSize(20),
+                          margin: Margins.only(top: 20),
+                        ),
+                        "blockquote": Style(
+                          backgroundColor: isDark
+                              ? colorScheme.surfaceContainerHigh
+                              : colorScheme.surfaceContainerLowest,
+                          padding: HtmlPaddings.all(12),
+                          border: Border(
+                            left: BorderSide(color: primaryColor, width: 4),
+                          ),
+                        ),
+                      },
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
-      ),
+        ),
+        Positioned(
+          right: 2,
+          top: 0,
+          bottom: 0,
+          child: ValueListenableBuilder<double>(
+            valueListenable: _readingProgressNotifier,
+            builder: (context, progress, _) {
+              return VerticalReadingProgressBar(
+                progress: progress,
+                color: Theme.of(context).colorScheme.primary,
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 
@@ -449,16 +545,38 @@ class _AliveInJesusReaderScreenState
       return _buildNoTextFallback();
     }
 
-    return const PDF(
-      enableSwipe: true,
-      swipeHorizontal: false,
-      autoSpacing: true,
-      pageFling: true,
-    ).fromUrl(
-      url,
-      placeholder: (progress) =>
-          Center(child: Text('Loading PDF: ${progress.toStringAsFixed(0)}%')),
-      errorWidget: (error) => const Center(child: Text("Could not load PDF.")),
+    return Stack(
+      children: [
+        PDF(
+          enableSwipe: true,
+          swipeHorizontal: false,
+          autoSpacing: true,
+          pageFling: true,
+          onRender: (pages) => _updatePdfProgress(0, pages),
+          onPageChanged: (page, total) => _updatePdfProgress(page, total),
+        ).fromUrl(
+          url,
+          placeholder: (progress) => Center(
+            child: Text('Loading PDF: ${progress.toStringAsFixed(0)}%'),
+          ),
+          errorWidget: (error) =>
+              const Center(child: Text("Could not load PDF.")),
+        ),
+        Positioned(
+          right: 2,
+          top: 0,
+          bottom: 0,
+          child: ValueListenableBuilder<double>(
+            valueListenable: _readingProgressNotifier,
+            builder: (context, progress, _) {
+              return VerticalReadingProgressBar(
+                progress: progress,
+                color: Theme.of(context).colorScheme.primary,
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 

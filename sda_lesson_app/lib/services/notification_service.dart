@@ -104,12 +104,50 @@ class NotificationService {
     final offset = now.timeZoneOffset;
     final candidates = <String>{};
 
+    void addOffsetCandidates(String raw) {
+      final normalized = raw.replaceAll(' ', '');
+      final match = RegExp(
+        r'(?:UTC|GMT)?([+-])(\d{1,2})(?::?(\d{2}))?$',
+        caseSensitive: false,
+      ).firstMatch(normalized);
+      if (match == null) return;
+      final sign = match.group(1)!;
+      final hour = int.tryParse(match.group(2) ?? '');
+      final minute = int.tryParse(match.group(3) ?? '0') ?? 0;
+      if (hour == null) return;
+
+      if (minute == 0) {
+        final etcSign = sign == '+' ? '-' : '+';
+        candidates.add('Etc/GMT$etcSign$hour');
+      }
+
+      if (sign == '+' && hour == 3 && minute == 0) {
+        candidates.add('Africa/Nairobi');
+      }
+      if (sign == '+' && hour == 2 && minute == 0) {
+        candidates.add('Africa/Cairo');
+      }
+      if (sign == '+' && hour == 1 && minute == 0) {
+        candidates.add('Europe/Berlin');
+      }
+      if (sign == '-' && hour == 5 && minute == 0) {
+        candidates.add('America/New_York');
+      }
+      if (sign == '-' && hour == 6 && minute == 0) {
+        candidates.add('America/Chicago');
+      }
+      if (sign == '-' && hour == 8 && minute == 0) {
+        candidates.add('America/Los_Angeles');
+      }
+    }
+
     try {
       final dynamic locationName = await FlutterTimezone.getLocalTimezone();
       final name = locationName.toString().trim();
       if (name.isNotEmpty) {
         candidates.add(name);
         candidates.add(name.replaceAll(' ', '_'));
+        addOffsetCandidates(name);
       }
     } catch (e) {
       debugPrint("Could not get plugin timezone name: $e");
@@ -119,6 +157,23 @@ class NotificationService {
     if (deviceTzName.isNotEmpty) {
       candidates.add(deviceTzName);
       candidates.add(deviceTzName.replaceAll(' ', '_'));
+      addOffsetCandidates(deviceTzName);
+    }
+
+    final tzAbbrevMap = <String, String>{
+      'EAT': 'Africa/Nairobi',
+      'UTC': 'UTC',
+      'GMT': 'Etc/UTC',
+      'CET': 'Europe/Berlin',
+      'EET': 'Europe/Athens',
+      'EST': 'America/New_York',
+      'CST': 'America/Chicago',
+      'MST': 'America/Denver',
+      'PST': 'America/Los_Angeles',
+    };
+    final mappedByAbbrev = tzAbbrevMap[deviceTzName.toUpperCase()];
+    if (mappedByAbbrev != null) {
+      candidates.add(mappedByAbbrev);
     }
 
     final int offsetHours = offset.inMinutes ~/ 60;
@@ -247,6 +302,10 @@ class NotificationService {
     // Replace any previous reminder with same id.
     await flutterLocalNotificationsPlugin.cancel(id: id);
 
+    final fln.AndroidScheduleMode primaryScheduleMode = useExact
+        ? fln.AndroidScheduleMode.exactAllowWhileIdle
+        : fln.AndroidScheduleMode.alarmClock;
+
     try {
       await flutterLocalNotificationsPlugin.zonedSchedule(
         id: id,
@@ -255,13 +314,11 @@ class NotificationService {
         scheduledDate: scheduledDate,
         notificationDetails: notificationDetails,
         payload: payload,
-        androidScheduleMode: useExact
-            ? fln.AndroidScheduleMode.exactAllowWhileIdle
-            : fln.AndroidScheduleMode.inexactAllowWhileIdle,
+        androidScheduleMode: primaryScheduleMode,
         matchDateTimeComponents: fln.DateTimeComponents.time,
       );
     } catch (e) {
-      debugPrint('Exact reminder scheduling failed, retrying inexact: $e');
+      debugPrint('Primary reminder scheduling failed, retrying inexact: $e');
       await flutterLocalNotificationsPlugin.zonedSchedule(
         id: id,
         title: title,
@@ -277,7 +334,7 @@ class NotificationService {
     await debugDumpPendingReminders();
     debugPrint(
       "Scheduled daily notification for ${time.hour}:${time.minute}. "
-      "Next: $scheduledDate (exact=$useExact, tz=$_resolvedTzName)",
+      "Next: $scheduledDate (exact=$useExact, mode=$primaryScheduleMode, tz=$_resolvedTzName)",
     );
   }
 

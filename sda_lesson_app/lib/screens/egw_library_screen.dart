@@ -26,6 +26,7 @@ class EGWLibraryScreen extends ConsumerStatefulWidget {
 class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
   final EgwApiService _apiService = EgwApiService();
   static const String _egwManifestPrefix = 'egw_download_manifest_';
+  static const String _egwLibraryCacheKey = 'egw_library_books_en_v1';
 
   List<BookMeta> _allBooks = [];
   bool _isLoading = true;
@@ -40,7 +41,68 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
   void initState() {
     super.initState();
     _loadDownloadedStatus();
+    _loadLibraryFromCache();
     _fetchLibrary();
+  }
+
+  Future<void> _loadLibraryFromCache() async {
+    try {
+      final Box cacheBox = await Hive.openBox('devotionals_cache');
+      final dynamic raw = cacheBox.get(_egwLibraryCacheKey);
+      if (raw == null) return;
+
+      List<dynamic> decoded = [];
+      if (raw is String) {
+        final parsed = jsonDecode(raw);
+        if (parsed is List) decoded = parsed;
+      } else if (raw is List) {
+        decoded = raw;
+      }
+
+      if (decoded.isEmpty || !mounted) return;
+
+      final mapped = decoded
+          .whereType<Map>()
+          .map((item) => _mapApiBookToMeta(Map<String, dynamic>.from(item)))
+          .toList();
+
+      if (mapped.isEmpty) return;
+
+      setState(() {
+        _allBooks = mapped;
+        _isLoading = false;
+      });
+      Future.microtask(() => _warmUpCoverAssets(mapped));
+    } catch (_) {
+      // Use network fallback silently if cache parsing fails.
+    }
+  }
+
+  BookMeta _mapApiBookToMeta(Map<String, dynamic> json) {
+    final String code = (json['code'] ?? '').toString();
+    final String coverPath = "assets/Images/egw/$code.jpg";
+    return BookMeta(
+      id: json['book_id'].toString(),
+      title: (json['title'] ?? 'Unknown Title').toString(),
+      author: "Ellen G. White",
+      coverImage: coverPath,
+      filePath: "",
+      tags: [code],
+    );
+  }
+
+  Future<void> _warmUpCoverAssets(List<BookMeta> books) async {
+    if (!mounted || books.isEmpty) return;
+    final seen = <String>{};
+    for (final book in books) {
+      if (book.coverImage.isEmpty || seen.contains(book.coverImage)) continue;
+      seen.add(book.coverImage);
+      try {
+        await precacheImage(AssetImage(book.coverImage), context);
+      } catch (_) {
+        // Ignore invalid/missing cover assets; fallback tile UI handles this.
+      }
+    }
   }
 
   Future<void> _loadDownloadedStatus() async {
@@ -174,41 +236,41 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
 
   /// 📡 Fetch Books from API and convert to BookMeta
   Future<void> _fetchLibrary() async {
-    setState(() => _isLoading = true);
+    if (_allBooks.isEmpty) {
+      setState(() => _isLoading = true);
+    }
 
     try {
-      // 1. Fetch from API
-      // This uses the "Allowlist" filter we added to the service
-      final List<dynamic> apiBooks = await _apiService.fetchBooks();
+      final List<dynamic> apiBooks = await _apiService.fetchBooks().timeout(
+        const Duration(seconds: 20),
+      );
 
-      // 2. Convert JSON to BookMeta
-      List<BookMeta> mappedBooks = apiBooks.map((json) {
-        String code = json['code'] ?? '';
+      if (apiBooks.isNotEmpty) {
+        final Box cacheBox = await Hive.openBox('devotionals_cache');
+        await cacheBox.put(_egwLibraryCacheKey, jsonEncode(apiBooks));
+      }
 
-        // Map 'code' to local asset image if available
-        // Ensure you have images like 'assets/Images/egw/SC.jpg'
-        String coverPath = "assets/Images/egw/$code.jpg";
-
-        return BookMeta(
-          id: json['book_id'].toString(), // ✅ API ID
-          title: json['title'] ?? 'Unknown Title',
-          author: "Ellen G. White",
-          coverImage: coverPath,
-          // ✅ EMPTY filePath tells DetailScreen to use API fetching
-          filePath: "",
-          tags: [code],
-        );
-      }).toList();
+      final List<BookMeta> mappedBooks = apiBooks
+          .whereType<Map>()
+          .map((json) => _mapApiBookToMeta(Map<String, dynamic>.from(json)))
+          .toList();
 
       if (mounted) {
         setState(() {
-          _allBooks = mappedBooks;
+          if (mappedBooks.isNotEmpty) {
+            _allBooks = mappedBooks;
+          }
           _isLoading = false;
         });
+        if (mappedBooks.isNotEmpty) {
+          Future.microtask(() => _warmUpCoverAssets(mappedBooks));
+        }
       }
     } catch (e) {
       debugPrint("Error fetching library: $e");
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted && _allBooks.isEmpty) {
+        setState(() => _isLoading = false);
+      }
     }
   }
 

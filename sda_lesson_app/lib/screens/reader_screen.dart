@@ -15,6 +15,8 @@ import '../services/bible_api_service.dart';
 import 'package:flutter/services.dart';
 import 'package:sda_lesson_app/utils/bible_reference_parser.dart';
 import '../widgets/skeleton_loader.dart';
+import '../widgets/vertical_reading_progress_bar.dart';
+import '../services/tts_voice_service.dart';
 // --- STATE PROVIDERS ---
 
 final textSizeProvider = StateProvider<double>((ref) => 18.0);
@@ -62,6 +64,8 @@ class ReaderScreen extends ConsumerStatefulWidget {
 
 class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   final ScrollController _scrollController = ScrollController();
+  final ValueNotifier<double> _readingProgressNotifier = ValueNotifier(0.0);
+  String? _lastProgressKey;
 
   // ✅ AUDIO PLAYER VARIABLES
   final FlutterTts flutterTts = FlutterTts();
@@ -80,18 +84,42 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   void initState() {
     super.initState();
     _initTts();
+    _scrollController.addListener(_updateReadingProgress);
   }
 
   @override
   void dispose() {
+    _scrollController.removeListener(_updateReadingProgress);
     _scrollController.dispose();
+    _readingProgressNotifier.dispose();
     flutterTts.stop();
     super.dispose();
   }
 
+  void _updateReadingProgress() {
+    if (!_scrollController.hasClients) return;
+    final max = _scrollController.position.maxScrollExtent;
+    final offset = _scrollController.offset.clamp(0.0, max);
+    final progress = max <= 0 ? 1.0 : (offset / max);
+    _readingProgressNotifier.value = progress.clamp(0.0, 1.0);
+  }
+
+  void _resetReadingProgress() {
+    _readingProgressNotifier.value = 0.0;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _updateReadingProgress();
+    });
+  }
+
+  void _resetReadingProgressIfNeeded(String key) {
+    if (_lastProgressKey == key) return;
+    _lastProgressKey = key;
+    _resetReadingProgress();
+  }
+
   // ✅ INITIALIZE TTS ENGINE
   Future<void> _initTts() async {
-    await flutterTts.setLanguage("en-US");
+    await TtsVoiceService.configureBestVoice(flutterTts, languageCode: "en-US");
     await flutterTts.setPitch(1.0);
     await flutterTts.setSpeechRate(_speechRate);
 
@@ -413,6 +441,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final backgroundColor = isDark ? const Color(0xFF121212) : Colors.white;
+    final bool isEnglishLesson = ref.watch(languageProvider) == 'en';
 
     final List<String> pathSegments = widget.lessonIndex.split('/');
     final String parentIndex = pathSegments.length > 3
@@ -424,6 +453,14 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
     final asyncParentContent = ref.watch(lessonContentProvider(parentIndex));
     final bool isDesktop = MediaQuery.of(context).size.width > 900;
+
+    if (!isEnglishLesson && (_showAudioPlayer || _isSpeaking || _isPaused)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _stop();
+        }
+      });
+    }
 
     return asyncParentContent.when(
       data: (rawData) {
@@ -474,16 +511,19 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
             quarterlyId,
             isDesktop,
             asyncDayContent.value?.content,
+            isEnglishLesson,
           ),
 
           // ✅ MINI PLAYER WITH COVER IMAGE & DATA
-          bottomSheet: _buildMiniPlayer(
-            isDark,
-            activeDay,
-            coverImage,
-            daysList,
-            safeIndex,
-          ),
+          bottomSheet: isEnglishLesson
+              ? _buildMiniPlayer(
+                  isDark,
+                  activeDay,
+                  coverImage,
+                  daysList,
+                  safeIndex,
+                )
+              : null,
 
           bottomNavigationBar: _buildBottomNavigation(
             context,
@@ -504,7 +544,25 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                 ),
 
               Expanded(
-                child: _buildMainContent(ref, activeDay, coverImage, isDark),
+                child: Stack(
+                  children: [
+                    _buildMainContent(ref, activeDay, coverImage, isDark),
+                    Positioned(
+                      right: 2,
+                      top: 0,
+                      bottom: 0,
+                      child: ValueListenableBuilder<double>(
+                        valueListenable: _readingProgressNotifier,
+                        builder: (context, progress, _) {
+                          return VerticalReadingProgressBar(
+                            progress: progress,
+                            color: Theme.of(context).colorScheme.primary,
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
@@ -559,6 +617,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     String quarterlyId,
     bool isDesktop,
     String? contentToRead,
+    bool isEnglishLesson,
   ) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final popupBgColor = isDarkMode ? const Color(0xFF1F1F1F) : Colors.white;
@@ -600,13 +659,14 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
               ),
             ),
       actions: [
-        IconButton(
-          icon: const Icon(Icons.headphones, color: Colors.white),
-          tooltip: "Listen",
-          onPressed: () {
-            _prepareAudioPanel(activeDay, contentToRead);
-          },
-        ),
+        if (isEnglishLesson)
+          IconButton(
+            icon: const Icon(Icons.headphones, color: Colors.white),
+            tooltip: "Listen",
+            onPressed: () {
+              _prepareAudioPanel(activeDay, contentToRead);
+            },
+          ),
         IconButton(
           icon: const Icon(Icons.text_fields, color: Colors.white),
           tooltip: "Adjust Text Size",
@@ -812,6 +872,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
     // 1. If we are in "Single Page" mode, use the content passed directly
     if (forcedContent != null) {
+      _resetReadingProgressIfNeeded("forced|${widget.lessonIndex}");
       return contentBuilder(forcedContent, activeDay.date);
     }
 
@@ -840,6 +901,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
           _getApiBookId,
         );
 
+        _resetReadingProgressIfNeeded(
+          "day|${widget.lessonIndex}|${displayData.date ?? activeDay.date}",
+        );
         // 3. Pass the processed 'linkedContent' into your existing UI builder
         return contentBuilder(
           linkedContent,

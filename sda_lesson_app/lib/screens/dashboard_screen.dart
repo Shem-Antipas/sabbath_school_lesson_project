@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart'; // ✅ Added for Date Logic
+import 'dart:async';
 
 // --- SERVICES & PROVIDERS ---
 import '../services/daily_verse_service.dart';
@@ -42,10 +43,19 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   );
 
   bool _isLessonLoading = false;
+  DateTime _now = DateTime.now();
+  Timer? _clockTicker;
 
   @override
   void initState() {
     super.initState();
+    _clockTicker = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted) {
+        setState(() {
+          _now = DateTime.now();
+        });
+      }
+    });
 
     // 2. FETCH DATA AFTER FRAME LOADS
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -61,6 +71,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         });
       }
     });
+  }
+
+  @override
+  void dispose() {
+    _clockTicker?.cancel();
+    super.dispose();
   }
 
   // ✅ 2. NAVIGATION LOGIC (Uses _isLessonLoading)
@@ -184,20 +200,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   // SABBATH POPUP LOGIC
   // ---------------------------------------------------------------------------
   Future<void> _checkAndShowSabbathPopup() async {
+    if (!GreetingService.isSabbathTime()) return;
+
     final now = DateTime.now();
-
-    bool isSabbath = false;
-    if (now.weekday == DateTime.friday) {
-      if (now.hour > 18 || (now.hour == 18 && now.minute >= 30)) {
-        isSabbath = true;
-      }
-    } else if (now.weekday == DateTime.saturday) {
-      if (now.hour < 18 || (now.hour == 18 && now.minute < 30)) {
-        isSabbath = true;
-      }
-    }
-
-    if (!isSabbath) return;
 
     final prefs = await SharedPreferences.getInstance();
     const String sabbathKey = 'sabbath_last_shown_time';
@@ -222,6 +227,147 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       await prefs.setInt(sabbathKey, now.millisecondsSinceEpoch);
       _showSabbathDialog();
     }
+  }
+
+  Duration _timeUntilNextSabbathStart(DateTime now) {
+    final today = DateTime(now.year, now.month, now.day);
+    final int daysUntilFriday = (DateTime.friday - now.weekday + 7) % 7;
+    DateTime nextStart = today.add(Duration(days: daysUntilFriday));
+    nextStart = DateTime(
+      nextStart.year,
+      nextStart.month,
+      nextStart.day,
+      18,
+      30,
+    );
+
+    if (!nextStart.isAfter(now)) {
+      nextStart = nextStart.add(const Duration(days: 7));
+    }
+
+    return nextStart.difference(now);
+  }
+
+  Widget _buildSabbathCountdownCard(bool isDark) {
+    final bool isSabbathNow = GreetingService.isSabbathTime();
+    final end = GreetingService.sabbathEnd(_now);
+
+    late final String title;
+    late final String subtitle;
+    late final String countText;
+    late final IconData icon;
+
+    if (isSabbathNow) {
+      final remaining = end.difference(_now);
+      final hours = remaining.inHours;
+      final mins = remaining.inMinutes.remainder(60);
+      title = "Sabbath In Progress";
+      subtitle = "Friday 6:30 PM - Saturday 6:40 PM";
+      countText = "${hours}h ${mins}m left";
+      icon = Icons.nightlight_round;
+    } else {
+      final left = _timeUntilNextSabbathStart(_now);
+      final days = left.inDays;
+      final hours = left.inHours.remainder(24);
+      final mins = left.inMinutes.remainder(60);
+      title = "Countdown to Sabbath";
+      subtitle = "Starts Friday 6:30 PM";
+      countText =
+          "${days}d ${hours.toString().padLeft(2, '0')}h ${mins.toString().padLeft(2, '0')}m";
+      icon = Icons.schedule;
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        gradient: LinearGradient(
+          colors: isDark
+              ? [const Color(0xFF1D2533), const Color(0xFF111827)]
+              : [const Color(0xFFF7FAFF), const Color(0xFFEEF3FF)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        border: Border.all(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.08)
+              : const Color(0xFFCCD6F6),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.22 : 0.08),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.08)
+                  : const Color(0xFFDEE7FF),
+            ),
+            child: Icon(
+              icon,
+              size: 20,
+              color: isDark ? Colors.lightBlueAccent : const Color(0xFF3559C7),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 14,
+                    color: isDark ? Colors.white : const Color(0xFF1A2540),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: isDark ? Colors.grey[300] : Colors.grey[700],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.08)
+                  : Colors.white.withValues(alpha: 0.85),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              countText,
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 12,
+                color: isDark ? Colors.white : const Color(0xFF243B79),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   void _showSabbathDialog() {
@@ -347,8 +493,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final iconColor = isDark ? Colors.white : Colors.black87;
     final avatarBg = isDark ? Colors.grey[800] : Colors.grey[200];
 
-    final bool showSabbath = GreetingService.isSabbathTime();
-
     return Scaffold(
       backgroundColor: backgroundColor,
       body: CustomScrollView(
@@ -434,10 +578,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (showSabbath) ...[
-                    // const SabbathCard(),
-                  ],
-
+                  _buildSabbathCountdownCard(isDark),
+                  const SizedBox(height: 14),
                   _buildDailyVerseCard(todayVerse),
 
                   const SizedBox(height: 32),

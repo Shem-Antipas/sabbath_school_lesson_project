@@ -2,3 +2,5 @@
 -keep class com.ryanheise.audioservice.AudioService { *; }
 -keep class com.ryanheise.audioservice.MediaButtonReceiver { *; }
 
+# Keep local-notification receivers and related classes in release builds.
+-keep class com.dexterous.flutterlocalnotifications.** { *; }

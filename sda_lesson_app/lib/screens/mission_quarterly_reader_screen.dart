@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../models/mission_quarterly.dart';
 import '../services/mission_quarterly_service.dart';
 import '../widgets/skeleton_loader.dart';
+import '../widgets/vertical_reading_progress_bar.dart';
 
 class MissionQuarterlyReaderScreen extends StatefulWidget {
   final MissionQuarterlyIssue issue;
@@ -20,6 +21,8 @@ class _MissionQuarterlyReaderScreenState
   final MissionQuarterlyService _service = MissionQuarterlyService();
   Future<List<MissionQuarterlyTopic>>? _tocFuture;
   int _defaultPage = 0; // flutter_cached_pdfview uses zero-based default page
+  int _currentPage = 0;
+  int _totalPages = 0;
 
   Color _appBarBackground(BuildContext context) {
     return Theme.of(context).appBarTheme.backgroundColor ??
@@ -156,6 +159,7 @@ class _MissionQuarterlyReaderScreenState
                             onTap: () {
                               setState(() {
                                 _defaultPage = (topic.page - 1).clamp(0, 2000);
+                                _currentPage = _defaultPage;
                               });
                               Navigator.pop(context);
                             },
@@ -175,6 +179,10 @@ class _MissionQuarterlyReaderScreenState
 
   @override
   Widget build(BuildContext context) {
+    final double progress = _totalPages <= 0
+        ? 0.0
+        : ((_currentPage + 1) / _totalPages).clamp(0.0, 1.0);
+
     return Scaffold(
       appBar: AppBar(
         backgroundColor: _appBarBackground(context),
@@ -198,13 +206,27 @@ class _MissionQuarterlyReaderScreenState
       ),
       body: KeyedSubtree(
         key: ValueKey('${widget.issue.pdfUrl}|$_defaultPage'),
-        child:
+        child: Stack(
+          children: [
             PDF(
               defaultPage: _defaultPage,
               enableSwipe: true,
               swipeHorizontal: false,
               autoSpacing: true,
               pageFling: true,
+              onRender: (pages) {
+                if (!mounted) return;
+                setState(() {
+                  _totalPages = pages ?? 0;
+                });
+              },
+              onPageChanged: (page, total) {
+                if (!mounted) return;
+                setState(() {
+                  _currentPage = page ?? _currentPage;
+                  _totalPages = total ?? _totalPages;
+                });
+              },
             ).fromUrl(
               widget.issue.pdfUrl,
               placeholder: (progress) => const AppSkeletonLoader(
@@ -237,6 +259,17 @@ class _MissionQuarterlyReaderScreenState
                 ),
               ),
             ),
+            Positioned(
+              right: 2,
+              top: 0,
+              bottom: 0,
+              child: VerticalReadingProgressBar(
+                progress: progress,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

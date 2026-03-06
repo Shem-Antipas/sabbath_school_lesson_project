@@ -9,6 +9,7 @@ import 'package:flutter_tts/flutter_tts.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../models/book_meta.dart';
 import '../services/egw_api_service.dart';
+import '../services/tts_voice_service.dart';
 
 // --- DATA MODELS ---
 enum ItemType { header, content, navigation }
@@ -228,10 +229,18 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       }
 
       if (toc.isEmpty) {
-        toc = await _apiService.fetchTableOfContents(widget.bookMeta.id);
-        if (toc.isNotEmpty) {
-          await cacheBox.put(tocKey, jsonEncode(toc));
+        try {
+          toc = await _apiService.fetchTableOfContents(widget.bookMeta.id);
+          if (toc.isNotEmpty) {
+            await cacheBox.put(tocKey, jsonEncode(toc));
+          }
+        } catch (e) {
+          debugPrint("⚠️ TOC network fetch failed. Using offline fallback. $e");
         }
+      }
+
+      if (toc.isEmpty) {
+        toc = _buildOfflineTocFromChapterCache(cacheBox);
       }
 
       if (mounted) {
@@ -255,6 +264,44 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     }
   }
 
+  List<Map<String, dynamic>> _buildOfflineTocFromChapterCache(Box cacheBox) {
+    final String prefix = 'egw_${widget.bookMeta.id}_chap_';
+    final List<Map<String, dynamic>> rows = [];
+    final Set<int> seenChapterIds = <int>{};
+
+    for (final dynamic key in cacheBox.keys) {
+      final String keyStr = key.toString();
+      if (!keyStr.startsWith(prefix)) continue;
+
+      final int? chapterId = int.tryParse(keyStr.substring(prefix.length));
+      if (chapterId == null ||
+          chapterId <= 0 ||
+          seenChapterIds.contains(chapterId)) {
+        continue;
+      }
+      seenChapterIds.add(chapterId);
+
+      String title = "Chapter $chapterId";
+      final dynamic cachedChapter = cacheBox.get(keyStr);
+      if (cachedChapter is Map) {
+        final map = Map<String, dynamic>.from(cachedChapter);
+        final cachedTitle = (map['title'] ?? '').toString().trim();
+        if (cachedTitle.isNotEmpty) {
+          title = cachedTitle;
+        }
+      }
+
+      rows.add({'id': chapterId.toString(), 'title': title});
+    }
+
+    rows.sort((a, b) {
+      final int left = int.tryParse((a['id'] ?? '').toString()) ?? 0;
+      final int right = int.tryParse((b['id'] ?? '').toString()) ?? 0;
+      return left.compareTo(right);
+    });
+    return rows;
+  }
+
   int _extractApiChapterNumberFromTocRow(
     Map<String, dynamic> row,
     int fallback,
@@ -272,10 +319,34 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     } else if (row['chapter_id'] != null) {
       apiChapterNum =
           int.tryParse(row['chapter_id'].toString()) ?? apiChapterNum;
+    } else if (row['chapter'] != null) {
+      apiChapterNum = int.tryParse(row['chapter'].toString()) ?? apiChapterNum;
+    } else if (row['number'] != null) {
+      apiChapterNum = int.tryParse(row['number'].toString()) ?? apiChapterNum;
     } else if (row['puborder'] != null) {
       apiChapterNum = int.tryParse(row['puborder'].toString()) ?? apiChapterNum;
     }
     return apiChapterNum;
+  }
+
+  Future<String> _fetchApiChapterContentWithRetry(
+    String bookId,
+    int chapterNum,
+  ) async {
+    Object? lastError;
+    for (int attempt = 0; attempt < 3; attempt++) {
+      try {
+        return await _apiService
+            .fetchChapterContent(bookId, chapterNum)
+            .timeout(const Duration(seconds: 20));
+      } catch (e) {
+        lastError = e;
+        if (attempt < 2) {
+          await Future.delayed(Duration(milliseconds: 500 * (attempt + 1)));
+        }
+      }
+    }
+    throw Exception("Failed to load chapter: $lastError");
   }
 
   // ✅ FIXED: Prioritize Database ID over Sequence Number
@@ -304,13 +375,15 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
           int apiChapterNum = chapterIndex + 1;
           String title = "Chapter $apiChapterNum";
 
-          if (_apiToc.isNotEmpty && chapterIndex < _apiToc.length) {
-            final row = _apiToc[chapterIndex];
+          if (_apiToc.isNotEmpty &&
+              chapterIndex < _apiToc.length &&
+              _apiToc[chapterIndex] is Map) {
+            final row = Map<String, dynamic>.from(_apiToc[chapterIndex]);
             title = row['title'] ?? title;
 
             debugPrint("👉 TOC ROW: $row");
             apiChapterNum = _extractApiChapterNumberFromTocRow(
-              Map<String, dynamic>.from(row),
+              row,
               apiChapterNum,
             );
           }
@@ -319,36 +392,39 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
           final String cacheKey =
               'egw_${widget.bookMeta.id}_chap_$apiChapterNum';
           final dynamic cachedChapter = cacheBox.get(cacheKey);
-          String content;
-          String cachedTitle = title;
+
+          String resolvedTitle = title;
+          String? content;
 
           if (cachedChapter is Map) {
             final map = Map<String, dynamic>.from(cachedChapter);
-            content = (map['content'] ?? "").toString();
-            if (content.isEmpty) {
-              content = await _apiService.fetchChapterContent(
-                widget.bookMeta.id,
-                apiChapterNum,
-              );
-              await cacheBox.put(cacheKey, {
-                'title': title,
-                'content': content,
-              });
-            } else {
-              cachedTitle = (map['title'] ?? title).toString();
+            final cachedContent = (map['content'] ?? '').toString().trim();
+            final cachedTitle = (map['title'] ?? '').toString().trim();
+
+            if (cachedTitle.isNotEmpty) {
+              resolvedTitle = cachedTitle;
             }
-          } else {
-            debugPrint("🚀 FETCHING CORRECTED API ID: $apiChapterNum");
-            content = await _apiService.fetchChapterContent(
+            if (cachedContent.isNotEmpty) {
+              content = cachedContent;
+              debugPrint("📦 Loaded EGW chapter from offline cache: $cacheKey");
+            }
+          }
+
+          if (content == null) {
+            debugPrint("🚀 FETCHING API CHAPTER ID: $apiChapterNum");
+            content = await _fetchApiChapterContentWithRetry(
               widget.bookMeta.id,
               apiChapterNum,
             );
-            await cacheBox.put(cacheKey, {'title': title, 'content': content});
+            await cacheBox.put(cacheKey, {
+              'title': resolvedTitle,
+              'content': content,
+            });
           }
 
           chapter = Chapter(
             number: apiChapterNum,
-            title: cachedTitle,
+            title: resolvedTitle,
             content: content,
           );
           _apiChapterCache[chapterIndex] = chapter;
@@ -704,7 +780,7 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
 
   // --- TTS LOGIC ---
   Future<void> _initTts() async {
-    await flutterTts.setLanguage("en-US");
+    await TtsVoiceService.configureBestVoice(flutterTts, languageCode: "en-US");
     await flutterTts.setPitch(1.0);
     await flutterTts.setSpeechRate(_speechRate);
     await flutterTts.awaitSpeakCompletion(true);
@@ -719,14 +795,6 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
         ],
         IosTextToSpeechAudioMode.defaultMode,
       );
-    }
-
-    if (Platform.isAndroid) {
-      try {
-        var voices = await flutterTts.getVoices;
-      } catch (e) {
-        debugPrint("TTS Setup Warning: $e");
-      }
     }
 
     flutterTts.setStartHandler(() {

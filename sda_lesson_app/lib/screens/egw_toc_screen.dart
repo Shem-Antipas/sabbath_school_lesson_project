@@ -61,10 +61,20 @@ class _EGWTableOfContentsScreenState extends State<EGWTableOfContentsScreen> {
         }
 
         if (toc.isEmpty) {
-          toc = await _apiService.fetchTableOfContents(widget.bookMeta.id);
-          if (toc.isNotEmpty) {
-            await cacheBox.put(tocKey, jsonEncode(toc));
+          try {
+            toc = await _apiService.fetchTableOfContents(widget.bookMeta.id);
+            if (toc.isNotEmpty) {
+              await cacheBox.put(tocKey, jsonEncode(toc));
+            }
+          } catch (e) {
+            debugPrint(
+              "⚠️ TOC network fetch failed. Using offline fallback. $e",
+            );
           }
+        }
+
+        if (toc.isEmpty) {
+          toc = _buildOfflineTocFromChapterCache(cacheBox);
         }
 
         if (mounted) {
@@ -78,6 +88,48 @@ class _EGWTableOfContentsScreenState extends State<EGWTableOfContentsScreen> {
       debugPrint("Error loading TOC: $e");
       if (mounted) setState(() => _isLoading = false);
     }
+  }
+
+  List<Map<String, dynamic>> _buildOfflineTocFromChapterCache(Box cacheBox) {
+    final String prefix = 'egw_${widget.bookMeta.id}_chap_';
+    final List<Map<String, dynamic>> rows = [];
+    final Set<int> seenChapterIds = <int>{};
+
+    for (final dynamic key in cacheBox.keys) {
+      final String keyStr = key.toString();
+      if (!keyStr.startsWith(prefix)) continue;
+
+      final int? chapterId = int.tryParse(keyStr.substring(prefix.length));
+      if (chapterId == null ||
+          chapterId <= 0 ||
+          seenChapterIds.contains(chapterId)) {
+        continue;
+      }
+      seenChapterIds.add(chapterId);
+
+      String title = "Chapter $chapterId";
+      final dynamic cachedChapter = cacheBox.get(keyStr);
+      if (cachedChapter is Map) {
+        final map = Map<String, dynamic>.from(cachedChapter);
+        final cachedTitle = (map['title'] ?? '').toString().trim();
+        if (cachedTitle.isNotEmpty) {
+          title = cachedTitle;
+        }
+      }
+
+      rows.add({
+        'id': chapterId.toString(),
+        'chapter_number': chapterId,
+        'title': title,
+      });
+    }
+
+    rows.sort((a, b) {
+      final int left = int.tryParse((a['id'] ?? '').toString()) ?? 0;
+      final int right = int.tryParse((b['id'] ?? '').toString()) ?? 0;
+      return left.compareTo(right);
+    });
+    return rows;
   }
 
   @override

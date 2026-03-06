@@ -2,6 +2,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class GreetingService {
   static const String _keyLastSeenNewYear = 'last_seen_new_year_2026';
+  static const int _sabbathStartHour = 18;
+  static const int _sabbathStartMinute = 30;
+  static const int _sabbathEndHour = 18;
+  static const int _sabbathEndMinute = 40;
 
   /// Checks if we should show the New Year 2026 Card
   static Future<bool> shouldShowNewYearCard() async {
@@ -43,21 +47,42 @@ class GreetingService {
     );
   }
 
-  /// Checks if it is Friday evening (Sabbath Start)
+  static DateTime _recentFriday(DateTime now) {
+    final today = DateTime(now.year, now.month, now.day);
+    final int daysSinceFriday = (now.weekday - DateTime.friday + 7) % 7;
+    return today.subtract(Duration(days: daysSinceFriday));
+  }
+
+  static DateTime sabbathStart(DateTime now) {
+    final friday = _recentFriday(now);
+    return DateTime(
+      friday.year,
+      friday.month,
+      friday.day,
+      _sabbathStartHour,
+      _sabbathStartMinute,
+    );
+  }
+
+  static DateTime sabbathEnd(DateTime now) {
+    final start = sabbathStart(now);
+    return DateTime(
+      start.year,
+      start.month,
+      start.day + 1,
+      _sabbathEndHour,
+      _sabbathEndMinute,
+    );
+  }
+
+  /// Checks if current time is within Sabbath window:
+  /// Friday 18:30 -> Saturday 18:40
   static bool isSabbathTime() {
     final now = DateTime.now();
-
-    // Check if it is Friday
-    if (now.weekday == DateTime.friday) {
-      // Check if time is 18:30 (6:30 PM) or later
-      if (now.hour > 18 || (now.hour == 18 && now.minute >= 30)) {
-        return true;
-      }
-    }
-
-    // Optional: You can extend this to include Saturday if you wish
-    // if (now.weekday == DateTime.saturday) return true;
-
-    return false;
+    final start = sabbathStart(now);
+    final end = sabbathEnd(now);
+    final bool afterStart = now.isAtSameMomentAs(start) || now.isAfter(start);
+    final bool beforeEnd = now.isBefore(end);
+    return afterStart && beforeEnd;
   }
 }
