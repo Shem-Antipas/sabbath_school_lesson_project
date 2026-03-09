@@ -109,6 +109,7 @@ final hymnLanguageProvider = StateProvider<HymnLanguage>(
 );
 final hymnSearchProvider = StateProvider<String>((ref) => "");
 final hymnSortModeProvider = StateProvider<String>((ref) => 'Numerical');
+final hymnTopicFilterProvider = StateProvider<String>((ref) => 'All');
 final hymnFontSizeProvider = StateProvider<double>((ref) => 18.0);
 
 // --- 2. BASE DATA PROVIDER ---

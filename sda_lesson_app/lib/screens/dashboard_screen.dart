@@ -4,6 +4,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart'; // ✅ Added for Date Logic
 import 'dart:async';
+import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 // --- SERVICES & PROVIDERS ---
 import '../services/daily_verse_service.dart';
@@ -24,6 +26,7 @@ import 'donate_screen.dart'; // ✅ NEW: Import Donate Screen
 import 'reader_screen.dart'; // ✅ NEW: Import Reader Screen (Ensure filename matches)
 import 'alive_in_jesus_screen.dart'; // ✅ Add this import
 import 'mission_quarterly_library_screen.dart';
+import '../providers/theme_provider.dart';
 
 // --- WIDGETS ---
 import 'package:sda_lesson_app/widgets/simple_error_view.dart';
@@ -480,6 +483,266 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     return timeGreeting;
   }
 
+  Future<void> _launchHelpFeedbackEmail(BuildContext context) async {
+    final uri = Uri(
+      scheme: 'mailto',
+      path: 'antipasshem@gmail.com',
+      queryParameters: {'subject': 'Advent Study Hub Feedback'},
+    );
+
+    final ok = await launchUrl(uri);
+    if (!ok && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Could not open email app.")),
+      );
+    }
+  }
+
+  Future<void> _openPrivacyPolicy(BuildContext context) async {
+    final uri = Uri.parse(
+      'https://sites.google.com/view/ash-privacy-policy/home',
+    );
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!ok && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Could not open Privacy Policy.")),
+      );
+    }
+  }
+
+  Future<void> _shareAppFromDashboard(BuildContext context) async {
+    await Share.share(
+      'Check out Advent Study Hub! Download here: https://play.google.com/store/apps/details?id=adventist.study.hub',
+    );
+  }
+
+  Future<void> _rateAndReview(BuildContext context) async {
+    const packageId = 'adventist.study.hub';
+    final marketUri = Uri.parse('market://details?id=$packageId');
+    final webUri = Uri.parse(
+      'https://play.google.com/store/apps/details?id=$packageId',
+    );
+
+    final openedMarket = await launchUrl(
+      marketUri,
+      mode: LaunchMode.externalApplication,
+    );
+    if (!openedMarket) {
+      final openedWeb = await launchUrl(
+        webUri,
+        mode: LaunchMode.externalApplication,
+      );
+      if (!openedWeb && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Could not open Play Store link.")),
+        );
+      }
+    }
+  }
+
+  void _showDashboardSettingsSheet(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (context) {
+        return Consumer(
+          builder: (context, ref, _) {
+            final themeMode = ref.watch(themeProvider);
+            final isDark = Theme.of(context).brightness == Brightness.dark;
+            final bgColor = isDark ? const Color(0xFF1E1E1E) : Colors.white;
+            final titleColor = isDark ? Colors.white : Colors.black87;
+            final subtitleColor = isDark ? Colors.grey[400] : Colors.grey[600];
+
+            Widget modeChip({
+              required ThemeMode mode,
+              required String label,
+              required IconData icon,
+            }) {
+              final selected = themeMode == mode;
+              return Expanded(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => ref.read(themeProvider.notifier).setTheme(mode),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(12),
+                      color: selected
+                          ? Theme.of(
+                              context,
+                            ).colorScheme.primary.withValues(alpha: 0.16)
+                          : (isDark ? Colors.grey[900] : Colors.grey[100]),
+                      border: Border.all(
+                        color: selected
+                            ? Theme.of(context).colorScheme.primary
+                            : Colors.transparent,
+                      ),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          icon,
+                          size: 20,
+                          color: selected
+                              ? Theme.of(context).colorScheme.primary
+                              : (isDark ? Colors.grey[400] : Colors.grey[700]),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          label,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: selected
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                            color: selected
+                                ? Theme.of(context).colorScheme.primary
+                                : titleColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }
+
+            return SafeArea(
+              child: Container(
+                margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+                decoration: BoxDecoration(
+                  color: bgColor,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 42,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: isDark ? Colors.grey[700] : Colors.grey[300],
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      "Dashboard Settings",
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: titleColor,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      "Theme Switcher",
+                      style: TextStyle(fontSize: 13, color: subtitleColor),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        modeChip(
+                          mode: ThemeMode.system,
+                          label: "System",
+                          icon: Icons.brightness_auto,
+                        ),
+                        const SizedBox(width: 10),
+                        modeChip(
+                          mode: ThemeMode.light,
+                          label: "Light",
+                          icon: Icons.light_mode,
+                        ),
+                        const SizedBox(width: 10),
+                        modeChip(
+                          mode: ThemeMode.dark,
+                          label: "Dark",
+                          icon: Icons.dark_mode,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      "Support",
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
+                        color: titleColor,
+                      ),
+                    ),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.help_outline),
+                      title: const Text("Help & Feedback"),
+                      subtitle: const Text("Email: antipasshem@gmail.com"),
+                      trailing: const Icon(Icons.arrow_forward_ios, size: 14),
+                      onTap: () => _launchHelpFeedbackEmail(context),
+                    ),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.privacy_tip_outlined),
+                      title: const Text("Privacy Policy"),
+                      trailing: const Icon(Icons.open_in_new, size: 16),
+                      onTap: () => _openPrivacyPolicy(context),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      "Community",
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
+                        color: titleColor,
+                      ),
+                    ),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.share_outlined),
+                      title: const Text("Share App"),
+                      onTap: () => _shareAppFromDashboard(context),
+                    ),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.star_rate_rounded),
+                      title: const Text("Rate & Review"),
+                      onTap: () => _rateAndReview(context),
+                    ),
+                    const SizedBox(height: 4),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.tune),
+                      title: const Text("Open Full Settings"),
+                      trailing: const Icon(Icons.arrow_forward_ios, size: 14),
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => const SettingsScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final todayVerse = _todayVerse;
@@ -527,14 +790,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 child: IconButton(
                   icon: Icon(Icons.settings, color: iconColor),
                   tooltip: "Settings",
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => const SettingsScreen(),
-                      ),
-                    );
-                  },
+                  onPressed: () => _showDashboardSettingsSheet(context),
                 ),
               ),
               Padding(

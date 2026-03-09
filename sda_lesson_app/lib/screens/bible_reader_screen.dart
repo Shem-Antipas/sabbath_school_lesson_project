@@ -127,6 +127,10 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
         .replaceAll('&#8221;', '"');
   }
 
+  bool _isEnglishBibleVersion(BibleVersion version) {
+    return version == BibleVersion.kjv || version == BibleVersion.nkjv;
+  }
+
   // ✅ PREPARE TEXT AND CACHE IT FOR TTS
   void _prepareAudioText() {
     if (_loadedVerses.isEmpty) return;
@@ -147,23 +151,13 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
 
   // ✅ 2. DYNAMIC SPEAK FUNCTION (Now strictly unique)
   Future<void> _speak({bool isResume = false}) async {
+    final currentVersion = ref.read(bibleVersionProvider);
+    if (!_isEnglishBibleVersion(currentVersion)) return;
+
     if (_loadedVerses.isEmpty) _prepareAudioText();
     if (_cachedAudioText.isEmpty) return;
 
-    // Detect version to set correct voice language
-    final currentVersion = ref.read(bibleVersionProvider);
-    if (currentVersion == BibleVersion.swahili ||
-        currentVersion == BibleVersion.suv) {
-      await TtsVoiceService.configureBestVoice(
-        flutterTts,
-        languageCode: "sw-TZ",
-      );
-    } else {
-      await TtsVoiceService.configureBestVoice(
-        flutterTts,
-        languageCode: "en-US",
-      );
-    }
+    await TtsVoiceService.configureBestVoice(flutterTts, languageCode: "en-US");
 
     setState(() {
       _isSpeaking = true;
@@ -507,6 +501,10 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
   Widget build(BuildContext context) {
     ref.listen<BibleVersion>(bibleVersionProvider, (previous, next) {
       if (previous != next) {
+        if (!_isEnglishBibleVersion(next) &&
+            (_showAudioPlayer || _isSpeaking || _isPaused)) {
+          _stop();
+        }
         setState(() {
           _selectedIndices.clear();
           _loadContent();
@@ -516,6 +514,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
     });
 
     final currentVersion = ref.watch(bibleVersionProvider);
+    final showTts = _isEnglishBibleVersion(currentVersion);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final backgroundColor = isDark ? const Color(0xFF121212) : Colors.white;
     final textColor = isDark ? Colors.white : Colors.black;
@@ -586,7 +585,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
             : BackButton(onPressed: () => Navigator.pop(context)),
         actions: [
           // ✅ HEADPHONE ICON (UPDATED: NO AUTO START)
-          if (!hasSelection)
+          if (!hasSelection && showTts)
             IconButton(
               icon: const Icon(Icons.headphones),
               tooltip: "Listen",
@@ -619,7 +618,9 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
         ],
       ),
       // ✅ ATTACH AUDIO PANEL
-      bottomSheet: _showAudioPlayer ? _buildAudioControlPanel(isDark) : null,
+      bottomSheet: _showAudioPlayer && showTts
+          ? _buildAudioControlPanel(isDark)
+          : null,
 
       body: FutureBuilder<List<Map<String, String>>>(
         future: _versesFuture,
@@ -649,7 +650,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
             children: [
               ScrollablePositionedList.builder(
                 // ✅ Add padding for audio player
-                padding: _showAudioPlayer
+                padding: _showAudioPlayer && showTts
                     ? const EdgeInsets.fromLTRB(16, 8, 16, 130)
                     : const EdgeInsets.fromLTRB(16, 8, 16, 80),
                 itemScrollController: _itemScrollController,
@@ -677,8 +678,11 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
                     }),
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 300),
-                      margin: const EdgeInsets.only(bottom: 8),
-                      padding: const EdgeInsets.all(12),
+                      margin: const EdgeInsets.only(bottom: 5),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
                       decoration: BoxDecoration(
                         color: bgColor,
                         borderRadius: BorderRadius.circular(8),
@@ -696,7 +700,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
                           style: TextStyle(
                             fontSize: _fontSize,
                             color: textColor,
-                            height: 1.6,
+                            height: 1.45,
                             fontFamily: "Serif",
                           ),
                           children: [

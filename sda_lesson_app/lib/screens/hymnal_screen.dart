@@ -6,6 +6,14 @@ import '../providers/hymnal_provider.dart';
 import 'hymn_detail_screen.dart';
 import '../services/analytics_service.dart';
 
+class _HymnTopicRange {
+  final String title;
+  final int start;
+  final int end;
+
+  const _HymnTopicRange(this.title, this.start, this.end);
+}
+
 class HymnalScreen extends ConsumerWidget {
   const HymnalScreen({super.key});
 
@@ -31,6 +39,22 @@ class HymnalScreen extends ConsumerWidget {
     "Lord's Supper",
     'The Second Coming',
     'General',
+  ];
+
+  static const List<_HymnTopicRange> _englishTopicRanges = <_HymnTopicRange>[
+    _HymnTopicRange('Worship', 1, 69),
+    _HymnTopicRange('Trinity', 70, 73),
+    _HymnTopicRange('God the Father', 74, 114),
+    _HymnTopicRange('Jesus Christ', 115, 256),
+    _HymnTopicRange('Holy Spirit', 257, 270),
+    _HymnTopicRange('Holy Scripture', 271, 278),
+    _HymnTopicRange('Gospel', 279, 343),
+    _HymnTopicRange('Christian Church', 344, 379),
+    _HymnTopicRange('Doctrines', 380, 437),
+    _HymnTopicRange('Early Advent', 438, 454),
+    _HymnTopicRange('Christian Life', 455, 649),
+    _HymnTopicRange('Christian Home', 650, 659),
+    _HymnTopicRange('Sentences and Responses', 660, 695),
   ];
 
   bool _isSabbathHymn(Hymn hymn) {
@@ -85,6 +109,24 @@ class HymnalScreen extends ConsumerWidget {
       }
     }
     return ordered;
+  }
+
+  LinkedHashMap<String, List<Hymn>> _groupEnglishHymnsByRange(
+    List<Hymn> hymns,
+  ) {
+    final LinkedHashMap<String, List<Hymn>> grouped =
+        LinkedHashMap<String, List<Hymn>>();
+
+    for (final range in _englishTopicRanges) {
+      final bucket =
+          hymns.where((h) => h.id >= range.start && h.id <= range.end).toList()
+            ..sort((a, b) => a.id.compareTo(b.id));
+      if (bucket.isNotEmpty) {
+        grouped[range.title] = bucket;
+      }
+    }
+
+    return grouped;
   }
 
   String _cleanTitle(String rawTitle) {
@@ -246,8 +288,10 @@ class HymnalScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final filteredHymnsAsync = ref.watch(filteredHymnsProvider);
     final currentLanguage = ref.watch(hymnLanguageProvider);
+    final sortMode = ref.watch(hymnSortModeProvider);
 
     ref.listen(hymnLanguageProvider, (previous, next) {
+      ref.read(hymnTopicFilterProvider.notifier).state = 'All';
       if (next != HymnLanguage.english) {
         ref.read(audioProvider.notifier).stop();
       }
@@ -371,6 +415,8 @@ class HymnalScreen extends ConsumerWidget {
           children: [
             _buildHeader(context, ref, hymns, isDark),
             _buildCategoryTabs(ref, isDark),
+            if (sortMode == 'Topics' && currentLanguage == HymnLanguage.english)
+              _buildEnglishTopicScroller(ref, isDark, hymns),
             Expanded(child: _buildMainList(context, ref, hymns, isDark)),
             _buildMiniPlayer(ref, isDark),
           ],
@@ -445,7 +491,12 @@ class HymnalScreen extends ConsumerWidget {
     final unselectedColor = isDark ? Colors.grey[500] : Colors.grey[600];
 
     return GestureDetector(
-      onTap: () => ref.read(hymnSortModeProvider.notifier).state = label,
+      onTap: () {
+        ref.read(hymnSortModeProvider.notifier).state = label;
+        if (label != 'Topics') {
+          ref.read(hymnTopicFilterProvider.notifier).state = 'All';
+        }
+      },
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
         decoration: BoxDecoration(
@@ -463,6 +514,76 @@ class HymnalScreen extends ConsumerWidget {
     );
   }
 
+  Widget _buildEnglishTopicScroller(
+    WidgetRef ref,
+    bool isDark,
+    List<Hymn> hymns,
+  ) {
+    final grouped = _groupEnglishHymnsByRange(hymns);
+    final selected = ref.watch(hymnTopicFilterProvider);
+    final topics = grouped.keys.toList();
+
+    if (topics.isEmpty) return const SizedBox.shrink();
+
+    Widget topicChip(String label, int count) {
+      final isSelected = selected == label;
+      return GestureDetector(
+        onTap: () => ref.read(hymnTopicFilterProvider.notifier).state = label,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          margin: const EdgeInsets.only(right: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          decoration: BoxDecoration(
+            color: isSelected
+                ? const Color(0xFF7D2D3B)
+                : (isDark ? const Color(0xFF252525) : Colors.white),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: isSelected
+                  ? const Color(0xFF7D2D3B)
+                  : (isDark ? Colors.white10 : Colors.black12),
+            ),
+          ),
+          child: Text(
+            "$label ($count)",
+            style: TextStyle(
+              color: isSelected
+                  ? Colors.white
+                  : (isDark ? Colors.white70 : Colors.black87),
+              fontWeight: FontWeight.w600,
+              fontSize: 12,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1C1C1C) : const Color(0xFFF3F1EF),
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(isDark ? 0.25 : 0.08),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            topicChip('All', hymns.length),
+            ...topics.map((topic) => topicChip(topic, grouped[topic]!.length)),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildMainList(
     BuildContext context,
     WidgetRef ref,
@@ -470,6 +591,8 @@ class HymnalScreen extends ConsumerWidget {
     bool isDark,
   ) {
     final sortMode = ref.watch(hymnSortModeProvider);
+    final currentLanguage = ref.watch(hymnLanguageProvider);
+    final selectedTopic = ref.watch(hymnTopicFilterProvider);
 
     if (sortMode != 'Topics') {
       return ListView.builder(
@@ -480,7 +603,17 @@ class HymnalScreen extends ConsumerWidget {
       );
     }
 
-    final grouped = _groupHymnsByTopic(hymns);
+    LinkedHashMap<String, List<Hymn>> grouped =
+        currentLanguage == HymnLanguage.english
+        ? _groupEnglishHymnsByRange(hymns)
+        : _groupHymnsByTopic(hymns);
+
+    if (selectedTopic != 'All' && grouped.containsKey(selectedTopic)) {
+      final one = LinkedHashMap<String, List<Hymn>>();
+      one[selectedTopic] = grouped[selectedTopic]!;
+      grouped = one;
+    }
+
     final topics = grouped.keys.toList();
 
     return CustomScrollView(
