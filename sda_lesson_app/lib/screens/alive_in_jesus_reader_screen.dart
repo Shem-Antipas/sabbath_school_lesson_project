@@ -7,6 +7,9 @@ import '../providers/data_providers.dart';
 import '../models/lesson_content.dart';
 import '../widgets/skeleton_loader.dart';
 import '../widgets/vertical_reading_progress_bar.dart';
+import 'package:path_provider/path_provider.dart';
+import 'dart:io';
+import 'dart:convert';
 
 class AliveInJesusReaderScreen extends ConsumerStatefulWidget {
   final String lessonId;
@@ -133,6 +136,47 @@ class _AliveInJesusReaderScreenState
     return path;
   }
 
+  Future<File?> _getCacheFile(String lessonId) async {
+    try {
+      final directory = await getApplicationDocumentsDirectory();
+      final lang = ref.read(languageProvider);
+      final safeId = lessonId.replaceAll('/', '_');
+      final fileName = "${lang}_aij_$safeId.json";
+      return File('${directory.path}/$fileName');
+    } catch (e) {
+      debugPrint("AIJ cache file error: $e");
+      return null;
+    }
+  }
+
+  Future<LessonContent?> _readCachedLesson(String lessonId) async {
+    try {
+      final file = await _getCacheFile(lessonId);
+      if (file == null || !(await file.exists())) return null;
+      final raw = await file.readAsString();
+      final decoded = json.decode(raw);
+      if (decoded is Map<String, dynamic>) {
+        return LessonContent.fromJson(decoded);
+      }
+    } catch (e) {
+      debugPrint("AIJ cache read error: $e");
+    }
+    return null;
+  }
+
+  Future<void> _writeCachedLesson(
+    String lessonId,
+    LessonContent content,
+  ) async {
+    try {
+      final file = await _getCacheFile(lessonId);
+      if (file == null) return;
+      await file.writeAsString(jsonEncode(content.toJson()));
+    } catch (e) {
+      debugPrint("AIJ cache write error: $e");
+    }
+  }
+
   String _resolveSectionTargetId(Day section) {
     final current = widget.lessonId.trim();
     final sectionId = section.id.trim();
@@ -220,6 +264,91 @@ class _AliveInJesusReaderScreenState
     );
   }
 
+  int _findCurrentDayIndex(List<Day> days) {
+    final requested = widget.lessonId
+        .split('/')
+        .where((e) => e.isNotEmpty)
+        .last
+        .toLowerCase();
+    if (requested.isEmpty) return 0;
+
+    for (int i = 0; i < days.length; i++) {
+      final id = days[i].id.trim().toLowerCase();
+      final index = days[i].index.trim().toLowerCase();
+      if (id == requested ||
+          index == requested ||
+          id.endsWith('/$requested') ||
+          index.endsWith('/$requested')) {
+        return i;
+      }
+    }
+    return 0;
+  }
+
+  void _navigateToRelativeDay(List<Day> days, int index) {
+    final safeIndex = index.clamp(0, days.length - 1);
+    final day = days[safeIndex];
+    final targetId = _resolveSectionTargetId(day);
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (context) =>
+            AliveInJesusReaderScreen(lessonId: targetId, title: day.title),
+      ),
+    );
+  }
+
+  Widget _buildDayNavigationBar(
+    List<Day> days,
+    int activeIndex,
+    Color primaryColor,
+  ) {
+    if (days.length <= 1) return const SizedBox.shrink();
+    final hasPrev = activeIndex > 0;
+    final hasNext = activeIndex < days.length - 1;
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+      decoration: BoxDecoration(
+        color: Theme.of(context).scaffoldBackgroundColor,
+        border: Border(
+          top: BorderSide(color: primaryColor.withValues(alpha: 0.2)),
+        ),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            if (hasPrev)
+              ElevatedButton.icon(
+                onPressed: () => _navigateToRelativeDay(days, activeIndex - 1),
+                icon: const Icon(Icons.arrow_back_ios, size: 14),
+                label: const Text("Prev"),
+              )
+            else
+              const SizedBox(width: 80),
+            Text(
+              "${activeIndex + 1} / ${days.length}",
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            if (hasNext)
+              ElevatedButton.icon(
+                onPressed: () => _navigateToRelativeDay(days, activeIndex + 1),
+                icon: const Icon(Icons.arrow_forward_ios, size: 14),
+                label: const Text("Next"),
+              )
+            else
+              const SizedBox(width: 80),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -281,8 +410,25 @@ class _AliveInJesusReaderScreenState
           layout: SkeletonLayout.reader,
           itemCount: 8,
         ),
-        error: (err, stack) => Center(child: Text("Error: $err")),
+        error: (err, stack) {
+          if (!shouldFetchLesson) {
+            return Center(child: Text("Error: $err"));
+          }
+          return FutureBuilder<LessonContent?>(
+            future: _readCachedLesson(widget.lessonId),
+            builder: (context, snapshot) {
+              final cached = snapshot.data;
+              if (cached == null) {
+                return Center(child: Text("Error: $err"));
+              }
+              return _buildReaderFallbackFromCache(cached);
+            },
+          );
+        },
         data: (content) {
+          if (shouldFetchLesson) {
+            _writeCachedLesson(widget.lessonId, content);
+          }
           final effectiveContent = _materializeDeepRequestContent(content);
           final String? pdfUrl =
               (effectiveContent.pdf != null &&
@@ -305,6 +451,9 @@ class _AliveInJesusReaderScreenState
           final bool hasPdf = pdfUrl != null;
           final bool isDeepRequest = _isDayOrSegmentRequest(widget.lessonId);
           final bool preferReaderForDeepRequest = isDeepRequest && hasText;
+          final int activeIndex = hasDays
+              ? _findCurrentDayIndex(effectiveContent.days!)
+              : 0;
 
           if (_forcePdfMode && hasPdf) {
             return _buildPdfViewer(pdfUrl);
@@ -315,7 +464,18 @@ class _AliveInJesusReaderScreenState
               _resetTextProgressIfNeeded(
                 "text|${widget.lessonId}|${effectiveContent.date ?? ''}",
               );
-              return _buildReaderView(effectiveContent, primaryColor);
+              return Column(
+                children: [
+                  Expanded(
+                    child: _buildReaderView(effectiveContent, primaryColor),
+                  ),
+                  _buildDayNavigationBar(
+                    effectiveContent.days!,
+                    activeIndex,
+                    primaryColor,
+                  ),
+                ],
+              );
             }
             if (hasDays) {
               return _buildTableOfContents(
@@ -337,7 +497,18 @@ class _AliveInJesusReaderScreenState
             _resetTextProgressIfNeeded(
               "text|${widget.lessonId}|${effectiveContent.date ?? ''}",
             );
-            return _buildReaderView(effectiveContent, primaryColor);
+            return Column(
+              children: [
+                Expanded(
+                  child: _buildReaderView(effectiveContent, primaryColor),
+                ),
+                _buildDayNavigationBar(
+                  effectiveContent.days!,
+                  activeIndex,
+                  primaryColor,
+                ),
+              ],
+            );
           }
 
           if (hasDays) {
@@ -352,6 +523,20 @@ class _AliveInJesusReaderScreenState
             _resetTextProgressIfNeeded(
               "text|${widget.lessonId}|${effectiveContent.date ?? ''}",
             );
+            if (hasDays) {
+              return Column(
+                children: [
+                  Expanded(
+                    child: _buildReaderView(effectiveContent, primaryColor),
+                  ),
+                  _buildDayNavigationBar(
+                    effectiveContent.days!,
+                    activeIndex,
+                    primaryColor,
+                  ),
+                ],
+              );
+            }
             return _buildReaderView(effectiveContent, primaryColor);
           }
 
@@ -382,6 +567,46 @@ class _AliveInJesusReaderScreenState
         },
       ),
     );
+  }
+
+  Widget _buildReaderFallbackFromCache(LessonContent cached) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final primaryColor = colorScheme.primary;
+    final effectiveContent = _materializeDeepRequestContent(cached);
+    final bool hasDays =
+        effectiveContent.days != null && effectiveContent.days!.isNotEmpty;
+    final bool hasText =
+        effectiveContent.content != null &&
+        effectiveContent.content!.trim().isNotEmpty;
+    final int activeIndex = hasDays
+        ? _findCurrentDayIndex(effectiveContent.days!)
+        : 0;
+    if (hasDays) {
+      return _buildTableOfContents(
+        context,
+        effectiveContent.days!,
+        primaryColor,
+      );
+    }
+    if (hasText) {
+      _resetTextProgressIfNeeded(
+        "cached|${widget.lessonId}|${effectiveContent.date ?? ''}",
+      );
+      if (hasDays) {
+        return Column(
+          children: [
+            Expanded(child: _buildReaderView(effectiveContent, primaryColor)),
+            _buildDayNavigationBar(
+              effectiveContent.days!,
+              activeIndex,
+              primaryColor,
+            ),
+          ],
+        );
+      }
+      return _buildReaderView(effectiveContent, primaryColor);
+    }
+    return _buildNoTextFallback();
   }
 
   // --- VIEW: READER (HTML Content) ---

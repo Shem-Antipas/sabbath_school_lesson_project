@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../services/bible_api_service.dart';
 import '../providers/bible_provider.dart';
 import '../services/tts_voice_service.dart';
@@ -36,6 +37,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
 
   double _fontSize = 18.0;
   final Set<int> _selectedIndices = {};
+  final Set<int> _persistedHighlights = {};
   List<Map<String, String>> _loadedVerses = [];
 
   late String _currentChapterId;
@@ -129,6 +131,50 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
 
   bool _isEnglishBibleVersion(BibleVersion version) {
     return version == BibleVersion.kjv || version == BibleVersion.nkjv;
+  }
+
+  String _highlightsKey(BibleVersion version) {
+    return "bible_highlights_${version.name}_$_currentChapterId";
+  }
+
+  Future<void> _loadPersistedHighlights(BibleVersion version) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final stored = prefs.getStringList(_highlightsKey(version)) ?? const [];
+      final indices = stored.map(int.parse).toSet();
+      if (!mounted) return;
+      setState(() {
+        _persistedHighlights
+          ..clear()
+          ..addAll(indices);
+      });
+    } catch (e) {
+      debugPrint("Bible highlight load error: $e");
+    }
+  }
+
+  Future<void> _savePersistedHighlights(BibleVersion version) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final values = _persistedHighlights.map((i) => i.toString()).toList();
+      await prefs.setStringList(_highlightsKey(version), values);
+    } catch (e) {
+      debugPrint("Bible highlight save error: $e");
+    }
+  }
+
+  Future<void> _togglePersistentHighlight(
+    int verseIndex,
+    BibleVersion version,
+  ) async {
+    setState(() {
+      if (_persistedHighlights.contains(verseIndex)) {
+        _persistedHighlights.remove(verseIndex);
+      } else {
+        _persistedHighlights.add(verseIndex);
+      }
+    });
+    await _savePersistedHighlights(version);
   }
 
   // ✅ PREPARE TEXT AND CACHE IT FOR TTS
@@ -236,6 +282,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
       _currentChapterId,
       version: versionToUse,
     );
+    _loadPersistedHighlights(versionToUse);
   }
 
   // ... (Navigation Helpers and Sheets remain unchanged) ...
@@ -664,9 +711,29 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
 
                   final isSelected = _selectedIndices.contains(index);
                   final isTarget = _highlightedVerseIndex == index;
+                  final isPersistedHighlighted = _persistedHighlights.contains(
+                    index,
+                  );
+                  final highlightColor = isDark
+                      ? Colors.amber.withValues(alpha: 0.15)
+                      : Colors.amber.withValues(alpha: 0.2);
                   final bgColor = isSelected
                       ? selectionColor
-                      : (isTarget ? targetVerseColor : Colors.transparent);
+                      : (isTarget
+                            ? targetVerseColor
+                            : (isPersistedHighlighted
+                                  ? highlightColor
+                                  : Colors.transparent));
+                  final Border? verseBorder = isSelected
+                      ? Border.all(color: Colors.orange, width: 1.5)
+                      : (isTarget
+                            ? Border.all(
+                                color: Colors.lightBlue.withOpacity(0.5),
+                                width: 1,
+                              )
+                            : (isPersistedHighlighted
+                                  ? Border.all(color: Colors.amber, width: 1)
+                                  : null));
 
                   return GestureDetector(
                     onTap: () => setState(() {
@@ -676,6 +743,8 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
                         _selectedIndices.add(index);
                       }
                     }),
+                    onLongPress: () =>
+                        _togglePersistentHighlight(index, currentVersion),
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 300),
                       margin: const EdgeInsets.only(bottom: 5),
@@ -686,14 +755,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
                       decoration: BoxDecoration(
                         color: bgColor,
                         borderRadius: BorderRadius.circular(8),
-                        border: isSelected
-                            ? Border.all(color: Colors.orange, width: 1.5)
-                            : (isTarget
-                                  ? Border.all(
-                                      color: Colors.lightBlue.withOpacity(0.5),
-                                      width: 1,
-                                    )
-                                  : null),
+                        border: verseBorder,
                       ),
                       child: RichText(
                         text: TextSpan(

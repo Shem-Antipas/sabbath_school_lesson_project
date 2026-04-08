@@ -17,6 +17,7 @@ import 'package:sda_lesson_app/utils/bible_reference_parser.dart';
 import '../widgets/skeleton_loader.dart';
 import '../widgets/vertical_reading_progress_bar.dart';
 import '../services/tts_voice_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 // --- STATE PROVIDERS ---
 
 final textSizeProvider = StateProvider<double>((ref) => 18.0);
@@ -29,9 +30,41 @@ final specificDayContentProvider =
       // ✅ 1. Watch the language toggle
       final lang = ref.watch(languageProvider);
 
+      bool isSpecialType(String id) {
+        final lower = id.toLowerCase();
+        return lower.contains('alive-in-jesus') ||
+            lower.contains('aij') ||
+            lower.contains('-cc') ||
+            lower.contains('cornerstone') ||
+            lower.contains('-cq') ||
+            lower.contains('collegiate') ||
+            lower.contains('-rt') ||
+            lower.contains('real-time') ||
+            lower.contains('realtime') ||
+            lower.contains('-pp') ||
+            lower.contains('powerpoints') ||
+            lower.contains('-jr') ||
+            lower.contains('junior') ||
+            lower.contains('teens') ||
+            lower.contains('-primary') ||
+            lower.contains('primary') ||
+            lower.contains('-pr') ||
+            lower.contains('-kd') ||
+            lower.contains('kindergarten') ||
+            lower.contains('-kg') ||
+            lower.contains('-bg') ||
+            lower.contains('beginner') ||
+            lower.contains('beginners') ||
+            lower.contains('inverse') ||
+            lower.contains('inv') ||
+            lower.contains('yaq') ||
+            lower.contains('teacher-guide');
+      }
+
       try {
         final directory = await getApplicationDocumentsDirectory();
-        final fileName = "${lessonIndex.replaceAll('/', '_')}.json";
+        final safeId = lessonIndex.replaceAll('/', '_');
+        final fileName = "${lang}_$safeId.json";
         final file = File('${directory.path}/$fileName');
 
         if (await file.exists()) {
@@ -43,9 +76,23 @@ final specificDayContentProvider =
       }
 
       // ✅ 2. Pass the language to the fetcher
-      return ref
-          .read(apiProvider)
-          .fetchLessonContent(lessonIndex, language: lang);
+      final reader.LessonContent content = isSpecialType(lessonIndex)
+          ? await ref.read(youthApiProvider).fetchLessonContent(lessonIndex)
+          : await ref
+                .read(apiProvider)
+                .fetchLessonContent(lessonIndex, language: lang);
+
+      try {
+        final directory = await getApplicationDocumentsDirectory();
+        final safeId = lessonIndex.replaceAll('/', '_');
+        final fileName = "${lang}_$safeId.json";
+        final file = File('${directory.path}/$fileName');
+        await file.writeAsString(jsonEncode(content.toJson()));
+      } catch (e) {
+        debugPrint("Cache write error: $e");
+      }
+
+      return content;
     });
 
 class ReaderScreen extends ConsumerStatefulWidget {
@@ -115,6 +162,91 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     if (_lastProgressKey == key) return;
     _lastProgressKey = key;
     _resetReadingProgress();
+  }
+
+  Future<void> _setHighlightedDay(int index) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('highlighted_day_${widget.lessonIndex}', '$index');
+    } catch (e) {
+      debugPrint("Highlight save error: $e");
+    }
+  }
+
+  Future<int?> _getHighlightedDay() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('highlighted_day_${widget.lessonIndex}');
+      return raw == null ? null : int.tryParse(raw);
+    } catch (e) {
+      debugPrint("Highlight load error: $e");
+      return null;
+    }
+  }
+
+  void _showHighlightDaySheet(
+    List<reader.Day> daysList,
+    int activeIndex,
+  ) async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final selectedColor = isDark
+        ? Colors.lightBlueAccent.withOpacity(0.2)
+        : Colors.lightBlue.withOpacity(0.15);
+    final highlighted = await _getHighlightedDay();
+    if (!mounted) return;
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (context) {
+        return SafeArea(
+          child: ListView.separated(
+            shrinkWrap: true,
+            itemCount: daysList.length,
+            separatorBuilder: (_, __) => const Divider(height: 1),
+            itemBuilder: (context, index) {
+              final day = daysList[index];
+              final isActive = index == activeIndex;
+              final isHighlighted = highlighted == index;
+              return ListTile(
+                selected: isHighlighted,
+                selectedTileColor: selectedColor,
+                leading: CircleAvatar(
+                  radius: 16,
+                  backgroundColor: isHighlighted
+                      ? Colors.lightBlue
+                      : Colors.grey.shade300,
+                  child: Text(
+                    "${index + 1}",
+                    style: TextStyle(
+                      color: isHighlighted ? Colors.white : Colors.black87,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+                title: Text(
+                  day.title,
+                  style: TextStyle(
+                    fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ),
+                trailing: isHighlighted
+                    ? const Icon(Icons.star, color: Colors.lightBlue)
+                    : const Icon(Icons.star_border),
+                onTap: () async {
+                  await _setHighlightedDay(index);
+                  if (context.mounted) Navigator.pop(context);
+                },
+              );
+            },
+          ),
+        );
+      },
+    );
   }
 
   // ✅ INITIALIZE TTS ENGINE
@@ -437,6 +569,25 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     );
   }
 
+  void _handleHorizontalDaySwipe(
+    DragEndDetails details,
+    List<reader.Day> daysList,
+    int activeIndex,
+  ) {
+    final velocity = details.primaryVelocity ?? 0;
+    if (velocity.abs() < 250) return;
+
+    if (velocity < 0 && activeIndex < daysList.length - 1) {
+      _stop();
+      _navigateToDay(context, daysList, activeIndex + 1);
+      return;
+    }
+    if (velocity > 0 && activeIndex > 0) {
+      _stop();
+      _navigateToDay(context, daysList, activeIndex - 1);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -544,24 +695,29 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                 ),
 
               Expanded(
-                child: Stack(
-                  children: [
-                    _buildMainContent(ref, activeDay, coverImage, isDark),
-                    Positioned(
-                      right: 2,
-                      top: 0,
-                      bottom: 0,
-                      child: ValueListenableBuilder<double>(
-                        valueListenable: _readingProgressNotifier,
-                        builder: (context, progress, _) {
-                          return VerticalReadingProgressBar(
-                            progress: progress,
-                            color: Theme.of(context).colorScheme.primary,
-                          );
-                        },
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onHorizontalDragEnd: (details) =>
+                      _handleHorizontalDaySwipe(details, daysList, safeIndex),
+                  child: Stack(
+                    children: [
+                      _buildMainContent(ref, activeDay, coverImage, isDark),
+                      Positioned(
+                        right: 2,
+                        top: 0,
+                        bottom: 0,
+                        child: ValueListenableBuilder<double>(
+                          valueListenable: _readingProgressNotifier,
+                          builder: (context, progress, _) {
+                            return VerticalReadingProgressBar(
+                              progress: progress,
+                              color: Theme.of(context).colorScheme.primary,
+                            );
+                          },
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -1350,64 +1506,80 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         : (isDark ? const Color(0xFF121212) : Colors.grey[5]);
     final textColor = isDark ? Colors.white : Colors.black87;
 
-    return Container(
-      width: 300,
-      color: bgColor,
-      child: Column(
-        children: [
-          if (isDrawer) const SizedBox(height: 50),
-          Container(
-            padding: const EdgeInsets.all(20),
-            child: Text(
-              widget.lessonTitle,
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 18,
-                color: textColor,
+    final selectedColor = isDark
+        ? Colors.blue.withOpacity(0.2)
+        : Colors.blue.withOpacity(0.1);
+
+    return FutureBuilder<int?>(
+      future: _getHighlightedDay(),
+      builder: (context, snapshot) {
+        final highlightedIndex = snapshot.data;
+        return Container(
+          width: 300,
+          color: bgColor,
+          child: Column(
+            children: [
+              if (isDrawer) const SizedBox(height: 50),
+              Container(
+                padding: const EdgeInsets.all(20),
+                child: Text(
+                  widget.lessonTitle,
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 18,
+                    color: textColor,
+                  ),
+                ),
               ),
-            ),
-          ),
-          const Divider(height: 1),
-          Expanded(
-            child: ListView.separated(
-              padding: EdgeInsets.zero,
-              itemCount: daysList.length,
-              separatorBuilder: (_, __) =>
-                  const Divider(height: 1, indent: 16, endIndent: 16),
-              itemBuilder: (context, index) {
-                final reader.Day day = daysList[index];
-                final bool isSelected = index == activeIndex;
-                return ListTile(
-                  selected: isSelected,
-                  selectedTileColor: isDark
-                      ? Colors.blue.withOpacity(0.2)
-                      : Colors.blue.withOpacity(0.1),
-                  leading: Text(
-                    "${index + 1}",
-                    style: TextStyle(
-                      color: isSelected ? Colors.blue : Colors.grey,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  title: Text(
-                    day.title,
-                    style: TextStyle(
-                      fontWeight: isSelected
-                          ? FontWeight.bold
-                          : FontWeight.normal,
-                      color: isSelected ? Colors.blue : textColor,
-                    ),
-                  ),
-                  onTap: () {
-                    if (isDrawer) Navigator.pop(context);
-                    _navigateToDay(context, daysList, index);
+              const Divider(height: 1),
+              Expanded(
+                child: ListView.separated(
+                  padding: EdgeInsets.zero,
+                  itemCount: daysList.length,
+                  separatorBuilder: (_, __) =>
+                      const Divider(height: 1, indent: 16, endIndent: 16),
+                  itemBuilder: (context, index) {
+                    final reader.Day day = daysList[index];
+                    final bool isSelected = index == activeIndex;
+                    final bool isHighlighted = highlightedIndex == index;
+                    return ListTile(
+                      selected: isSelected || isHighlighted,
+                      selectedTileColor: isHighlighted ? selectedColor : null,
+                      leading: Text(
+                        "${index + 1}",
+                        style: TextStyle(
+                          color: isSelected || isHighlighted
+                              ? Colors.blue
+                              : Colors.grey,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      title: Text(
+                        day.title,
+                        style: TextStyle(
+                          fontWeight: (isSelected || isHighlighted)
+                              ? FontWeight.bold
+                              : FontWeight.normal,
+                          color: (isSelected || isHighlighted)
+                              ? Colors.blue
+                              : textColor,
+                        ),
+                      ),
+                      trailing: isHighlighted
+                          ? const Icon(Icons.star, color: Colors.blue)
+                          : null,
+                      onTap: () {
+                        if (isDrawer) Navigator.pop(context);
+                        _navigateToDay(context, daysList, index);
+                      },
+                    );
                   },
-                );
-              },
-            ),
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -1455,6 +1627,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
               else
                 const SizedBox(width: 10),
 
+              IconButton(
+                icon: const Icon(Icons.star_outline),
+                tooltip: "Highlight Day",
+                onPressed: () => _showHighlightDaySheet(daysList, activeIndex),
+              ),
               Text(
                 "${activeIndex + 1} / ${daysList.length}",
                 style: TextStyle(color: isDark ? Colors.grey : Colors.black54),

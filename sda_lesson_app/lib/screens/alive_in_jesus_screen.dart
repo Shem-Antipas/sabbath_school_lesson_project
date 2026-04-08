@@ -78,6 +78,9 @@ class _AliveInJesusScreenState extends ConsumerState<AliveInJesusScreen> {
     final asyncBeginnerByGroup = ref.watch(
       quarterliesByGroupProvider('alive-in-jesus.-beginner'),
     );
+    final asyncJuniorPowerpointsByGroup = ref.watch(
+      quarterliesByGroupProvider('junior-powerpoints'),
+    );
     final asyncAijResources = ref.watch(aliveInJesusResourcesProvider);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
@@ -157,6 +160,11 @@ class _AliveInJesusScreenState extends ConsumerState<AliveInJesusScreen> {
             data: (items) => items,
             orElse: () => const <Quarterly>[],
           );
+          final juniorPowerpointsByGroup = asyncJuniorPowerpointsByGroup
+              .maybeWhen(
+                data: (items) => items,
+                orElse: () => const <Quarterly>[],
+              );
           final aijResources = asyncAijResources.maybeWhen(
             data: (items) => items,
             orElse: () => const <Quarterly>[],
@@ -165,8 +173,11 @@ class _AliveInJesusScreenState extends ConsumerState<AliveInJesusScreen> {
             _mergeUniqueQuarterlies(
               _mergeUniqueQuarterlies(
                 _mergeUniqueQuarterlies(
-                  _mergeUniqueQuarterlies(allQuarterlies, babiesByGroup),
-                  primaryByGroup,
+                  _mergeUniqueQuarterlies(
+                    _mergeUniqueQuarterlies(allQuarterlies, babiesByGroup),
+                    primaryByGroup,
+                  ),
+                  juniorPowerpointsByGroup,
                 ),
                 kindergartenByGroup,
               ),
@@ -185,7 +196,8 @@ class _AliveInJesusScreenState extends ConsumerState<AliveInJesusScreen> {
             debugPrint(
               'AIJ merged -> base:${allQuarterlies.length} babies:${babiesByGroup.length} '
               'primary:${primaryByGroup.length} kindergarten:${kindergartenByGroup.length} '
-              'beginner:${beginnerByGroup.length} resources:${aijResources.length} '
+              'beginner:${beginnerByGroup.length} junior:${juniorPowerpointsByGroup.length} '
+              'resources:${aijResources.length} '
               'merged:${mergedQuarterlies.length}',
             );
             groupedData.forEach((key, value) {
@@ -248,6 +260,7 @@ class _AliveInJesusScreenState extends ConsumerState<AliveInJesusScreen> {
     final Map<String, List<Quarterly>> groups = {
       'Cornerstone Connections': [],
       'Real Time Faith': [],
+      'Junior PowerPoints': [],
       'Primary': [],
       'Kindergarten': [],
       'Beginner': [],
@@ -269,14 +282,7 @@ class _AliveInJesusScreenState extends ConsumerState<AliveInJesusScreen> {
           id.endsWith('/alive-in-jesus') ||
           title.trim() == 'alive in jesus';
 
-      if (isInverseOrCollegiate ||
-          id.contains('powerpoints') ||
-          title.contains('powerpoints') ||
-          id.contains('-pp') ||
-          id.contains('-jr') ||
-          id.contains('junior') ||
-          title.contains('junior') ||
-          isAliveInJesusRoot) {
+      if (isInverseOrCollegiate || isAliveInJesusRoot) {
         continue;
       }
 
@@ -289,6 +295,14 @@ class _AliveInJesusScreenState extends ConsumerState<AliveInJesusScreen> {
           title.contains('colliding kingdoms') ||
           id.contains('-rt')) {
         groups['Real Time Faith']!.add(item);
+      } else if (group.contains('junior-powerpoints') ||
+          id.contains('powerpoints') ||
+          title.contains('powerpoints') ||
+          id.contains('-pp') ||
+          id.contains('-jr') ||
+          id.contains('junior') ||
+          title.contains('junior')) {
+        groups['Junior PowerPoints']!.add(item);
       } else if (group.contains('alive-in-jesus.-primary') ||
           id.contains('zaijpr') ||
           id.contains('aijpr') ||
