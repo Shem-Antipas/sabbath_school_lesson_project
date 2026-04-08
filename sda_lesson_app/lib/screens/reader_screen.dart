@@ -114,6 +114,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   Offset? _swipeStartOffset;
   final ValueNotifier<double> _readingProgressNotifier = ValueNotifier(0.0);
   String? _lastProgressKey;
+  String? _selectedLessonText;
+  List<String> _lessonHighlights = <String>[];
 
   // ✅ AUDIO PLAYER VARIABLES
   final FlutterTts flutterTts = FlutterTts();
@@ -132,6 +134,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   void initState() {
     super.initState();
     _initTts();
+    _loadLessonHighlights();
     _scrollController.addListener(_updateReadingProgress);
   }
 
@@ -183,6 +186,233 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       debugPrint("Highlight load error: $e");
       return null;
     }
+  }
+
+  String _lessonHighlightStorageKey() {
+    final lang = ref.read(languageProvider);
+    return 'lesson_text_highlights_${lang}_${widget.lessonIndex}';
+  }
+
+  Future<void> _loadLessonHighlights() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getStringList(_lessonHighlightStorageKey()) ?? [];
+      if (!mounted) return;
+      setState(() {
+        _lessonHighlights = saved
+            .map((e) => e.trim())
+            .where((e) => e.length >= 3)
+            .toSet()
+            .toList();
+      });
+    } catch (e) {
+      debugPrint("Lesson highlight load error: $e");
+    }
+  }
+
+  Future<void> _saveLessonHighlights() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(
+        _lessonHighlightStorageKey(),
+        _lessonHighlights,
+      );
+    } catch (e) {
+      debugPrint("Lesson highlight save error: $e");
+    }
+  }
+
+  void _captureSelectedLessonText(dynamic selectedContent) {
+    String? selected;
+    try {
+      selected = selectedContent?.plainText?.toString();
+    } catch (_) {
+      selected = null;
+    }
+    selected ??= selectedContent?.toString();
+    if (selected != null && selected.startsWith('Instance of')) {
+      selected = null;
+    }
+    selected = selected
+        ?.replaceAll('\u00A0', ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (!mounted) return;
+    setState(() {
+      _selectedLessonText = (selected != null && selected.length >= 3)
+          ? selected
+          : null;
+    });
+  }
+
+  Future<void> _addLessonHighlight(String rawSelection) async {
+    final normalized = rawSelection
+        .replaceAll('\u00A0', ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (normalized.length < 3) return;
+
+    final exists = _lessonHighlights.any(
+      (h) => h.toLowerCase() == normalized.toLowerCase(),
+    );
+    if (exists) return;
+
+    setState(() {
+      _lessonHighlights = [..._lessonHighlights, normalized];
+      _selectedLessonText = null;
+    });
+    await _saveLessonHighlights();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text("Text highlighted"),
+        duration: Duration(milliseconds: 900),
+      ),
+    );
+  }
+
+  Future<void> _clearLessonHighlights() async {
+    setState(() => _lessonHighlights = <String>[]);
+    await _saveLessonHighlights();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text("Highlights cleared"),
+        duration: Duration(milliseconds: 900),
+      ),
+    );
+  }
+
+  Future<void> _removeLessonHighlightAt(int index) async {
+    if (index < 0 || index >= _lessonHighlights.length) return;
+    setState(() {
+      _lessonHighlights.removeAt(index);
+    });
+    await _saveLessonHighlights();
+  }
+
+  void _showLessonHighlightManager() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (context) {
+        if (_lessonHighlights.isEmpty) {
+          return const SafeArea(
+            child: SizedBox(
+              height: 220,
+              child: Center(child: Text("No highlighted text yet.")),
+            ),
+          );
+        }
+
+        return SafeArea(
+          child: SizedBox(
+            height: MediaQuery.of(context).size.height * 0.55,
+            child: Column(
+              children: [
+                const SizedBox(height: 12),
+                Container(
+                  width: 42,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.grey[500],
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  "Highlighted Text",
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                ),
+                const Divider(height: 20),
+                Expanded(
+                  child: ListView.separated(
+                    itemCount: _lessonHighlights.length,
+                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    itemBuilder: (context, index) {
+                      final text = _lessonHighlights[index];
+                      return ListTile(
+                        leading: Icon(
+                          Icons.highlight,
+                          color: isDark
+                              ? Colors.amberAccent
+                              : Colors.orange.shade700,
+                        ),
+                        title: Text(
+                          text,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: IconButton(
+                          icon: const Icon(Icons.delete_outline),
+                          tooltip: "Remove highlight",
+                          onPressed: () => _removeLessonHighlightAt(index),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  String _replaceOutsideHtmlTags(
+    String input,
+    RegExp matcher,
+    String Function(Match) replacementBuilder,
+  ) {
+    final matches = matcher.allMatches(input).toList();
+    if (matches.isEmpty) return input;
+
+    final out = StringBuffer();
+    int cursor = 0;
+    bool changed = false;
+
+    for (final match in matches) {
+      if (match.start < cursor) continue;
+      final insideTag =
+          input.lastIndexOf('<', match.start) >
+          input.lastIndexOf('>', match.start);
+      if (insideTag) continue;
+
+      out.write(input.substring(cursor, match.start));
+      out.write(replacementBuilder(match));
+      cursor = match.end;
+      changed = true;
+    }
+
+    if (!changed) return input;
+    if (cursor < input.length) {
+      out.write(input.substring(cursor));
+    }
+    return out.toString();
+  }
+
+  String _applyLessonHighlightsToHtml(String rawHtml) {
+    if (_lessonHighlights.isEmpty || rawHtml.trim().isEmpty) return rawHtml;
+
+    String result = rawHtml;
+    final highlights = [..._lessonHighlights]
+      ..sort((a, b) => b.length.compareTo(a.length));
+
+    for (final h in highlights) {
+      final target = h.trim();
+      if (target.length < 3) continue;
+      final regex = RegExp(RegExp.escape(target), caseSensitive: false);
+      result = _replaceOutsideHtmlTags(result, regex, (match) {
+        final matchedText = match.group(0) ?? target;
+        return '<mark style="background-color:#FFF59D; color:inherit;">$matchedText</mark>';
+      });
+    }
+    return result;
   }
 
   void _showHighlightDaySheet(
@@ -820,6 +1050,33 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                     child: Stack(
                       children: [
                         _buildMainContent(ref, activeDay, coverImage, isDark),
+                        if (_selectedLessonText != null &&
+                            _selectedLessonText!.trim().length >= 3)
+                          Positioned(
+                            right: 14,
+                            bottom: _showAudioPlayer ? 124 : 24,
+                            child: ElevatedButton.icon(
+                              onPressed: () {
+                                final selected =
+                                    _selectedLessonText?.trim() ?? '';
+                                if (selected.isEmpty) return;
+                                _addLessonHighlight(selected);
+                              },
+                              icon: const Icon(Icons.highlight, size: 18),
+                              label: const Text("Highlight selection"),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF06275C),
+                                foregroundColor: Colors.white,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 10,
+                                ),
+                              ),
+                            ),
+                          ),
                         Positioned(
                           right: 2,
                           top: 0,
@@ -971,6 +1228,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
               );
             } else if (value == 'download') {
               _handleDownload(context, ref);
+            } else if (value == 'manage_highlights') {
+              _showLessonHighlightManager();
+            } else if (value == 'clear_highlights') {
+              _clearLessonHighlights();
             }
           },
           itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
@@ -1005,6 +1266,28 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                 ),
                 title: Text(
                   'Download Offline',
+                  style: TextStyle(color: popupTextColor),
+                ),
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+            PopupMenuItem<String>(
+              value: 'manage_highlights',
+              child: ListTile(
+                leading: Icon(Icons.format_paint, color: popupIconColor),
+                title: Text(
+                  'Highlighted Text',
+                  style: TextStyle(color: popupTextColor),
+                ),
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+            PopupMenuItem<String>(
+              value: 'clear_highlights',
+              child: ListTile(
+                leading: Icon(Icons.highlight_off, color: popupIconColor),
+                title: Text(
+                  'Clear Highlights',
                   style: TextStyle(color: popupTextColor),
                 ),
                 contentPadding: EdgeInsets.zero,
@@ -1060,6 +1343,29 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     SelectionArea(
+                      onSelectionChanged: _captureSelectedLessonText,
+                      contextMenuBuilder: (context, selectableRegionState) {
+                        final items = <ContextMenuButtonItem>[
+                          ...selectableRegionState.contextMenuButtonItems,
+                        ];
+                        final selected = _selectedLessonText;
+                        if (selected != null && selected.trim().length >= 3) {
+                          items.insert(
+                            0,
+                            ContextMenuButtonItem(
+                              label: 'Highlight',
+                              onPressed: () {
+                                ContextMenuController.removeAny();
+                                _addLessonHighlight(selected);
+                              },
+                            ),
+                          );
+                        }
+                        return AdaptiveTextSelectionToolbar.buttonItems(
+                          anchors: selectableRegionState.contextMenuAnchors,
+                          buttonItems: items,
+                        );
+                      },
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -1148,7 +1454,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     // 1. If we are in "Single Page" mode, use the content passed directly
     if (forcedContent != null) {
       _resetReadingProgressIfNeeded("forced|${widget.lessonIndex}");
-      return contentBuilder(forcedContent, activeDay.date);
+      return contentBuilder(
+        _applyLessonHighlightsToHtml(forcedContent),
+        activeDay.date,
+      );
     }
 
     // 2. Standard Mode: Use the async provider to load the specific day's content
@@ -1167,7 +1476,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
             activeDay.content,
             _getApiBookId,
           );
-          return contentBuilder(linkedFallback, activeDay.date);
+          return contentBuilder(
+            _applyLessonHighlightsToHtml(linkedFallback),
+            activeDay.date,
+          );
         }
         return _buildErrorCard(context, ref, isDark);
       },
@@ -1184,13 +1496,16 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
           rawContent,
           _getApiBookId,
         );
+        final String highlightedContent = _applyLessonHighlightsToHtml(
+          linkedContent,
+        );
 
         _resetReadingProgressIfNeeded(
           "day|${widget.lessonIndex}|${displayData.date ?? activeDay.date}",
         );
         // 3. Pass the processed 'linkedContent' into your existing UI builder
         return contentBuilder(
-          linkedContent,
+          highlightedContent,
           displayData.date ?? activeDay.date,
         );
       },

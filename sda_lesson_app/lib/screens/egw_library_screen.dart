@@ -1001,6 +1001,7 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
 // --- SEARCH DELEGATE ---
 class EGWSearchDelegate extends SearchDelegate {
   final List<BookMeta> books;
+  final EgwApiService _apiService = EgwApiService();
   EGWSearchDelegate(this.books);
 
   @override
@@ -1019,7 +1020,7 @@ class EGWSearchDelegate extends SearchDelegate {
     if (query.isEmpty) return const SizedBox();
 
     return FutureBuilder<List<Map<String, dynamic>>>(
-      future: _searchAllBooks(context, query),
+      future: _searchAllBooks(query),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Center(child: CircularProgressIndicator());
@@ -1038,6 +1039,9 @@ class EGWSearchDelegate extends SearchDelegate {
             final BookMeta book = result['book'];
             final String chapterTitle = result['chapterTitle'];
             final String snippet = result['snippet'];
+            final int matchCount = (result['matchCount'] as int?) ?? 1;
+            final String matchedIn = (result['matchedIn'] ?? 'Keyword')
+                .toString();
 
             final int chapterIdx = result['chapterIndex'];
             final int localIdx = result['localIndex'];
@@ -1060,8 +1064,29 @@ class EGWSearchDelegate extends SearchDelegate {
                       fontSize: 12,
                     ),
                   ),
+                  Text(
+                    matchedIn,
+                    style: const TextStyle(fontSize: 11, color: Colors.grey),
+                  ),
                   Text(snippet, maxLines: 2, overflow: TextOverflow.ellipsis),
                 ],
+              ),
+              trailing: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.blue.withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  "${matchCount}x",
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12,
+                  ),
+                ),
               ),
               isThreeLine: true,
               onTap: () {
@@ -1170,12 +1195,16 @@ class EGWSearchDelegate extends SearchDelegate {
     int localIndex,
     String chapterTitle,
     BookMeta book,
-    String query,
+    String rawQuery,
     int chapterIndex,
+    String matchedIn,
   ) {
-    int matchIndex = text.toLowerCase().indexOf(query);
+    final int matchCount = _countMatches(text, rawQuery);
+    if (matchCount <= 0) return;
+
+    int matchIndex = _matchStart(text, rawQuery);
     int start = (matchIndex - 20).clamp(0, text.length);
-    int end = (matchIndex + query.length + 50).clamp(0, text.length);
+    int end = (matchIndex + rawQuery.length + 50).clamp(0, text.length);
     String snippet =
         "...${text.substring(start, end).replaceAll('\n', ' ')}...";
 
@@ -1185,43 +1214,294 @@ class EGWSearchDelegate extends SearchDelegate {
       'snippet': snippet,
       'chapterIndex': chapterIndex,
       'localIndex': localIndex,
+      'matchCount': matchCount,
+      'matchedIn': matchedIn,
     });
   }
 
-  // --- UPDATED SEARCH LOGIC ---
-  Future<List<Map<String, dynamic>>> _searchAllBooks(
-    BuildContext context,
-    String query,
-  ) async {
-    List<Map<String, dynamic>> searchResults = [];
-    String lowerQuery = query.toLowerCase();
+  String _normalizeSearchText(String input) {
+    return input
+        .toLowerCase()
+        .replaceAll('\u00A0', ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+  }
 
-    // 1. First, add Title Matches
-    for (var book in books) {
-      if (book.title.toLowerCase().contains(lowerQuery)) {
-        searchResults.add({
-          'book': book,
-          'chapterTitle': 'Book Title Match',
-          'snippet': book.title,
-          'chapterIndex': 0,
-          'localIndex': 0,
-        });
+  int _matchStart(String text, String rawQuery) {
+    final normalizedText = _normalizeSearchText(text);
+    final normalizedQuery = _normalizeSearchText(rawQuery);
+    if (normalizedQuery.isEmpty) return 0;
+
+    // Flexible phrase matching for any number of words.
+    final tokens = normalizedQuery
+        .split(' ')
+        .where((t) => t.isNotEmpty)
+        .toList();
+    if (tokens.isNotEmpty) {
+      final pattern = tokens.map(RegExp.escape).join(r'\s+');
+      final m = RegExp(
+        pattern,
+        caseSensitive: false,
+      ).firstMatch(normalizedText);
+      if (m != null) {
+        return m.start.clamp(0, text.length);
       }
     }
 
-    // 2. Then, Deep Search Content (ONLY FOR LOCAL BOOKS)
-    for (var book in books) {
-      // ✅ SAFETY CHECK: If no file path (API book), skip deep search to avoid crash
-      if (book.filePath.isEmpty) continue;
+    final idx = normalizedText.indexOf(normalizedQuery);
+    return idx >= 0 ? idx.clamp(0, text.length) : 0;
+  }
 
+  int _countMatches(String text, String rawQuery) {
+    final normalizedText = _normalizeSearchText(text);
+    final normalizedQuery = _normalizeSearchText(rawQuery);
+    if (normalizedText.isEmpty || normalizedQuery.isEmpty) return 0;
+
+    final tokens = normalizedQuery
+        .split(' ')
+        .where((t) => t.isNotEmpty)
+        .toList();
+    if (tokens.isEmpty) return 0;
+    final pattern = tokens.map(RegExp.escape).join(r'\s+');
+    final matches = RegExp(
+      pattern,
+      caseSensitive: false,
+    ).allMatches(normalizedText);
+    return matches.length;
+  }
+
+  List<Map<String, dynamic>> _mergeResultsByChapter(
+    List<Map<String, dynamic>> rawResults,
+  ) {
+    final Map<String, Map<String, dynamic>> merged =
+        <String, Map<String, dynamic>>{};
+    for (final item in rawResults) {
+      final book = item['book'] as BookMeta;
+      final key = "${book.id}|${item['chapterIndex']}|${item['chapterTitle']}";
+      final existing = merged[key];
+      if (existing == null) {
+        merged[key] = Map<String, dynamic>.from(item);
+        continue;
+      }
+
+      existing['matchCount'] =
+          ((existing['matchCount'] as int?) ?? 0) +
+          ((item['matchCount'] as int?) ?? 0);
+
+      final int currentLocal = (existing['localIndex'] as int?) ?? 0;
+      final int incomingLocal = (item['localIndex'] as int?) ?? currentLocal;
+      if (incomingLocal < currentLocal) {
+        existing['localIndex'] = incomingLocal;
+        existing['snippet'] = item['snippet'];
+      }
+
+      final Set<String> tags = <String>{
+        ...(existing['matchedIn']?.toString().split(' + ') ?? const []),
+        ...(item['matchedIn']?.toString().split(' + ') ?? const []),
+      }..removeWhere((t) => t.trim().isEmpty);
+      existing['matchedIn'] = tags.join(' + ');
+    }
+
+    final results = merged.values.toList()
+      ..sort((a, b) {
+        final BookMeta bookA = a['book'] as BookMeta;
+        final BookMeta bookB = b['book'] as BookMeta;
+        final byBook = bookA.title.toLowerCase().compareTo(
+          bookB.title.toLowerCase(),
+        );
+        if (byBook != 0) return byBook;
+        final int chapterA = (a['chapterIndex'] as int?) ?? 0;
+        final int chapterB = (b['chapterIndex'] as int?) ?? 0;
+        return chapterA.compareTo(chapterB);
+      });
+    return results;
+  }
+
+  int _extractChapterIdFromTocItem(Map<String, dynamic> item, int fallback) {
+    int chapterId = fallback;
+    if (item['id'] != null) {
+      chapterId = int.tryParse(item['id'].toString()) ?? chapterId;
+    }
+    if (chapterId == fallback && item['para_id'] != null) {
+      final pId = item['para_id'].toString();
+      if (pId.contains('.')) {
+        chapterId = int.tryParse(pId.split('.').last) ?? chapterId;
+      } else {
+        chapterId = int.tryParse(pId) ?? chapterId;
+      }
+    }
+    if (chapterId == fallback && item['chapter_id'] != null) {
+      chapterId = int.tryParse(item['chapter_id'].toString()) ?? chapterId;
+    }
+    if (chapterId == fallback && item['chapter'] != null) {
+      chapterId = int.tryParse(item['chapter'].toString()) ?? chapterId;
+    }
+    if (chapterId == fallback && item['puborder'] != null) {
+      chapterId = int.tryParse(item['puborder'].toString()) ?? chapterId;
+    }
+    return chapterId;
+  }
+
+  List<Map<String, dynamic>> _flattenTocEntries(List<dynamic> source) {
+    final List<Map<String, dynamic>> flat = <Map<String, dynamic>>[];
+    final Set<String> seen = <String>{};
+
+    void visit(dynamic node) {
+      if (node is! Map) return;
+      final item = Map<String, dynamic>.from(node);
+      final title = (item['title'] ?? '').toString().trim();
+      final hasAnyId =
+          item['id'] != null ||
+          item['para_id'] != null ||
+          item['chapter_id'] != null;
+      if (title.isNotEmpty || hasAnyId) {
+        final key =
+            "$title|${item['id'] ?? ''}|${item['para_id'] ?? ''}|${item['chapter_id'] ?? ''}";
+        if (!seen.contains(key)) {
+          seen.add(key);
+          flat.add(item);
+        }
+      }
+      for (final value in item.values) {
+        if (value is Map) {
+          visit(value);
+        } else if (value is List) {
+          for (final child in value) {
+            visit(child);
+          }
+        }
+      }
+    }
+
+    for (final entry in source) {
+      visit(entry);
+    }
+    return flat;
+  }
+
+  Future<List<Map<String, dynamic>>> _loadBookTocFromCacheOrApi(
+    Box cacheBox,
+    BookMeta book,
+  ) async {
+    final String tocKey = 'egw_toc_list_${book.id}';
+    List<dynamic> toc = <dynamic>[];
+    final dynamic cached = cacheBox.get(tocKey);
+    if (cached is String) {
+      final decoded = jsonDecode(cached);
+      if (decoded is List) toc = decoded;
+    } else if (cached is List) {
+      toc = cached;
+    }
+
+    if (toc.isEmpty) {
       try {
-        final String response = await rootBundle.loadString(book.filePath);
-        final Map<String, dynamic> data = json.decode(response);
-        final List<dynamic> chapters = data['chapters'];
+        toc = await _apiService
+            .fetchTableOfContents(book.id)
+            .timeout(const Duration(seconds: 15));
+        if (toc.isNotEmpty) {
+          await cacheBox.put(tocKey, jsonEncode(toc));
+        }
+      } catch (_) {
+        // No TOC available for online fetch; continue with empty.
+      }
+    }
+    return _flattenTocEntries(toc);
+  }
+
+  // --- UPDATED SEARCH LOGIC ---
+  Future<List<Map<String, dynamic>>> _searchAllBooks(String query) async {
+    final String rawQuery = query.trim();
+    final String normalizedQuery = _normalizeSearchText(rawQuery);
+    if (normalizedQuery.isEmpty) return <Map<String, dynamic>>[];
+
+    List<Map<String, dynamic>> searchResults = <Map<String, dynamic>>[];
+
+    // 1. First, add Title Matches
+    for (var book in books) {
+      if (_normalizeSearchText(book.title).contains(normalizedQuery)) {
+        _addResult(
+          searchResults,
+          book.title,
+          0,
+          'Book Title Match',
+          book,
+          rawQuery,
+          0,
+          'Book Title',
+        );
+      }
+    }
+
+    final Box cacheBox = await Hive.openBox('devotionals_cache');
+
+    // 2. Deep search content in both local and API books
+    for (var book in books) {
+      try {
+        List<dynamic> chapters = <dynamic>[];
+        if (book.filePath.isNotEmpty) {
+          final String response = await rootBundle.loadString(book.filePath);
+          final Map<String, dynamic> data = json.decode(response);
+          chapters = (data['chapters'] as List?) ?? <dynamic>[];
+        } else {
+          chapters = await _loadBookTocFromCacheOrApi(cacheBox, book);
+        }
 
         for (int i = 0; i < chapters.length; i++) {
-          String rawContent = chapters[i]['content'] ?? "";
-          String title = chapters[i]['title'] ?? "";
+          final chapter = chapters[i];
+          if (chapter is! Map) continue;
+          final chapterMap = Map<String, dynamic>.from(chapter);
+
+          String title = (chapterMap['title'] ?? '').toString();
+          if (title.isEmpty) {
+            title = "Chapter ${i + 1}";
+          }
+
+          // If query matches chapter title, add quick result.
+          if (_normalizeSearchText(title).contains(normalizedQuery)) {
+            _addResult(
+              searchResults,
+              title,
+              0,
+              title,
+              book,
+              rawQuery,
+              i,
+              'TOC',
+            );
+          }
+
+          String rawContent = '';
+          if (book.filePath.isNotEmpty) {
+            rawContent = (chapterMap['content'] ?? '').toString();
+          } else {
+            final int chapterId = _extractChapterIdFromTocItem(
+              chapterMap,
+              i + 1,
+            );
+            if (chapterId <= 0) continue;
+            final String cacheKey = 'egw_${book.id}_chap_$chapterId';
+            final dynamic cachedChapter = cacheBox.get(cacheKey);
+            if (cachedChapter is Map) {
+              rawContent = (cachedChapter['content'] ?? '').toString();
+            }
+            if (rawContent.trim().isEmpty) {
+              try {
+                rawContent = await _apiService
+                    .fetchChapterContent(book.id, chapterId)
+                    .timeout(const Duration(seconds: 10));
+                if (rawContent.trim().isNotEmpty) {
+                  await cacheBox.put(cacheKey, {
+                    'title': title,
+                    'content': rawContent,
+                  });
+                }
+              } catch (_) {
+                continue;
+              }
+            }
+          }
+
+          if (rawContent.trim().isEmpty) continue;
 
           // Reset Local Index for every chapter (matches Detail Screen logic)
           int localItemIndex = 0;
@@ -1268,15 +1548,16 @@ class EGWSearchDelegate extends SearchDelegate {
               List<String> sentences = chunk.split(sentenceSplit);
 
               if (sentences.length <= 8) {
-                if (chunk.toLowerCase().contains(lowerQuery)) {
+                if (_normalizeSearchText(chunk).contains(normalizedQuery)) {
                   _addResult(
                     searchResults,
                     chunk,
                     localItemIndex,
                     title,
                     book,
-                    lowerQuery,
+                    rawQuery,
                     i,
+                    'Keyword',
                   );
                 }
                 localItemIndex++;
@@ -1290,15 +1571,18 @@ class EGWSearchDelegate extends SearchDelegate {
 
                   if (sentenceCount >= 8 || buffer.length > 800) {
                     String subChunk = buffer.toString().trim();
-                    if (subChunk.toLowerCase().contains(lowerQuery)) {
+                    if (_normalizeSearchText(
+                      subChunk,
+                    ).contains(normalizedQuery)) {
                       _addResult(
                         searchResults,
                         subChunk,
                         localItemIndex,
                         title,
                         book,
-                        lowerQuery,
+                        rawQuery,
                         i,
+                        'Keyword',
                       );
                     }
                     localItemIndex++;
@@ -1308,15 +1592,18 @@ class EGWSearchDelegate extends SearchDelegate {
                 }
                 if (buffer.isNotEmpty) {
                   String subChunk = buffer.toString().trim();
-                  if (subChunk.toLowerCase().contains(lowerQuery)) {
+                  if (_normalizeSearchText(
+                    subChunk,
+                  ).contains(normalizedQuery)) {
                     _addResult(
                       searchResults,
                       subChunk,
                       localItemIndex,
                       title,
                       book,
-                      lowerQuery,
+                      rawQuery,
                       i,
+                      'Keyword',
                     );
                   }
                   localItemIndex++;
@@ -1330,7 +1617,7 @@ class EGWSearchDelegate extends SearchDelegate {
         debugPrint("Error searching book ${book.title}: $e");
       }
     }
-    return searchResults;
+    return _mergeResultsByChapter(searchResults);
   }
 }
 

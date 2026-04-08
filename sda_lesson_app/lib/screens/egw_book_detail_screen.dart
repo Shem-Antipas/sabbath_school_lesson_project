@@ -12,6 +12,7 @@ import '../models/lesson_content.dart' as reader;
 import '../models/book_meta.dart';
 import '../services/egw_api_service.dart';
 import '../services/tts_voice_service.dart';
+import '../utils/bible_reference_parser.dart';
 import 'reader_screen.dart' show BibleVerseSheet;
 
 // --- DATA MODELS ---
@@ -143,6 +144,7 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
   final ValueNotifier<bool> _playingNotifier = ValueNotifier(false);
   final ValueNotifier<double> _progressNotifier = ValueNotifier(0.0);
   static const Color _appBlue = Color(0xFF06275C);
+  bool _didInitialSearchJump = false;
 
   @override
   void initState() {
@@ -631,7 +633,53 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
           _itemScrollController.jumpTo(index: savedScroll);
         }
       }
+
+      _tryJumpToInitialSearchResult(chapterIndex);
     }
+  }
+
+  String _normalizeForSearch(String input) {
+    return input
+        .toLowerCase()
+        .replaceAll('\u00A0', ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+  }
+
+  int _findItemIndexForQuery(String query) {
+    final normalizedQuery = _normalizeForSearch(query);
+    if (normalizedQuery.isEmpty) return -1;
+
+    for (int i = 0; i < _currentViewItems.length; i++) {
+      final item = _currentViewItems[i];
+      if (item.type == ItemType.navigation) continue;
+      final text = _normalizeForSearch(item.text);
+      if (text.contains(normalizedQuery)) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  void _tryJumpToInitialSearchResult(int chapterIndex) {
+    if (_didInitialSearchJump) return;
+    final query = widget.searchQuery?.trim() ?? '';
+    if (query.isEmpty) return;
+    if (chapterIndex != widget.initialChapterIndex) return;
+
+    int targetIndex = _findItemIndexForQuery(query);
+    if (targetIndex < 0) {
+      targetIndex = widget.initialIndex;
+    }
+    if (targetIndex < 0 || targetIndex >= _currentViewItems.length) {
+      targetIndex = 0;
+    }
+
+    _didInitialSearchJump = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _scrollToIndex(targetIndex);
+    });
   }
 
   void _addContentItem(List<BookItem> items, String text, int chapterIndex) {
@@ -1539,11 +1587,27 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       markRange(m, color: citationColor, bold: true);
     }
     for (final m in bibleRefRegex.allMatches(text)) {
-      final reference = (m.group(1) ?? '').trim();
-      if (reference.isEmpty) continue;
-      markRange(m, color: citationColor, bold: true);
-      for (int i = m.start; i < m.end && i < text.length; i++) {
-        charStyles[i]['tapRef'] = reference;
+      final rawCandidate = (m.group(1) ?? '').trim();
+      if (rawCandidate.isEmpty) continue;
+
+      final validReference = _extractValidBibleReference(rawCandidate);
+      if (validReference == null) continue;
+
+      int markStart = m.start;
+      int markEnd = m.end;
+      final inner = RegExp(
+        RegExp.escape(validReference),
+        caseSensitive: false,
+      ).firstMatch(rawCandidate);
+      if (inner != null) {
+        markStart = m.start + inner.start;
+        markEnd = m.start + inner.end;
+      }
+
+      for (int i = markStart; i < markEnd && i < text.length; i++) {
+        charStyles[i]['isBold'] = true;
+        charStyles[i]['textColor'] = citationColor;
+        charStyles[i]['tapRef'] = validReference;
       }
     }
     // Bible quotations are commonly enclosed in quotes; italicize quoted text.
@@ -1635,6 +1699,35 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       ),
     );
     return spans;
+  }
+
+  String _resolveBibleBookId(String rawName) {
+    return BibleReferenceParser.resolveBookId(rawName);
+  }
+
+  String? _extractValidBibleReference(String rawCandidate) {
+    final String candidate = rawCandidate
+        .replaceAll('\u00A0', ' ')
+        .replaceAll('—', '-')
+        .replaceAll('–', '-')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (candidate.isEmpty) return null;
+
+    final direct = BibleReferenceParser.parse(candidate, _resolveBibleBookId);
+    if (direct.isNotEmpty) return candidate;
+
+    final parts = candidate
+        .split(' ')
+        .where((p) => p.trim().isNotEmpty)
+        .toList();
+    for (int i = 1; i < parts.length; i++) {
+      final suffix = parts.sublist(i).join(' ').trim();
+      if (suffix.isEmpty) continue;
+      final parsed = BibleReferenceParser.parse(suffix, _resolveBibleBookId);
+      if (parsed.isNotEmpty) return suffix;
+    }
+    return null;
   }
 
   void _showDisplaySettings() {

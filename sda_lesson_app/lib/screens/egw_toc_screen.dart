@@ -239,6 +239,7 @@ class _EGWTableOfContentsScreenState extends State<EGWTableOfContentsScreen> {
 class EGWBookSearchDelegate extends SearchDelegate {
   final BookMeta bookMeta;
   final List<dynamic> chapters;
+  final EgwApiService _apiService = EgwApiService();
 
   EGWBookSearchDelegate({required this.bookMeta, required this.chapters});
 
@@ -254,18 +255,44 @@ class EGWBookSearchDelegate extends SearchDelegate {
   );
 
   @override
-  Widget buildResults(BuildContext context) => _buildSearchResults(context);
+  Widget buildResults(BuildContext context) => _buildAsyncResults(context);
 
   @override
-  Widget buildSuggestions(BuildContext context) => _buildSearchResults(context);
+  Widget buildSuggestions(BuildContext context) =>
+      _buildTocSuggestions(context);
 
-  Widget _buildSearchResults(BuildContext context) {
+  String _normalizeSearchText(String input) {
+    return input
+        .toLowerCase()
+        .replaceAll('\u00A0', ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+  }
+
+  int _countMatches(String text, String rawQuery) {
+    final haystack = _normalizeSearchText(text);
+    final normalizedQuery = _normalizeSearchText(rawQuery);
+    if (haystack.isEmpty || normalizedQuery.isEmpty) return 0;
+
+    final tokens = normalizedQuery
+        .split(' ')
+        .where((t) => t.isNotEmpty)
+        .toList();
+    if (tokens.isEmpty) return 0;
+
+    final pattern = tokens.map(RegExp.escape).join(r'\s+');
+    return RegExp(pattern, caseSensitive: false).allMatches(haystack).length;
+  }
+
+  Widget _buildTocSuggestions(BuildContext context) {
     if (query.isEmpty) {
-      return const Center(child: Text("Search inside this book..."));
+      return const Center(
+        child: Text("Search chapter title, number, or keywords..."),
+      );
     }
 
-    final lowerQuery = query.toLowerCase();
-    final List<Map<String, dynamic>> results = [];
+    final lowerQuery = _normalizeSearchText(query);
+    final List<Map<String, dynamic>> suggestions = [];
 
     for (int i = 0; i < chapters.length; i++) {
       final chapter = chapters[i];
@@ -277,43 +304,228 @@ class EGWBookSearchDelegate extends SearchDelegate {
                   (i + 1))
               .toString();
 
-      final haystack = "$title $number".toLowerCase();
+      final haystack = _normalizeSearchText("$title $number");
       if (!haystack.contains(lowerQuery)) continue;
 
-      results.add({
+      suggestions.add({
         'chapterIndex': i,
         'chapterTitle': title,
         'chapterNumber': number,
+        'matchedIn': 'TOC',
       });
     }
 
-    if (results.isEmpty) {
-      return const Center(child: Text("No matches found."));
+    if (suggestions.isEmpty) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(20),
+          child: Text(
+            "No title matches yet.\nTap search to scan chapter keyword matches.",
+            textAlign: TextAlign.center,
+          ),
+        ),
+      );
     }
 
     return ListView.builder(
-      itemCount: results.length,
+      itemCount: suggestions.length,
       itemBuilder: (context, index) {
-        final result = results[index];
-        return ListTile(
-          title: Text(
-            result['chapterTitle'],
-            style: const TextStyle(fontWeight: FontWeight.bold),
-          ),
-          subtitle: Text("Chapter ${result['chapterNumber']}"),
-          onTap: () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (context) => EGWBookDetailScreen(
-                  bookMeta: bookMeta,
-                  initialChapterIndex: result['chapterIndex'] as int,
-                ),
-              ),
-            );
+        return _buildResultTile(context, suggestions[index]);
+      },
+    );
+  }
+
+  Widget _buildAsyncResults(BuildContext context) {
+    final q = query.trim();
+    if (q.isEmpty) {
+      return const Center(
+        child: Text("Type a word or phrase to search this book."),
+      );
+    }
+
+    return FutureBuilder<List<Map<String, dynamic>>>(
+      future: _searchBook(q),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snapshot.hasError) {
+          return Center(child: Text("Search failed: ${snapshot.error}"));
+        }
+        final results = snapshot.data ?? const <Map<String, dynamic>>[];
+        if (results.isEmpty) {
+          return const Center(
+            child: Text("No matches found in TOC or chapter keywords."),
+          );
+        }
+        return ListView.builder(
+          itemCount: results.length,
+          itemBuilder: (context, index) {
+            return _buildResultTile(context, results[index]);
           },
         );
       },
     );
+  }
+
+  Widget _buildResultTile(BuildContext context, Map<String, dynamic> result) {
+    final String matchedIn = (result['matchedIn'] ?? 'TOC').toString();
+    final int matchCount = (result['matchCount'] as int?) ?? 1;
+    return ListTile(
+      title: Text(
+        result['chapterTitle']?.toString() ?? 'Chapter',
+        style: const TextStyle(fontWeight: FontWeight.bold),
+      ),
+      subtitle: Text("Chapter ${result['chapterNumber']} • $matchedIn"),
+      trailing: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: Colors.blue.withOpacity(0.12),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Text(
+          "${matchCount}x",
+          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+        ),
+      ),
+      onTap: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => EGWBookDetailScreen(
+              bookMeta: bookMeta,
+              initialChapterIndex: result['chapterIndex'] as int,
+              searchQuery: query.trim(),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> _searchBook(String rawQuery) async {
+    final String normalizedQuery = _normalizeSearchText(rawQuery);
+    if (normalizedQuery.isEmpty) return <Map<String, dynamic>>[];
+
+    final Map<int, Map<String, dynamic>> byChapter =
+        <int, Map<String, dynamic>>{};
+
+    for (int i = 0; i < chapters.length; i++) {
+      final chapter = chapters[i];
+      final title = (chapter['title'] ?? "Chapter ${i + 1}").toString();
+      final number =
+          (chapter['chapter_number'] ??
+                  chapter['chapter'] ??
+                  chapter['id'] ??
+                  (i + 1))
+              .toString();
+      final haystack = _normalizeSearchText("$title $number");
+      final tocMatches = _countMatches(haystack, normalizedQuery);
+      if (tocMatches <= 0) continue;
+      byChapter[i] = {
+        'chapterIndex': i,
+        'chapterTitle': title,
+        'chapterNumber': number,
+        'matchedIn': 'TOC',
+        'matchCount': tocMatches,
+      };
+    }
+
+    final Box cacheBox = await Hive.openBox('devotionals_cache');
+    for (int i = 0; i < chapters.length; i++) {
+      final chapter = chapters[i];
+      final title = (chapter['title'] ?? "Chapter ${i + 1}").toString();
+      final number =
+          (chapter['chapter_number'] ??
+                  chapter['chapter'] ??
+                  chapter['id'] ??
+                  (i + 1))
+              .toString();
+
+      String content = '';
+      if (bookMeta.filePath.isNotEmpty) {
+        content = (chapter['content'] ?? '').toString();
+      } else {
+        final int apiChapterNum = _extractApiChapterNumber(chapter, i + 1);
+        final String cacheKey = 'egw_${bookMeta.id}_chap_$apiChapterNum';
+        final dynamic cachedChapter = cacheBox.get(cacheKey);
+        if (cachedChapter is Map) {
+          content = (cachedChapter['content'] ?? '').toString();
+        }
+
+        if (content.trim().isEmpty) {
+          try {
+            content = await _apiService
+                .fetchChapterContent(bookMeta.id, apiChapterNum)
+                .timeout(const Duration(seconds: 10));
+            if (content.trim().isNotEmpty) {
+              await cacheBox.put(cacheKey, {
+                'title': title,
+                'content': content,
+              });
+            }
+          } catch (_) {
+            // Keep search responsive even when one chapter fetch fails.
+            continue;
+          }
+        }
+      }
+
+      final keywordMatches = _countMatches(content, normalizedQuery);
+      if (keywordMatches > 0) {
+        final existing = byChapter[i];
+        if (existing != null) {
+          existing['matchCount'] =
+              ((existing['matchCount'] as int?) ?? 0) + keywordMatches;
+          final matchedIn = (existing['matchedIn'] ?? '').toString();
+          if (!matchedIn.contains('Keyword')) {
+            existing['matchedIn'] = '$matchedIn + Keyword';
+          }
+        } else {
+          byChapter[i] = {
+            'chapterIndex': i,
+            'chapterTitle': title,
+            'chapterNumber': number,
+            'matchedIn': 'Keyword',
+            'matchCount': keywordMatches,
+          };
+        }
+      }
+    }
+
+    final results = byChapter.values.toList()
+      ..sort((a, b) {
+        final left = (a['chapterIndex'] as int?) ?? 0;
+        final right = (b['chapterIndex'] as int?) ?? 0;
+        return left.compareTo(right);
+      });
+    return results;
+  }
+
+  int _extractApiChapterNumber(dynamic chapter, int fallback) {
+    if (chapter is! Map) return fallback;
+    final row = Map<String, dynamic>.from(chapter);
+    int number = fallback;
+
+    if (row['id'] != null) {
+      number = int.tryParse(row['id'].toString()) ?? number;
+    } else if (row['para_id'] != null) {
+      final String pId = row['para_id'].toString();
+      if (pId.contains('.')) {
+        number = int.tryParse(pId.split('.').last) ?? number;
+      } else {
+        number = int.tryParse(pId) ?? number;
+      }
+    } else if (row['chapter_id'] != null) {
+      number = int.tryParse(row['chapter_id'].toString()) ?? number;
+    } else if (row['chapter'] != null) {
+      number = int.tryParse(row['chapter'].toString()) ?? number;
+    } else if (row['chapter_number'] != null) {
+      number = int.tryParse(row['chapter_number'].toString()) ?? number;
+    } else if (row['number'] != null) {
+      number = int.tryParse(row['number'].toString()) ?? number;
+    }
+
+    return number;
   }
 }
