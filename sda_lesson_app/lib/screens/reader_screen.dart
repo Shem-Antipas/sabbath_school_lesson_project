@@ -111,6 +111,7 @@ class ReaderScreen extends ConsumerStatefulWidget {
 
 class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   final ScrollController _scrollController = ScrollController();
+  Offset? _swipeStartOffset;
   final ValueNotifier<double> _readingProgressNotifier = ValueNotifier(0.0);
   String? _lastProgressKey;
 
@@ -552,15 +553,25 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     int targetIndex,
   ) {
     final reader.Day targetDay = daysList[targetIndex];
-    final List<String> segments = widget.lessonIndex.split('/');
-    segments.removeLast();
-    segments.add(targetDay.id);
+    final List<String> rawSegments = widget.lessonIndex
+        .split('/')
+        .where((s) => s.trim().isNotEmpty)
+        .toList();
+    if (rawSegments.length < 3) return;
+
+    final List<String> baseSegments = rawSegments.take(3).toList();
+    final String currentToken = rawSegments.last;
+    final String daySegment = _resolveDaySegment(
+      targetDay,
+      preferLike: currentToken,
+    );
+    final String nextLessonIndex = [...baseSegments, daySegment].join('/');
 
     Navigator.pushReplacement(
       context,
       PageRouteBuilder(
         pageBuilder: (_, __, ___) => ReaderScreen(
-          lessonIndex: segments.join('/'),
+          lessonIndex: nextLessonIndex,
           lessonTitle: widget.lessonTitle,
         ),
         transitionDuration: Duration.zero,
@@ -575,7 +586,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     int activeIndex,
   ) {
     final velocity = details.primaryVelocity ?? 0;
-    if (velocity.abs() < 250) return;
+    if (velocity.abs() < 120) return;
 
     if (velocity < 0 && activeIndex < daysList.length - 1) {
       _stop();
@@ -583,6 +594,97 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       return;
     }
     if (velocity > 0 && activeIndex > 0) {
+      _stop();
+      _navigateToDay(context, daysList, activeIndex - 1);
+    }
+  }
+
+  String _resolveDaySegment(reader.Day day, {String? preferLike}) {
+    final bool preferNumeric = int.tryParse((preferLike ?? '').trim()) != null;
+
+    final id = day.id.trim();
+    if (id.isNotEmpty) {
+      final idParts = id.split('/').where((s) => s.trim().isNotEmpty).toList();
+      final idCandidate = idParts.isNotEmpty ? idParts.last : id;
+      if (preferNumeric) {
+        final idNum = int.tryParse(idCandidate);
+        if (idNum != null) {
+          final targetLen = (preferLike ?? '').trim().length;
+          if (targetLen > 1) {
+            return idNum.toString().padLeft(targetLen, '0');
+          }
+          return idCandidate;
+        }
+      }
+      if (idCandidate.isNotEmpty) {
+        return idCandidate;
+      }
+    }
+
+    final index = day.index.trim();
+    if (index.isNotEmpty) {
+      if (preferNumeric) {
+        final idxNum = int.tryParse(index);
+        if (idxNum != null) {
+          final targetLen = (preferLike ?? '').trim().length;
+          if (targetLen > 1) {
+            return idxNum.toString().padLeft(targetLen, '0');
+          }
+          return index;
+        }
+      }
+      return index;
+    }
+    return '01';
+  }
+
+  bool _matchesDayToken(String left, String right) {
+    final a = left.trim().toLowerCase();
+    final b = right.trim().toLowerCase();
+    if (a.isEmpty || b.isEmpty) return false;
+    if (a == b) return true;
+
+    final ai = int.tryParse(a);
+    final bi = int.tryParse(b);
+    if (ai != null && bi != null) {
+      return ai == bi;
+    }
+    return false;
+  }
+
+  bool _isRequestedDay(reader.Day day, String requestedSegment) {
+    final requested = requestedSegment.trim().toLowerCase();
+    if (requested.isEmpty) return false;
+    final index = day.index.trim().toLowerCase();
+    final id = day.id.trim().toLowerCase();
+    final normalized = _resolveDaySegment(
+      day,
+      preferLike: requested,
+    ).toLowerCase();
+    return _matchesDayToken(requested, normalized) ||
+        _matchesDayToken(requested, index) ||
+        _matchesDayToken(requested, id) ||
+        requested == id ||
+        requested == index;
+  }
+
+  void _handlePointerSwipe(
+    Offset start,
+    Offset end,
+    List<reader.Day> daysList,
+    int activeIndex,
+  ) {
+    final dx = end.dx - start.dx;
+    final dy = (end.dy - start.dy).abs();
+    if (dx.abs() < 64) return;
+    if (dy > 56) return;
+
+    if (dx < 0 && activeIndex < daysList.length - 1) {
+      _stop();
+      _navigateToDay(context, daysList, activeIndex + 1);
+      return;
+    }
+    if (dx > 0 && activeIndex > 0) {
       _stop();
       _navigateToDay(context, daysList, activeIndex - 1);
     }
@@ -624,7 +726,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
         final String currentDayId = widget.lessonIndex.split('/').last;
         final int activeDayIndex = daysList.indexWhere(
-          (d) => d.id == currentDayId || d.index == currentDayId,
+          (d) => _isRequestedDay(d, currentDayId),
         );
         final int safeIndex = activeDayIndex != -1 ? activeDayIndex : 0;
         final reader.Day activeDay = daysList[safeIndex];
@@ -695,28 +797,45 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                 ),
 
               Expanded(
-                child: GestureDetector(
+                child: Listener(
                   behavior: HitTestBehavior.translucent,
-                  onHorizontalDragEnd: (details) =>
-                      _handleHorizontalDaySwipe(details, daysList, safeIndex),
-                  child: Stack(
-                    children: [
-                      _buildMainContent(ref, activeDay, coverImage, isDark),
-                      Positioned(
-                        right: 2,
-                        top: 0,
-                        bottom: 0,
-                        child: ValueListenableBuilder<double>(
-                          valueListenable: _readingProgressNotifier,
-                          builder: (context, progress, _) {
-                            return VerticalReadingProgressBar(
-                              progress: progress,
-                              color: Theme.of(context).colorScheme.primary,
-                            );
-                          },
+                  onPointerDown: (event) {
+                    _swipeStartOffset = event.position;
+                  },
+                  onPointerUp: (event) {
+                    final start = _swipeStartOffset;
+                    _swipeStartOffset = null;
+                    if (start == null) return;
+                    _handlePointerSwipe(
+                      start,
+                      event.position,
+                      daysList,
+                      safeIndex,
+                    );
+                  },
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onHorizontalDragEnd: (details) =>
+                        _handleHorizontalDaySwipe(details, daysList, safeIndex),
+                    child: Stack(
+                      children: [
+                        _buildMainContent(ref, activeDay, coverImage, isDark),
+                        Positioned(
+                          right: 2,
+                          top: 0,
+                          bottom: 0,
+                          child: ValueListenableBuilder<double>(
+                            valueListenable: _readingProgressNotifier,
+                            builder: (context, progress, _) {
+                              return VerticalReadingProgressBar(
+                                progress: progress,
+                                color: Theme.of(context).colorScheme.primary,
+                              );
+                            },
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -1042,7 +1161,16 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
           const AppSkeletonLoader(layout: SkeletonLayout.reader, itemCount: 10),
 
       // ✅ REPLACED RAW ERROR WITH BEAUTIFUL ERROR CARD
-      error: (err, _) => _buildErrorCard(context, ref, isDark),
+      error: (err, _) {
+        if (activeDay.content.trim().isNotEmpty) {
+          final linkedFallback = wrapBibleReferences(
+            activeDay.content,
+            _getApiBookId,
+          );
+          return contentBuilder(linkedFallback, activeDay.date);
+        }
+        return _buildErrorCard(context, ref, isDark);
+      },
 
       data: (displayData) {
         // 1. Get the raw content from the API or fallback to activeDay

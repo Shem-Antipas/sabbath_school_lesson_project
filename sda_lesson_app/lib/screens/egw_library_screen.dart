@@ -241,9 +241,7 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
     }
 
     try {
-      final List<dynamic> apiBooks = await _apiService.fetchBooks().timeout(
-        const Duration(seconds: 20),
-      );
+      final List<dynamic> apiBooks = await _apiService.fetchBooks();
 
       if (apiBooks.isNotEmpty) {
         final Box cacheBox = await Hive.openBox('devotionals_cache');

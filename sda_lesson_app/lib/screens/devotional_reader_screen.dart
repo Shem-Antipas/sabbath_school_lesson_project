@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,9 +9,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../providers/devotional_provider.dart';
+import '../models/lesson_content.dart' as reader;
 import '../services/egw_api_service.dart';
 import '../services/tts_voice_service.dart';
 import '../widgets/skeleton_loader.dart';
+import 'reader_screen.dart' show BibleVerseSheet;
 
 // --- MODEL FOR HIGHLIGHTS ---
 class DevotionalHighlight {
@@ -116,6 +119,11 @@ class _DevotionalReaderScreenState
   int _currentTtsWordStart = 0;
   int _currentTtsWordEnd = 0;
   final Map<int, GlobalKey> _paraKeys = {};
+
+  static final RegExp _bibleReferenceRegex = RegExp(
+    r'\b((?:[1-3]|I{1,3})?\s*(?:[A-Za-zÀ-ÿ]+\.?\s*){1,4}\d{1,3}(?:(?::\d{1,3}(?:\s*[–—-]\s*\d{1,3})?(?:\s*,\s*\d{1,3}(?:\s*[–—-]\s*\d{1,3})?)*)|(?:\s*[–—-]\s*\d{1,3})|(?:\s*,\s*\d{1,3}(?:\s*[–—-]\s*\d{1,3})?)+)?)',
+    caseSensitive: false,
+  );
 
   @override
   void initState() {
@@ -620,6 +628,54 @@ class _DevotionalReaderScreenState
     _saveHighlightsToPrefs();
   }
 
+  String _extractFirstBibleReference(String input) {
+    final normalized = input
+        .replaceAll('\u00A0', ' ')
+        .replaceAll('—', '-')
+        .replaceAll('–', '-')
+        .trim();
+    final match = _bibleReferenceRegex.firstMatch(normalized);
+    return (match?.group(1) ?? '').trim();
+  }
+
+  void _openBibleReferenceSheet(String reference, bool isDark) {
+    final normalized = reference
+        .replaceAll('\u00A0', ' ')
+        .replaceAll('—', '-')
+        .replaceAll('–', '-')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (normalized.isEmpty) return;
+
+    final localeCode = Localizations.localeOf(
+      context,
+    ).languageCode.toLowerCase();
+    final language = localeCode.startsWith('sw') ? 'sw' : 'en';
+    final version = language == 'sw' ? 'SUV' : 'NKJV';
+
+    final fallbackDay = reader.Day(
+      id: '${widget.bookId}-${widget.monthIndex}-${_currentDay}',
+      index: 'devotional',
+      title: widget.bookTitle,
+      date: '',
+      content: '',
+      bible: const <reader.BibleVerse>[],
+    );
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => BibleVerseSheet(
+        reference: normalized,
+        version: version,
+        activeDay: fallbackDay,
+        isDark: isDark,
+        language: language,
+      ),
+    );
+  }
+
   Future<void> _saveHighlightsToPrefs() async {
     final prefs = await SharedPreferences.getInstance();
     final String jsonString = json.encode(
@@ -1041,12 +1097,39 @@ class _DevotionalReaderScreenState
                                             const SizedBox(height: 10),
                                             Align(
                                               alignment: Alignment.centerRight,
-                                              child: Text(
-                                                reading.verseRef,
-                                                style: TextStyle(
-                                                  fontWeight: FontWeight.bold,
-                                                  fontSize: _fontSize - 4,
-                                                  color: Colors.grey[600],
+                                              child: InkWell(
+                                                borderRadius:
+                                                    BorderRadius.circular(8),
+                                                onTap: () {
+                                                  final reference =
+                                                      _extractFirstBibleReference(
+                                                        reading.verseRef,
+                                                      );
+                                                  if (reference.isNotEmpty) {
+                                                    _openBibleReferenceSheet(
+                                                      reference,
+                                                      isDark,
+                                                    );
+                                                  }
+                                                },
+                                                child: Padding(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 6,
+                                                        vertical: 2,
+                                                      ),
+                                                  child: Text(
+                                                    reading.verseRef,
+                                                    style: TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                      fontSize: _fontSize - 4,
+                                                      color: isDark
+                                                          ? Colors
+                                                                .lightBlueAccent
+                                                          : Colors.blue[700],
+                                                    ),
+                                                  ),
                                                 ),
                                               ),
                                             ),
@@ -1353,6 +1436,7 @@ class _DevotionalReaderScreenState
         'bgColor': null,
         'color': baseColor,
         'fontWeight': FontWeight.normal,
+        'tapRef': null,
       },
     );
 
@@ -1443,13 +1527,13 @@ class _DevotionalReaderScreenState
       }
     }
 
-    final bibleRegex = RegExp(
-      r'\b((?:1|2|3|I|II|III)\s?)?[A-Z][a-z]+\s\d+:\d+(?:-\d+)?',
-    );
-    for (final match in bibleRegex.allMatches(text)) {
+    for (final match in _bibleReferenceRegex.allMatches(text)) {
+      final reference = (match.group(1) ?? '').trim();
+      if (reference.isEmpty) continue;
       for (int i = match.start; i < match.end; i++) {
         charStyles[i]['color'] = citationColor;
         charStyles[i]['fontWeight'] = citationWeight;
+        charStyles[i]['tapRef'] = reference;
       }
     }
 
@@ -1527,9 +1611,11 @@ class _DevotionalReaderScreenState
       bool hasChanged =
           style['bgColor'] != currentStyle['bgColor'] ||
           style['color'] != currentStyle['color'] ||
-          style['fontWeight'] != currentStyle['fontWeight'];
+          style['fontWeight'] != currentStyle['fontWeight'] ||
+          style['tapRef'] != currentStyle['tapRef'];
 
       if (hasChanged) {
+        final String? tapRef = currentStyle['tapRef'] as String?;
         spans.add(
           TextSpan(
             text: text.substring(currentStart, i),
@@ -1538,12 +1624,17 @@ class _DevotionalReaderScreenState
               color: currentStyle['color'],
               fontWeight: currentStyle['fontWeight'],
             ),
+            recognizer: tapRef == null
+                ? null
+                : (TapGestureRecognizer()
+                    ..onTap = () => _openBibleReferenceSheet(tapRef, isDark)),
           ),
         );
         currentStart = i;
         currentStyle = style;
       }
     }
+    final String? tailTapRef = currentStyle['tapRef'] as String?;
     spans.add(
       TextSpan(
         text: text.substring(currentStart),
@@ -1552,6 +1643,10 @@ class _DevotionalReaderScreenState
           color: currentStyle['color'],
           fontWeight: currentStyle['fontWeight'],
         ),
+        recognizer: tailTapRef == null
+            ? null
+            : (TapGestureRecognizer()
+                ..onTap = () => _openBibleReferenceSheet(tailTapRef, isDark)),
       ),
     );
     return spans;

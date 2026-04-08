@@ -40,10 +40,25 @@ class DevotionalDailyListScreen extends ConsumerWidget {
             data: (allReadings) => IconButton(
               icon: const Icon(Icons.search),
               onPressed: () {
+                final filtered = allReadings
+                    .where(
+                      (r) =>
+                          r.month == monthIndex &&
+                          r.content.toString().trim().isNotEmpty &&
+                          r.content.toString().trim() != '0',
+                    )
+                    .toList();
+                final monthByDay = <int, DevotionalReading>{};
+                for (final reading in filtered) {
+                  monthByDay[reading.day] = reading;
+                }
+                final monthReadings = monthByDay.values.toList()
+                  ..sort((a, b) => a.day.compareTo(b.day));
+
                 showSearch(
                   context: context,
                   delegate: LocalDevotionalSearchDelegate(
-                    allReadings: allReadings,
+                    allReadings: monthReadings,
                     bookId: bookId,
                     bookTitle: bookTitle,
                     coverImagePath:

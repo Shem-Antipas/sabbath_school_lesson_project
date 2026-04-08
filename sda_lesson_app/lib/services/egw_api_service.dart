@@ -59,16 +59,26 @@ class EgwApiService {
 
       final List<dynamic> allBooks = [];
       String? nextUrl = '$_baseUrl/content/books?lang=$language&limit=100';
+      final Set<String> visitedUrls = <String>{};
+      int pageCount = 0;
 
-      while (nextUrl != null) {
+      while (nextUrl != null && pageCount < 30) {
+        if (visitedUrls.contains(nextUrl)) {
+          break;
+        }
+        visitedUrls.add(nextUrl);
+        pageCount++;
+
         final token = await _getAccessToken();
-        final response = await http.get(
-          Uri.parse(nextUrl),
-          headers: {
-            'Authorization': 'Bearer $token',
-            'Accept': 'application/json',
-          },
-        );
+        final response = await http
+            .get(
+              Uri.parse(nextUrl),
+              headers: {
+                'Authorization': 'Bearer $token',
+                'Accept': 'application/json',
+              },
+            )
+            .timeout(const Duration(seconds: 25));
 
         if (response.statusCode != 200) {
           print("❌ Error fetching books page: ${response.statusCode}");
@@ -243,15 +253,17 @@ class EgwApiService {
       return _accessToken!;
     }
 
-    final response = await http.post(
-      Uri.parse(_authUrl),
-      body: {
-        'grant_type': 'client_credentials',
-        'client_id': _clientId,
-        'client_secret': _clientSecret,
-        'scope': 'writings',
-      },
-    );
+    final response = await http
+        .post(
+          Uri.parse(_authUrl),
+          body: {
+            'grant_type': 'client_credentials',
+            'client_id': _clientId,
+            'client_secret': _clientSecret,
+            'scope': 'writings',
+          },
+        )
+        .timeout(const Duration(seconds: 25));
 
     if (response.statusCode == 200) {
       final data = json.decode(response.body);

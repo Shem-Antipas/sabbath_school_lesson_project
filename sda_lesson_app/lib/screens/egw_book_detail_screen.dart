@@ -1,15 +1,18 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:hive_flutter/hive_flutter.dart';
+import '../models/lesson_content.dart' as reader;
 import '../models/book_meta.dart';
 import '../services/egw_api_service.dart';
 import '../services/tts_voice_service.dart';
+import 'reader_screen.dart' show BibleVerseSheet;
 
 // --- DATA MODELS ---
 enum ItemType { header, content, navigation }
@@ -1371,6 +1374,44 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     );
   }
 
+  void _showBibleReferenceSheet(String reference, bool isDark) {
+    final normalized = reference
+        .replaceAll('\u00A0', ' ')
+        .replaceAll('—', '-')
+        .replaceAll('–', '-')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (normalized.isEmpty) return;
+
+    final localeCode = Localizations.localeOf(
+      context,
+    ).languageCode.toLowerCase();
+    final language = localeCode.startsWith('sw') ? 'sw' : 'en';
+    final version = language == 'sw' ? 'SUV' : 'NKJV';
+
+    final fallbackDay = reader.Day(
+      id: 'egw',
+      index: 'egw',
+      title: widget.bookMeta.title,
+      date: '',
+      content: '',
+      bible: const <reader.BibleVerse>[],
+    );
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => BibleVerseSheet(
+        reference: normalized,
+        version: version,
+        activeDay: fallbackDay,
+        isDark: isDark,
+        language: language,
+      ),
+    );
+  }
+
   Widget _buildColorButton(
     int index,
     String hex,
@@ -1433,6 +1474,7 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
         'bgColor': null,
         'textColor': textColor,
         'isItalic': false,
+        'tapRef': null,
       },
     );
     for (var r in item.boldRanges) {
@@ -1475,15 +1517,7 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       caseSensitive: false,
     );
     final RegExp bibleRefRegex = RegExp(
-      r'\b(?:[1-3]\s*)?(?:Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Joshua|Judges|Ruth|'
-      r'1 Samuel|2 Samuel|1 Kings|2 Kings|1 Chronicles|2 Chronicles|Ezra|Nehemiah|Esther|'
-      r'Job|Psalms?|Proverbs|Ecclesiastes|Song of Solomon|Isaiah|Jeremiah|Lamentations|'
-      r'Ezekiel|Daniel|Hosea|Joel|Amos|Obadiah|Jonah|Micah|Nahum|Habakkuk|Zephaniah|'
-      r'Haggai|Zechariah|Malachi|Matthew|Mark|Luke|John|Acts|Romans|1 Corinthians|2 Corinthians|'
-      r'Galatians|Ephesians|Philippians|Colossians|1 Thessalonians|2 Thessalonians|'
-      r'1 Timothy|2 Timothy|Titus|Philemon|Hebrews|James|1 Peter|2 Peter|1 John|2 John|3 John|Jude|Revelation|'
-      r'Gen|Exod|Lev|Num|Deut|Josh|Judg|Ps|Prov|Eccl|Isa|Jer|Ezek|Dan|Hos|Amos|Mic|Nah|Hab|'
-      r'Matt|Mk|Lk|Jn|Rom|Cor|Gal|Eph|Phil|Col|Thess|Tim|Heb|Pet|Rev)\s+\d+:\d+(?:-\d+)?\b',
+      r'\b((?:[1-3]|I{1,3})?\s*(?:[A-Za-zÀ-ÿ]+\.?\s*){1,4}\d{1,3}(?:(?::\d{1,3}(?:\s*[–—-]\s*\d{1,3})?(?:\s*,\s*\d{1,3}(?:\s*[–—-]\s*\d{1,3})?)*)|(?:\s*[–—-]\s*\d{1,3})|(?:\s*,\s*\d{1,3}(?:\s*[–—-]\s*\d{1,3})?)+)?)',
       caseSensitive: false,
     );
     final RegExp quotedTextRegex = RegExp(r'[“"][^”"]{8,}[”"]');
@@ -1505,7 +1539,12 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       markRange(m, color: citationColor, bold: true);
     }
     for (final m in bibleRefRegex.allMatches(text)) {
+      final reference = (m.group(1) ?? '').trim();
+      if (reference.isEmpty) continue;
       markRange(m, color: citationColor, bold: true);
+      for (int i = m.start; i < m.end && i < text.length; i++) {
+        charStyles[i]['tapRef'] = reference;
+      }
     }
     // Bible quotations are commonly enclosed in quotes; italicize quoted text.
     for (final m in quotedTextRegex.allMatches(text)) {
@@ -1549,7 +1588,9 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       if (style['isBold'] != currentStyle['isBold'] ||
           style['bgColor'] != currentStyle['bgColor'] ||
           style['textColor'] != currentStyle['textColor'] ||
-          style['isItalic'] != currentStyle['isItalic']) {
+          style['isItalic'] != currentStyle['isItalic'] ||
+          style['tapRef'] != currentStyle['tapRef']) {
+        final String? tapRef = currentStyle['tapRef'] as String?;
         spans.add(
           TextSpan(
             text: text.substring(currentStart, i),
@@ -1563,12 +1604,17 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
                   : FontStyle.normal,
               backgroundColor: currentStyle['bgColor'] as Color?,
             ),
+            recognizer: tapRef == null
+                ? null
+                : (TapGestureRecognizer()
+                    ..onTap = () => _showBibleReferenceSheet(tapRef, isDark)),
           ),
         );
         currentStart = i;
         currentStyle = style;
       }
     }
+    final String? tailTapRef = currentStyle['tapRef'] as String?;
     spans.add(
       TextSpan(
         text: text.substring(currentStart),
@@ -1582,6 +1628,10 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
               : FontStyle.normal,
           backgroundColor: currentStyle['bgColor'] as Color?,
         ),
+        recognizer: tailTapRef == null
+            ? null
+            : (TapGestureRecognizer()
+                ..onTap = () => _showBibleReferenceSheet(tailTapRef, isDark)),
       ),
     );
     return spans;

@@ -144,8 +144,7 @@ class _EGWTableOfContentsScreenState extends State<EGWTableOfContentsScreen> {
         : const Color(0xFF06275C).withOpacity(0.1);
     final avatarTextColor = isDark ? Colors.white : const Color(0xFF06275C);
 
-    // Only allow deep search for Local books (where we have full content)
-    final bool canSearch = widget.bookMeta.filePath.isNotEmpty;
+    final bool canSearch = !_isLoading && _chapters.isNotEmpty;
 
     return Scaffold(
       appBar: AppBar(
@@ -153,20 +152,18 @@ class _EGWTableOfContentsScreenState extends State<EGWTableOfContentsScreen> {
         backgroundColor: appBarColor,
         foregroundColor: Colors.white,
         actions: [
-          if (canSearch) // ✅ Hide search for API books to prevent errors
+          if (canSearch)
             IconButton(
               icon: const Icon(Icons.search),
               tooltip: "Search in this book",
               onPressed: () {
-                if (!_isLoading && _chapters.isNotEmpty) {
-                  showSearch(
-                    context: context,
-                    delegate: EGWBookSearchDelegate(
-                      bookMeta: widget.bookMeta,
-                      chapters: _chapters,
-                    ),
-                  );
-                }
+                showSearch(
+                  context: context,
+                  delegate: EGWBookSearchDelegate(
+                    bookMeta: widget.bookMeta,
+                    chapters: _chapters,
+                  ),
+                );
               },
             ),
         ],
@@ -268,107 +265,26 @@ class EGWBookSearchDelegate extends SearchDelegate {
     }
 
     final lowerQuery = query.toLowerCase();
-    List<Map<String, dynamic>> results = [];
+    final List<Map<String, dynamic>> results = [];
 
-    // --- EXACT INDEX MATCHING LOGIC ---
-    int globalItemIndex = 0;
+    for (int i = 0; i < chapters.length; i++) {
+      final chapter = chapters[i];
+      final title = (chapter['title'] ?? "Chapter ${i + 1}").toString();
+      final number =
+          (chapter['chapter_number'] ??
+                  chapter['chapter'] ??
+                  chapter['id'] ??
+                  (i + 1))
+              .toString();
 
-    for (var chapter in chapters) {
-      // 1. Header (counts as 1 item)
-      globalItemIndex++;
+      final haystack = "$title $number".toLowerCase();
+      if (!haystack.contains(lowerQuery)) continue;
 
-      // Parsing Logic
-      String rawContent = chapter['content'] ?? "";
-
-      var parsed = _parseHtmlContent(rawContent);
-      String fullCleanText = parsed['text'];
-      List<RangeStyle> fullBoldRanges = parsed['boldRanges'];
-
-      List<String> hardParagraphs = fullCleanText.split('\n\n');
-      int currentGlobalOffset = 0;
-
-      for (String paragraph in hardParagraphs) {
-        if (paragraph.trim().isEmpty) {
-          currentGlobalOffset += paragraph.length + 2;
-          continue;
-        }
-
-        int paraStart = currentGlobalOffset;
-        int paraEnd = paraStart + paragraph.length;
-
-        // --- STEP A: DETECT BOLD SPLITS ---
-        List<int> splitPoints = [];
-        for (var r in fullBoldRanges) {
-          if (r.start > paraStart && r.start < paraEnd) {
-            splitPoints.add(r.start - paraStart);
-          }
-        }
-        splitPoints.sort();
-
-        List<String> boldSplitChunks = [];
-        int previousSplit = 0;
-        for (int point in splitPoints) {
-          boldSplitChunks.add(paragraph.substring(previousSplit, point).trim());
-          previousSplit = point;
-        }
-        boldSplitChunks.add(paragraph.substring(previousSplit).trim());
-
-        // --- STEP B: SENTENCE SPLITTING ---
-        for (String chunk in boldSplitChunks) {
-          if (chunk.isEmpty) continue;
-
-          RegExp sentenceSplit = RegExp(r'(?<=[.?!])\s+');
-          List<String> sentences = chunk.split(sentenceSplit);
-
-          if (sentences.length <= 8) {
-            // This is one item
-            _checkAndAddResult(
-              results,
-              chunk,
-              globalItemIndex,
-              chapter['title'],
-              lowerQuery,
-            );
-            globalItemIndex++;
-          } else {
-            // Chop it up
-            StringBuffer buffer = StringBuffer();
-            int sentenceCount = 0;
-            for (String s in sentences) {
-              buffer.write(s.trim());
-              buffer.write(" ");
-              sentenceCount++;
-
-              if (sentenceCount >= 8 || buffer.length > 800) {
-                String subChunk = buffer.toString().trim();
-                _checkAndAddResult(
-                  results,
-                  subChunk,
-                  globalItemIndex,
-                  chapter['title'],
-                  lowerQuery,
-                );
-                globalItemIndex++;
-
-                buffer.clear();
-                sentenceCount = 0;
-              }
-            }
-            if (buffer.isNotEmpty) {
-              String subChunk = buffer.toString().trim();
-              _checkAndAddResult(
-                results,
-                subChunk,
-                globalItemIndex,
-                chapter['title'],
-                lowerQuery,
-              );
-              globalItemIndex++;
-            }
-          }
-        }
-        currentGlobalOffset += paragraph.length + 2;
-      }
+      results.add({
+        'chapterIndex': i,
+        'chapterTitle': title,
+        'chapterNumber': number,
+      });
     }
 
     if (results.isEmpty) {
@@ -384,16 +300,14 @@ class EGWBookSearchDelegate extends SearchDelegate {
             result['chapterTitle'],
             style: const TextStyle(fontWeight: FontWeight.bold),
           ),
-          subtitle: Text(result['snippet']),
+          subtitle: Text("Chapter ${result['chapterNumber']}"),
           onTap: () {
-            // Pass the PRECISE calculated index
             Navigator.push(
               context,
               MaterialPageRoute(
                 builder: (context) => EGWBookDetailScreen(
                   bookMeta: bookMeta,
-                  initialIndex: result['initialIndex'],
-                  searchQuery: query,
+                  initialChapterIndex: result['chapterIndex'] as int,
                 ),
               ),
             );
@@ -402,71 +316,4 @@ class EGWBookSearchDelegate extends SearchDelegate {
       },
     );
   }
-
-  void _checkAndAddResult(
-    List<Map<String, dynamic>> results,
-    String text,
-    int index,
-    String title,
-    String lowerQuery,
-  ) {
-    if (text.toLowerCase().contains(lowerQuery)) {
-      int matchIndex = text.toLowerCase().indexOf(lowerQuery);
-      int start = (matchIndex - 20).clamp(0, text.length);
-      int end = (matchIndex + 60).clamp(0, text.length);
-      String snippet =
-          "...${text.substring(start, end).replaceAll('\n', ' ')}...";
-
-      results.add({
-        'initialIndex': index,
-        'chapterTitle': title,
-        'snippet': snippet,
-      });
-    }
-  }
-
-  // Helper needed for Bold Logic (Same as Detail Screen)
-  Map<String, dynamic> _parseHtmlContent(String rawHtml) {
-    String processed = rawHtml
-        .replaceAll('<br>', '\n')
-        .replaceAll('<br/>', '\n')
-        .replaceAll(RegExp(r'\n\s*\n'), '\n\n');
-
-    List<RangeStyle> boldRanges = [];
-    StringBuffer cleanBuffer = StringBuffer();
-    RegExp boldExp = RegExp(r'<b>(.*?)</b>', dotAll: true);
-
-    String remaining = processed;
-    while (remaining.isNotEmpty) {
-      Match? match = boldExp.firstMatch(remaining);
-      if (match != null) {
-        cleanBuffer.write(remaining.substring(0, match.start));
-        int start = cleanBuffer.length;
-        cleanBuffer.write(match.group(1) ?? "");
-        int end = cleanBuffer.length;
-        boldRanges.add(RangeStyle(start: start, end: end, isBold: true));
-        remaining = remaining.substring(match.end);
-      } else {
-        cleanBuffer.write(remaining);
-        break;
-      }
-    }
-
-    return {'text': cleanBuffer.toString(), 'boldRanges': boldRanges};
-  }
-}
-
-// Simple class to support local parsing
-class RangeStyle {
-  final int start;
-  final int end;
-  final bool isBold;
-  final Color? backgroundColor;
-
-  RangeStyle({
-    required this.start,
-    required this.end,
-    this.isBold = false,
-    this.backgroundColor,
-  });
 }

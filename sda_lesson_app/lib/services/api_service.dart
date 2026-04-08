@@ -3,16 +3,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sda_lesson_app/models/quarterly.dart';
 import 'package:sda_lesson_app/models/lesson.dart';
 import 'package:sda_lesson_app/models/lesson_content.dart';
+import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'dart:developer';
+import 'package:shared_preferences/shared_preferences.dart';
 
 final apiProvider = Provider((ref) => ApiService());
 
 class ApiService {
   final Dio _dio = Dio();
+  static final Map<String, List<Quarterly>> _runtimeQuarterlyCache =
+      <String, List<Quarterly>>{};
+  static const String _groupQuarterlyCachePrefix = 'quarterly_group_cache_';
+  static const String _aijResourcesCachePrefix = 'aij_resources_cache_';
   static const Map<String, String> _explicitAijTitles = {
     '2026-01-pr': 'Student YAQ1: My God Is Loving',
     '2026-01-pr-tg': 'Teacher YAQ1: My God Is Loving',
@@ -71,32 +77,23 @@ class ApiService {
     String lang,
     String group,
   ) async {
+    final cacheKey =
+        '$_groupQuarterlyCachePrefix${_cacheSafe(lang)}_${_cacheSafe(group)}';
+    final cached = await _readQuarterlyListCache(cacheKey);
+    if (cached.isNotEmpty) {
+      unawaited(_refreshQuarterliesByGroup(lang: lang, group: group));
+      return cached;
+    }
+
     try {
-      final String v2Url = (baseUrl == _publicApi)
-          ? '$baseUrl/$lang/quarterlies/index.json'
-          : '$baseUrl/quarterlies/$lang';
-
-      log("📡 Fetching Quarterlies by group: $group");
-
-      final response = await _dio.get(v2Url, queryParameters: {'group': group});
-      final v2Results = _parseQuarterliesPayload(response.data);
-
-      // Some feeds return only a subset on v2. Fall back to v1 grouped endpoint.
-      if (v2Results.length > 1) return v2Results;
-
-      final v1Url =
-          'https://sabbath-school.adventech.io/api/v1/$lang/quarterlies/index.json';
-      final v1Response = await _dio.get(
-        v1Url,
-        queryParameters: {'group': group},
+      final fresh = await _fetchQuarterliesByGroupFromNetwork(
+        lang: lang,
+        group: group,
       );
-      final v1Results = _parseQuarterliesPayload(v1Response.data);
-
-      // Merge + dedupe by id.
-      final merged = <String, Quarterly>{
-        for (final q in [...v2Results, ...v1Results]) q.id: q,
-      };
-      return merged.values.toList();
+      if (fresh.isNotEmpty) {
+        await _writeQuarterlyListCache(cacheKey, fresh);
+      }
+      return fresh;
     } catch (e) {
       log("❌ Error fetching grouped quarterlies ($group): $e");
       return [];
@@ -105,6 +102,19 @@ class ApiService {
 
   // 3c. GET ALIVE IN JESUS RESOURCES (Primary/Kindergarten/Babies are often here first)
   Future<List<Quarterly>> getAliveInJesusResources(String lang) async {
+    final cacheKey = '$_aijResourcesCachePrefix${_cacheSafe(lang)}';
+    final cached = await _readQuarterlyListCache(cacheKey);
+    if (cached.isNotEmpty) {
+      unawaited(_refreshAliveInJesusResources(lang: lang));
+      return cached;
+    }
+
+    return _fetchAliveInJesusResourcesFromNetwork(lang: lang);
+  }
+
+  Future<List<Quarterly>> _fetchAliveInJesusResourcesFromNetwork({
+    required String lang,
+  }) async {
     final merged = <String, Quarterly>{};
 
     // Adventech resources app source for latest AIJ (Primary/Kindergarten/Beginners).
@@ -180,7 +190,125 @@ class ApiService {
       }
     }
 
+    final results = merged.values.toList();
+    if (results.isNotEmpty) {
+      final cacheKey = '$_aijResourcesCachePrefix${_cacheSafe(lang)}';
+      await _writeQuarterlyListCache(cacheKey, results);
+    }
+    return results;
+  }
+
+  Future<List<Quarterly>> _fetchQuarterliesByGroupFromNetwork({
+    required String lang,
+    required String group,
+  }) async {
+    final String v2Url = (baseUrl == _publicApi)
+        ? '$baseUrl/$lang/quarterlies/index.json'
+        : '$baseUrl/quarterlies/$lang';
+
+    log("📡 Fetching Quarterlies by group: $group");
+
+    final response = await _dio.get(v2Url, queryParameters: {'group': group});
+    final v2Results = _parseQuarterliesPayload(response.data);
+
+    // Some feeds return only a subset on v2. Fall back to v1 grouped endpoint.
+    if (v2Results.length > 1) return v2Results;
+
+    final v1Url =
+        'https://sabbath-school.adventech.io/api/v1/$lang/quarterlies/index.json';
+    final v1Response = await _dio.get(v1Url, queryParameters: {'group': group});
+    final v1Results = _parseQuarterliesPayload(v1Response.data);
+
+    // Merge + dedupe by id.
+    final merged = <String, Quarterly>{
+      for (final q in [...v2Results, ...v1Results]) q.id: q,
+    };
     return merged.values.toList();
+  }
+
+  Future<void> _refreshQuarterliesByGroup({
+    required String lang,
+    required String group,
+  }) async {
+    try {
+      final fresh = await _fetchQuarterliesByGroupFromNetwork(
+        lang: lang,
+        group: group,
+      );
+      if (fresh.isEmpty) return;
+      final cacheKey =
+          '$_groupQuarterlyCachePrefix${_cacheSafe(lang)}_${_cacheSafe(group)}';
+      await _writeQuarterlyListCache(cacheKey, fresh);
+    } catch (_) {
+      // Keep existing cached data if refresh fails.
+    }
+  }
+
+  Future<void> _refreshAliveInJesusResources({required String lang}) async {
+    try {
+      await _fetchAliveInJesusResourcesFromNetwork(lang: lang);
+    } catch (_) {
+      // Keep existing cached data if refresh fails.
+    }
+  }
+
+  String _cacheSafe(String value) {
+    return value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9._-]'), '_');
+  }
+
+  Future<List<Quarterly>> _readQuarterlyListCache(String key) async {
+    if (_runtimeQuarterlyCache.containsKey(key)) {
+      return _runtimeQuarterlyCache[key] ?? const <Quarterly>[];
+    }
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(key);
+      if (raw == null || raw.isEmpty) return const <Quarterly>[];
+
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const <Quarterly>[];
+
+      final parsed = decoded
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .map((item) => Quarterly.fromJson(_normalizeQuarterlyJson(item)))
+          .toList();
+
+      if (parsed.isNotEmpty) {
+        _runtimeQuarterlyCache[key] = parsed;
+      }
+      return parsed;
+    } catch (_) {
+      return const <Quarterly>[];
+    }
+  }
+
+  Future<void> _writeQuarterlyListCache(
+    String key,
+    List<Quarterly> items,
+  ) async {
+    try {
+      _runtimeQuarterlyCache[key] = items;
+      final prefs = await SharedPreferences.getInstance();
+      final serialized = jsonEncode(
+        items
+            .map(
+              (q) => <String, dynamic>{
+                'id': q.id,
+                'title': q.title,
+                'description': q.description,
+                'group': q.group,
+                'human_date': q.humanDate,
+                'cover': q.coverUrl,
+              },
+            )
+            .toList(),
+      );
+      await prefs.setString(key, serialized);
+    } catch (_) {
+      // Ignore cache write failures.
+    }
   }
 
   // 3d. DISCOVER RECENT AIJ QUARTERLIES DIRECTLY BY ID PATTERN
