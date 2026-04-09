@@ -291,7 +291,7 @@ class EGWBookSearchDelegate extends SearchDelegate {
       );
     }
 
-    final lowerQuery = _normalizeSearchText(query);
+    final normalizedQuery = _normalizeSearchText(query);
     final List<Map<String, dynamic>> suggestions = [];
 
     for (int i = 0; i < chapters.length; i++) {
@@ -305,23 +305,43 @@ class EGWBookSearchDelegate extends SearchDelegate {
               .toString();
 
       final haystack = _normalizeSearchText("$title $number");
-      if (!haystack.contains(lowerQuery)) continue;
+      final tocMatches = _countMatches(haystack, normalizedQuery);
+      if (tocMatches <= 0) continue;
 
       suggestions.add({
         'chapterIndex': i,
         'chapterTitle': title,
         'chapterNumber': number,
         'matchedIn': 'TOC',
+        'matchCount': tocMatches,
       });
     }
 
     if (suggestions.isEmpty) {
-      return const Center(
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(20),
-          child: Text(
-            "No title matches yet.\nTap search to scan chapter keyword matches.",
-            textAlign: TextAlign.center,
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.search_off, size: 36, color: Colors.grey.shade500),
+              const SizedBox(height: 12),
+              const Text(
+                "No title matches yet.",
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                "Try searching chapter keywords to find where this phrase appears in the book.",
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 14),
+              FilledButton.icon(
+                onPressed: () => showResults(context),
+                icon: const Icon(Icons.manage_search),
+                label: const Text("Search in chapter keywords"),
+              ),
+            ],
           ),
         ),
       );
