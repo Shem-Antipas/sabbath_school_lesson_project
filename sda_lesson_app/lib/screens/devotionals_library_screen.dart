@@ -74,10 +74,10 @@ class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
   bool _isLoading = true;
 
   Set<String> _downloadedBooks = {};
-  Set<String> _downloadingBooks = {};
-  Set<String> _pausedBooks = {};
-  Set<String> _stopRequestedBooks = {};
-  Map<String, double> _downloadProgress = {};
+  final Set<String> _downloadingBooks = {};
+  final Set<String> _pausedBooks = {};
+  final Set<String> _stopRequestedBooks = {};
+  final Map<String, double> _downloadProgress = {};
   Map<String, Map<String, dynamic>> _downloadManifests = {};
 
   String _normalizeLabel(String value) {
@@ -979,7 +979,7 @@ class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
       debugPrint("Download Failed for ${book.title}: $e");
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
+          const SnackBar(
             content: Text("Download interrupted. Check your connection."),
             backgroundColor: Colors.red,
           ),

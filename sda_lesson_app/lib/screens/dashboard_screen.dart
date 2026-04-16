@@ -27,6 +27,7 @@ import 'reader_screen.dart'; // ✅ NEW: Import Reader Screen (Ensure filename m
 import 'alive_in_jesus_screen.dart'; // ✅ Add this import
 import 'mission_quarterly_library_screen.dart';
 import '../providers/theme_provider.dart';
+import '../widgets/app_ui.dart';
 
 // --- WIDGETS ---
 import 'package:sda_lesson_app/widgets/simple_error_view.dart';
@@ -839,8 +840,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   _buildDailyVerseCard(todayVerse),
 
                   const SizedBox(height: 32),
-                  const _SectionLabel(label: "Current Study"),
-                  const SizedBox(height: 12),
+                  const AppSectionHeader(title: "Current Study"),
 
                   asyncQuarterlies.when(
                     data: (quarterlies) {
@@ -872,14 +872,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     ),
                   ),
 
-                  const SizedBox(height: 32),
-                  const _SectionLabel(label: "Quick Study"),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 16),
+                  const AppSectionHeader(title: "Quick Study"),
                   _buildQuickStudyGrid(context),
 
-                  const SizedBox(height: 32),
-                  const _SectionLabel(label: "More Resources"),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 16),
+                  const AppSectionHeader(title: "More Resources"),
                   _buildMissionQuarterlyTile(context),
 
                   const SizedBox(height: 16),
@@ -1527,26 +1525,5 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     // Return the mapped ID, or title-case the input if not found (fallback)
     return map[name] ??
         (name.length > 1 ? name[0].toUpperCase() + name.substring(1) : name);
-  }
-}
-
-class _SectionLabel extends StatelessWidget {
-  final String label;
-  const _SectionLabel({required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    final textColor = Theme.of(context).brightness == Brightness.dark
-        ? Colors.grey[400]
-        : Colors.grey[400];
-    return Text(
-      label,
-      style: TextStyle(
-        fontSize: 14,
-        fontWeight: FontWeight.w900,
-        color: textColor,
-        letterSpacing: 1.2,
-      ),
-    );
   }
 }

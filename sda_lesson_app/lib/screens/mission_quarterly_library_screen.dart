@@ -6,6 +6,8 @@ import '../models/mission_quarterly.dart';
 import '../services/mission_quarterly_service.dart';
 import 'mission_quarterly_reader_screen.dart';
 import '../widgets/skeleton_loader.dart';
+import '../widgets/app_ui.dart';
+import '../theme/app_theme.dart';
 
 class MissionQuarterlyLibraryScreen extends StatefulWidget {
   const MissionQuarterlyLibraryScreen({super.key});
@@ -124,8 +126,11 @@ class _MissionQuarterlyLibraryScreenState
               final children = _applySearch(childrenAll);
 
               if (adult.isEmpty && children.isEmpty) {
-                return const Center(
-                  child: Text('No mission quarterlies found.'),
+                return const AppEmptyState(
+                  icon: Icons.search_off_rounded,
+                  title: 'No Mission Quarterlies Found',
+                  subtitle:
+                      'Try another search term or refresh to fetch the latest issues.',
                 );
               }
 
@@ -168,93 +173,53 @@ class _MissionQuarterlyLibraryScreenState
     IconData icon,
   ) {
     final preview = issues.take(4).toList();
-    final primary = Theme.of(context).colorScheme.primary;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: Row(
-            children: [
-              Icon(icon, color: primary),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  title,
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 16,
-                    color: primary,
-                  ),
+        AppSectionHeader(
+          title: title,
+          icon: icon,
+          onSeeAll: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => _MissionQuarterlySectionScreen(
+                  title: title,
+                  issues: issues,
+                  service: _service,
                 ),
               ),
-              InkWell(
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => _MissionQuarterlySectionScreen(
-                        title: title,
-                        issues: issues,
-                        service: _service,
-                      ),
-                    ),
-                  );
-                },
-                borderRadius: BorderRadius.circular(20),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 2,
-                  ),
-                  child: Row(
-                    children: [
-                      Text(
-                        'See All',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: primary.withValues(alpha: 0.8),
-                        ),
-                      ),
-                      const SizedBox(width: 2),
-                      Icon(
-                        Icons.chevron_right,
-                        size: 18,
-                        color: primary.withValues(alpha: 0.8),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
+            );
+          },
         ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          padding: const EdgeInsets.symmetric(horizontal: AppTokens.spaceLg),
           child: GridView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 2,
-              crossAxisSpacing: 12,
-              mainAxisSpacing: 12,
-              childAspectRatio: 0.64,
+              crossAxisSpacing: AppTokens.spaceMd,
+              mainAxisSpacing: AppTokens.spaceMd,
+              childAspectRatio: 0.66,
             ),
             itemCount: preview.length,
             itemBuilder: (context, index) =>
                 _buildCard(context, preview[index]),
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: AppTokens.spaceSm),
       ],
     );
   }
 
   Widget _buildCard(BuildContext context, MissionQuarterlyIssue issue) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final borderRadius = BorderRadius.circular(AppTokens.radiusMd);
+
     return InkWell(
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: borderRadius,
       onTap: () {
         Navigator.push(
           context,
@@ -268,23 +233,26 @@ class _MissionQuarterlyLibraryScreenState
         children: [
           Expanded(
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: borderRadius,
               child: _MissionCover(issue: issue, service: _service),
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppTokens.spaceSm),
           Text(
             issue.title,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: AppTokens.spaceXs),
           Text(
             issue.humanDate,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: Colors.grey[600], fontSize: 11),
+            style: TextStyle(
+              color: isDark ? Colors.grey[400] : Colors.grey[600],
+              fontSize: 12,
+            ),
           ),
         ],
       ),
@@ -385,14 +353,19 @@ class _MissionQuarterlySectionScreenState
         ],
       ),
       body: items.isEmpty
-          ? const Center(child: Text('No mission quarterlies found.'))
+          ? const AppEmptyState(
+              icon: Icons.search_off_rounded,
+              title: 'No Matches',
+              subtitle:
+                  'No quarterly matched your search in this mission category.',
+            )
           : GridView.builder(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(AppTokens.spaceMd),
               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: 2,
-                crossAxisSpacing: 14,
-                mainAxisSpacing: 14,
-                childAspectRatio: 0.64,
+                crossAxisSpacing: AppTokens.spaceMd,
+                mainAxisSpacing: AppTokens.spaceMd,
+                childAspectRatio: 0.66,
               ),
               itemCount: items.length,
               itemBuilder: (context, index) {

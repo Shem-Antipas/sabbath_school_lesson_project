@@ -5,17 +5,24 @@ import 'egw_library_screen.dart';
 import 'hymnal_screen.dart';
 import 'bible_screen.dart';
 import 'reader_screen.dart';
+import 'bible_reader_screen.dart';
 
 class MainNavigation extends StatefulWidget {
   final int initialIndex;
   final String? initialLessonIndex;
   final String? initialLessonTitle;
+  final String? initialBibleChapterId;
+  final String? initialBibleReference;
+  final int? initialBibleTargetVerse;
 
   const MainNavigation({
     super.key,
     this.initialIndex = 0,
     this.initialLessonIndex,
     this.initialLessonTitle,
+    this.initialBibleChapterId,
+    this.initialBibleReference,
+    this.initialBibleTargetVerse,
   });
 
   @override
@@ -25,6 +32,7 @@ class MainNavigation extends StatefulWidget {
 class _MainNavigationState extends State<MainNavigation> {
   late int _currentIndex;
   bool _initialLessonOpened = false;
+  bool _initialBibleOpened = false;
 
   final List<GlobalKey<NavigatorState>> _navigatorKeys = [
     GlobalKey<NavigatorState>(),
@@ -39,6 +47,7 @@ class _MainNavigationState extends State<MainNavigation> {
     super.initState();
     _currentIndex = widget.initialIndex.clamp(0, 4);
     _openInitialLessonIfNeeded();
+    _openInitialBibleIfNeeded();
   }
 
   void _openInitialLessonIfNeeded() {
@@ -66,19 +75,43 @@ class _MainNavigationState extends State<MainNavigation> {
     });
   }
 
+  void _openInitialBibleIfNeeded() {
+    final chapterId = widget.initialBibleChapterId;
+    final reference = widget.initialBibleReference;
+    if (_initialBibleOpened ||
+        chapterId == null ||
+        chapterId.isEmpty ||
+        reference == null ||
+        reference.isEmpty ||
+        _initialLessonOpened) {
+      return;
+    }
+
+    _initialBibleOpened = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      setState(() => _currentIndex = 4);
+      Future<void>.delayed(const Duration(milliseconds: 50), () {
+        if (!mounted) return;
+        final nav = _navigatorKeys[4].currentState;
+        if (nav == null) return;
+        nav.push(
+          MaterialPageRoute(
+            builder: (_) => BibleReaderScreen(
+              chapterId: chapterId,
+              reference: reference,
+              targetVerse: widget.initialBibleTargetVerse,
+            ),
+          ),
+        );
+      });
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    // 1. THEME DETECTION
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    // 2. DYNAMIC COLORS
-    // Dark Mode: Dark Grey Background, White Active Icon
-    // Light Mode: White Background, Deep Blue Active Icon
-    final navBarColor = isDark ? const Color(0xFF1E1E1E) : Colors.white;
-    final selectedItemColor = isDark
-        ? Colors.white
-        : const Color.fromARGB(255, 1, 5, 66);
-    final unselectedItemColor = isDark ? Colors.grey[600] : Colors.grey;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
 
     return WillPopScope(
       onWillPop: () async {
@@ -98,56 +131,49 @@ class _MainNavigationState extends State<MainNavigation> {
             _buildTab(4, const BibleScreen()),
           ],
         ),
-        // 3. Wrap in Theme to ensure background color applies correctly
-        bottomNavigationBar: Theme(
-          data: Theme.of(context).copyWith(
-            canvasColor:
-                navBarColor, // Fixes background glitches on some devices
-          ),
-          child: BottomNavigationBar(
-            currentIndex: _currentIndex,
-            onTap: (index) {
-              if (_currentIndex == index) {
-                _navigatorKeys[index].currentState!.popUntil(
-                  (route) => route.isFirst,
-                );
-              } else {
-                setState(() => _currentIndex = index);
-              }
-            },
-            type: BottomNavigationBarType.fixed,
-            backgroundColor: navBarColor, // Dynamic Background
-            selectedItemColor: selectedItemColor, // Dynamic Active Color
-            unselectedItemColor: unselectedItemColor, // Dynamic Inactive Color
-            showUnselectedLabels: true,
-            items: const [
-              BottomNavigationBarItem(
-                icon: Icon(Icons.home_outlined),
-                activeIcon: Icon(Icons.home),
-                label: 'Home',
-              ),
-              BottomNavigationBarItem(
-                icon: Icon(Icons.auto_stories_outlined),
-                activeIcon: Icon(Icons.auto_stories),
-                label: 'EGW',
-              ),
-              BottomNavigationBarItem(
-                icon: Icon(Icons.music_note_outlined),
-                activeIcon: Icon(Icons.music_note),
-                label: 'Hymns',
-              ),
-              BottomNavigationBarItem(
-                icon: Icon(Icons.menu_book_outlined),
-                activeIcon: Icon(Icons.menu_book),
-                label: 'Lessons',
-              ),
-              BottomNavigationBarItem(
-                icon: Icon(Icons.book_outlined),
-                activeIcon: Icon(Icons.book),
-                label: 'Bible',
-              ),
-            ],
-          ),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: _currentIndex,
+          backgroundColor: theme.navigationBarTheme.backgroundColor,
+          indicatorColor:
+              theme.navigationBarTheme.indicatorColor ??
+              colorScheme.primary.withValues(alpha: 0.15),
+          height: 74,
+          onDestinationSelected: (index) {
+            if (_currentIndex == index) {
+              _navigatorKeys[index].currentState!.popUntil(
+                (route) => route.isFirst,
+              );
+            } else {
+              setState(() => _currentIndex = index);
+            }
+          },
+          destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.home_outlined),
+              selectedIcon: Icon(Icons.home),
+              label: 'Home',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.auto_stories_outlined),
+              selectedIcon: Icon(Icons.auto_stories),
+              label: 'EGW',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.music_note_outlined),
+              selectedIcon: Icon(Icons.music_note),
+              label: 'Hymns',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.menu_book_outlined),
+              selectedIcon: Icon(Icons.menu_book),
+              label: 'Lessons',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.book_outlined),
+              selectedIcon: Icon(Icons.book),
+              label: 'Bible',
+            ),
+          ],
         ),
       ),
     );

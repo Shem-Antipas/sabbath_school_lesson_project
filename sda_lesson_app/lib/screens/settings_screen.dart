@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 import '../providers/favorites_provider.dart';
 import '../providers/theme_provider.dart';
 import '../providers/settings_provider.dart'; // ✅ Providers are loaded from here
+import '../providers/data_providers.dart';
 import '../services/notification_service.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -18,6 +19,7 @@ class SettingsScreen extends ConsumerWidget {
     final currentTheme = ref.watch(themeProvider);
     final reminderEnabled = ref.watch(reminderEnabledProvider);
     final reminderTime = ref.watch(reminderTimeProvider);
+    final currentLang = ref.watch(languageProvider);
 
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final iconColor = isDarkMode ? Colors.tealAccent : Colors.teal;
@@ -59,17 +61,14 @@ class SettingsScreen extends ConsumerWidget {
 
                 if (granted) {
                   // 3. Permission Granted: Schedule
-                  await notifService.scheduleDailyNotification(
-                    id: 0,
-                    title: "Sabbath School",
-                    body: "It's time for your daily lesson study!",
+                  await notifService.scheduleDailyLessonReminderQueue(
                     time: reminderTime,
                     allowNearPastTrigger: true,
+                    language: currentLang,
                   );
                   final canExact = await notifService.canScheduleExactAlarms();
-                  final scheduled = await notifService.isNotificationScheduled(
-                    0,
-                  );
+                  final scheduled = await notifService
+                      .isDailyReminderScheduled();
                   if (!scheduled) {
                     await ref
                         .read(reminderEnabledProvider.notifier)
@@ -116,7 +115,7 @@ class SettingsScreen extends ConsumerWidget {
                 }
               } else {
                 // 5. Disabling: Cancel
-                await notifService.cancelNotification(0);
+                await notifService.cancelDailyLessonReminderQueue();
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(content: Text("Daily reminder turned off")),
@@ -170,14 +169,12 @@ class SettingsScreen extends ConsumerWidget {
 
                 // Reschedule Notification
                 final notifService = NotificationService();
-                await notifService.cancelNotification(0);
+                await notifService.cancelDailyLessonReminderQueue();
 
-                await notifService.scheduleDailyNotification(
-                  id: 0,
-                  title: "Sabbath School",
-                  body: "It's time for your daily lesson study!",
+                await notifService.scheduleDailyLessonReminderQueue(
                   time: picked,
                   allowNearPastTrigger: true,
+                  language: currentLang,
                 );
                 final canExact = await notifService.canScheduleExactAlarms();
 
@@ -195,6 +192,52 @@ class SettingsScreen extends ConsumerWidget {
               }
             },
           ),
+          const Divider(),
+
+          // -----------------------------------------------------------------
+          // 🌅 SABBATH REMINDER SECTION (Automatic)
+          // -----------------------------------------------------------------
+          const ListTile(
+            leading: Icon(Icons.brightness_5_rounded, color: Colors.orange),
+            title: Text("Sabbath Start Reminder"),
+            subtitle: Text(
+              "Automatic every Friday at 6:30 PM (if app notifications are allowed).",
+            ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.sms_outlined),
+            title: const Text("Send Sabbath Test Notification"),
+            subtitle: const Text(
+              "Verify Sabbath reminder appears on notification bar",
+            ),
+            trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+            onTap: () async {
+              final notifService = NotificationService();
+              final granted = await notifService.requestPermissions();
+              if (!granted) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        "Permission denied. Enable app notifications.",
+                      ),
+                      backgroundColor: Colors.red,
+                    ),
+                  );
+                }
+                return;
+              }
+              await notifService.showSabbathTestNotification();
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text("Sabbath test notification sent."),
+                  ),
+                );
+              }
+            },
+          ),
+
           const Divider(),
 
           // -----------------------------------------------------------------

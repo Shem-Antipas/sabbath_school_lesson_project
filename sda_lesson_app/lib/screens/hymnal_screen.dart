@@ -315,7 +315,7 @@ class HymnalScreen extends ConsumerWidget {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
+            const Text(
               "Hymnal",
               style: TextStyle(
                 color: appBarTextColor,

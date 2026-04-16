@@ -5,6 +5,8 @@ import 'package:hive_flutter/hive_flutter.dart';
 import '../models/book_meta.dart';
 import '../services/egw_api_service.dart'; // ✅ Import API Service
 import 'egw_book_detail_screen.dart';
+import '../widgets/app_ui.dart';
+import '../theme/app_theme.dart';
 
 class EGWTableOfContentsScreen extends StatefulWidget {
   final BookMeta bookMeta;
@@ -135,22 +137,18 @@ class _EGWTableOfContentsScreenState extends State<EGWTableOfContentsScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    final appBarColor = isDark ? Colors.grey[900] : const Color(0xFF06275C);
     final textColor = isDark ? Colors.white : Colors.black87;
     final iconColor = isDark ? Colors.white70 : Colors.grey;
     final avatarBgColor = isDark
         ? Colors.grey[800]
-        : const Color(0xFF06275C).withOpacity(0.1);
-    final avatarTextColor = isDark ? Colors.white : const Color(0xFF06275C);
+        : const Color(0xFF06275C).withValues(alpha: 0.1);
+    final avatarTextColor = isDark ? Colors.white : AppTokens.brandBlue;
 
     final bool canSearch = !_isLoading && _chapters.isNotEmpty;
 
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.bookMeta.title),
-        backgroundColor: appBarColor,
-        foregroundColor: Colors.white,
         actions: [
           if (canSearch)
             IconButton(
@@ -286,8 +284,10 @@ class EGWBookSearchDelegate extends SearchDelegate {
 
   Widget _buildTocSuggestions(BuildContext context) {
     if (query.isEmpty) {
-      return const Center(
-        child: Text("Search chapter title, number, or keywords..."),
+      return const AppEmptyState(
+        icon: Icons.manage_search_rounded,
+        title: "Search This Book",
+        subtitle: "Type chapter title, number, or any keyword.",
       );
     }
 
@@ -318,32 +318,13 @@ class EGWBookSearchDelegate extends SearchDelegate {
     }
 
     if (suggestions.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.search_off, size: 36, color: Colors.grey.shade500),
-              const SizedBox(height: 12),
-              const Text(
-                "No title matches yet.",
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                "Try searching chapter keywords to find where this phrase appears in the book.",
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 14),
-              FilledButton.icon(
-                onPressed: () => showResults(context),
-                icon: const Icon(Icons.manage_search),
-                label: const Text("Search in chapter keywords"),
-              ),
-            ],
-          ),
-        ),
+      return AppEmptyState(
+        icon: Icons.search_off_rounded,
+        title: "No Title Matches Yet",
+        subtitle:
+            "This phrase wasn't found in chapter titles. Search chapter keywords instead.",
+        ctaLabel: "Search in chapter keywords",
+        onPressed: () => showResults(context),
       );
     }
 
@@ -358,8 +339,10 @@ class EGWBookSearchDelegate extends SearchDelegate {
   Widget _buildAsyncResults(BuildContext context) {
     final q = query.trim();
     if (q.isEmpty) {
-      return const Center(
-        child: Text("Type a word or phrase to search this book."),
+      return const AppEmptyState(
+        icon: Icons.manage_search_rounded,
+        title: "Search This Book",
+        subtitle: "Type a word or phrase to scan chapters for matches.",
       );
     }
 
@@ -374,8 +357,10 @@ class EGWBookSearchDelegate extends SearchDelegate {
         }
         final results = snapshot.data ?? const <Map<String, dynamic>>[];
         if (results.isEmpty) {
-          return const Center(
-            child: Text("No matches found in TOC or chapter keywords."),
+          return const AppEmptyState(
+            icon: Icons.find_in_page_outlined,
+            title: "No Matches Found",
+            subtitle: "No result found in TOC titles or chapter keywords.",
           );
         }
         return ListView.builder(
@@ -389,6 +374,7 @@ class EGWBookSearchDelegate extends SearchDelegate {
   }
 
   Widget _buildResultTile(BuildContext context, Map<String, dynamic> result) {
+    final colorScheme = Theme.of(context).colorScheme;
     final String matchedIn = (result['matchedIn'] ?? 'TOC').toString();
     final int matchCount = (result['matchCount'] as int?) ?? 1;
     return ListTile(
@@ -400,12 +386,16 @@ class EGWBookSearchDelegate extends SearchDelegate {
       trailing: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(
-          color: Colors.blue.withOpacity(0.12),
+          color: colorScheme.primary.withValues(alpha: 0.12),
           borderRadius: BorderRadius.circular(12),
         ),
         child: Text(
           "${matchCount}x",
-          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+          style: TextStyle(
+            fontWeight: FontWeight.w700,
+            fontSize: 12,
+            color: colorScheme.primary,
+          ),
         ),
       ),
       onTap: () {

@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../providers/data_providers.dart';
 import 'lesson_list_screen.dart';
 import 'package:sda_lesson_app/widgets/connection_error_card.dart';
 import 'package:sda_lesson_app/widgets/skeleton_loader.dart';
+import 'package:sda_lesson_app/widgets/app_ui.dart';
+import 'package:sda_lesson_app/theme/app_theme.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -14,8 +17,6 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
-  final Color royalBlue = const Color(0xFF142042);
-
   // --- SEARCH STATE ---
   bool _isSearching = false;
   final TextEditingController _searchController = TextEditingController();
@@ -34,9 +35,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final currentLang = ref.watch(languageProvider);
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor = isDark ? const Color(0xFF121212) : Colors.white;
-    final appBarColor = isDark ? const Color(0xFF0F1B3D) : royalBlue;
-    final activeLangColor = isDark ? Colors.lightBlueAccent : royalBlue;
+    final backgroundColor = Theme.of(context).scaffoldBackgroundColor;
+    final appBarColor =
+        Theme.of(context).appBarTheme.backgroundColor ?? AppTokens.brandBlue;
+    final activeLangColor = isDark
+        ? Colors.lightBlueAccent
+        : Theme.of(context).colorScheme.primary;
     final popupBgColor = isDark ? const Color(0xFF1F1F1F) : Colors.white;
 
     return Scaffold(
@@ -78,6 +82,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               onSelected: (String value) {
                 // This updates the provider, triggering a full app refresh!
                 ref.read(languageProvider.notifier).state = value;
+                SharedPreferences.getInstance().then((prefs) {
+                  prefs.setString('app_language', value);
+                });
               },
               itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
                 PopupMenuItem<String>(
@@ -198,18 +205,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
           // --- 4. BUILD UI ---
           if (filteredList.isEmpty) {
-            return Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.search_off, size: 60, color: Colors.grey[400]),
-                  const SizedBox(height: 10),
-                  const Text(
-                    "No lessons found",
-                    style: TextStyle(color: Colors.grey),
-                  ),
-                ],
-              ),
+            return const AppEmptyState(
+              icon: Icons.search_off_rounded,
+              title: "No Lessons Found",
+              subtitle:
+                  "Try another keyword or switch language to see available quarterlies.",
             );
           }
 
@@ -311,65 +311,41 @@ Widget _buildSwahiliGrid(
   String title,
   List<dynamic> items,
 ) {
-  final isDark = Theme.of(context).brightness == Brightness.dark;
-  final headerColor = isDark ? Colors.blue[200] : const Color(0xFF142042);
+  final appBarColor =
+      Theme.of(context).appBarTheme.backgroundColor ?? AppTokens.brandBlue;
 
   return Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 15),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              title.toUpperCase(),
-              style: TextStyle(
-                fontSize: 18, // Slightly larger for the main section
-                fontWeight: FontWeight.bold,
-                color: headerColor,
-                letterSpacing: 1.2,
-              ),
-            ),
-            // "See All" only shows if there are actually more than 6 lessons
-            if (items.length > 6)
-              TextButton(
-                onPressed: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => SectionViewScreen(
-                        title: title,
-                        items: items,
-                        appBarColor: isDark
-                            ? const Color(0xFF0F1B3D)
-                            : const Color(0xFF142042),
-                      ),
+      AppSectionHeader(
+        title: title,
+        onSeeAll: items.length > 6
+            ? () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => SectionViewScreen(
+                      title: title,
+                      items: items,
+                      appBarColor: appBarColor,
                     ),
-                  );
-                },
-                child: const Row(
-                  children: [
-                    Text("See All"),
-                    Icon(Icons.chevron_right, size: 20),
-                  ],
-                ),
-              ),
-          ],
-        ),
+                  ),
+                );
+              }
+            : null,
       ),
 
       GridView.builder(
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 24),
+        padding: const EdgeInsets.symmetric(horizontal: AppTokens.spaceLg),
         // Limit to 6 items to keep the "Library" feel, or more if you want to fill the whole page
         itemCount: items.length > 6 ? 6 : items.length,
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: 2,
-          crossAxisSpacing: 20,
-          mainAxisSpacing: 25,
-          childAspectRatio: 0.65, // Adjust for Swahili title length
+          crossAxisSpacing: AppTokens.spaceMd,
+          mainAxisSpacing: AppTokens.spaceLg,
+          childAspectRatio: 0.68,
         ),
         itemBuilder: (context, index) {
           return QuarterlyCard(item: items[index]);
@@ -393,80 +369,43 @@ class _QuarterlySection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final headerColor = isDark ? Colors.blue[200] : const Color(0xFF142042);
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                title.toUpperCase(),
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: headerColor,
-                  letterSpacing: 1.0,
-                ),
-              ),
-              if (items.length > 5)
-                InkWell(
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => SectionViewScreen(
-                          title: title,
-                          items: items,
-                          appBarColor: seeAllColor,
-                        ),
+        AppSectionHeader(
+          title: title,
+          onSeeAll: items.length > 5
+              ? () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => SectionViewScreen(
+                        title: title,
+                        items: items,
+                        appBarColor: seeAllColor,
                       ),
-                    );
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.all(4.0),
-                    child: Row(
-                      children: [
-                        Text(
-                          "See All",
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: isDark ? Colors.grey[400] : seeAllColor,
-                          ),
-                        ),
-                        Icon(
-                          Icons.chevron_right,
-                          size: 18,
-                          color: isDark ? Colors.grey[400] : seeAllColor,
-                        ),
-                      ],
                     ),
-                  ),
-                ),
-            ],
-          ),
+                  );
+                }
+              : null,
         ),
         SizedBox(
-          height: 260,
+          height: 278,
           child: ListView.separated(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
+            padding: const EdgeInsets.symmetric(horizontal: AppTokens.spaceLg),
             scrollDirection: Axis.horizontal,
             itemCount: items.length > 5 ? 5 : items.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 16),
+            separatorBuilder: (_, __) =>
+                const SizedBox(width: AppTokens.spaceMd),
             itemBuilder: (context, index) {
               return SizedBox(
-                width: 160,
+                width: 168,
                 child: QuarterlyCard(item: items[index]),
               );
             },
           ),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: AppTokens.spaceLg),
       ],
     );
   }
@@ -486,20 +425,24 @@ class SectionViewScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final foreground =
+        ThemeData.estimateBrightnessForColor(appBarColor) == Brightness.dark
+        ? Colors.white
+        : Colors.black;
+
     return Scaffold(
       appBar: AppBar(
         title: Text(title),
         backgroundColor: appBarColor,
-        iconTheme: const IconThemeData(color: Colors.white),
-        titleTextStyle: const TextStyle(color: Colors.white, fontSize: 20),
+        foregroundColor: foreground,
       ),
       body: GridView.builder(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(AppTokens.spaceMd),
         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
           maxCrossAxisExtent: 200,
-          childAspectRatio: 0.7,
-          crossAxisSpacing: 16,
-          mainAxisSpacing: 16,
+          childAspectRatio: 0.68,
+          crossAxisSpacing: AppTokens.spaceMd,
+          mainAxisSpacing: AppTokens.spaceMd,
         ),
         itemCount: items.length,
         itemBuilder: (context, index) => QuarterlyCard(item: items[index]),
@@ -518,6 +461,7 @@ class QuarterlyCard extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final titleColor = isDark ? Colors.white : Colors.black87;
     final subtitleColor = isDark ? Colors.grey[400] : Colors.grey[600];
+    final borderRadius = BorderRadius.circular(AppTokens.radiusMd);
 
     return GestureDetector(
       onTap: () {
@@ -537,25 +481,31 @@ class QuarterlyCard extends StatelessWidget {
           Expanded(
             child: Container(
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: borderRadius,
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.1),
-                    blurRadius: 8,
-                    offset: const Offset(0, 4),
+                    color: Colors.black.withValues(alpha: isDark ? 0.26 : 0.09),
+                    blurRadius: 10,
+                    offset: const Offset(0, 5),
                   ),
                 ],
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: borderRadius,
                 child: CachedNetworkImage(
                   imageUrl: item.fullCoverUrl,
                   fit: BoxFit.cover,
                   width: double.infinity,
-                  placeholder: (context, url) =>
-                      Container(color: Colors.grey[300]),
-                  errorWidget: (context, url, error) =>
-                      const Icon(Icons.broken_image),
+                  placeholder: (context, url) => Container(
+                    color: isDark ? Colors.grey[900] : Colors.grey[200],
+                    child: const Center(
+                      child: Icon(Icons.image, color: Colors.grey),
+                    ),
+                  ),
+                  errorWidget: (context, url, error) => Container(
+                    color: isDark ? Colors.grey[900] : Colors.grey[200],
+                    child: const Center(child: Icon(Icons.broken_image)),
+                  ),
                 ),
               ),
             ),

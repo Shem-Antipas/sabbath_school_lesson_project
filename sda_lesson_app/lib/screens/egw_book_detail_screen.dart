@@ -802,8 +802,9 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     if (widget.bookMeta.filePath.isNotEmpty) {
       if (index >= 0 && index < _localChapters.length) canNavigate = true;
     } else {
-      if (index >= 0 && (_apiToc.isEmpty || index < _apiToc.length))
+      if (index >= 0 && (_apiToc.isEmpty || index < _apiToc.length)) {
         canNavigate = true;
+      }
     }
 
     if (canNavigate) {
@@ -933,7 +934,7 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     setState(() {
       _audioQueue = chunks;
       _currentQueueIndex = 0;
-      _totalTextLength = fullText.length > 0 ? fullText.length : 1;
+      _totalTextLength = fullText.isNotEmpty ? fullText.length : 1;
       _playedTextLength = 0;
       _currentChunkProgress = 0;
       _showAudioPlayer = true;
@@ -1116,13 +1117,14 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       _userHighlights.map((h) => h.toJson()).toList(),
     );
     await prefs.setString('highlights_${widget.bookMeta.id}', jsonString);
-    if (mounted)
+    if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text("Highlight saved!"),
           duration: Duration(milliseconds: 800),
         ),
       );
+    }
   }
 
   Future<void> _clearHighlightsForItem(int itemIndex) async {
@@ -1189,8 +1191,9 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
                   itemCount: _currentViewItems.length,
                   itemBuilder: (context, index) {
                     final item = _currentViewItems[index];
-                    if (item.type == ItemType.navigation)
+                    if (item.type == ItemType.navigation) {
                       return _buildNavigationFooter(isDark);
+                    }
                     return _buildContentItem(context, index, item);
                   },
                 ),
@@ -1526,8 +1529,9 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       },
     );
     for (var r in item.boldRanges) {
-      for (int i = r.start; i < r.end && i < text.length; i++)
+      for (int i = r.start; i < r.end && i < text.length; i++) {
         charStyles[i]['isBold'] = true;
+      }
     }
 
     // Style in-text citations: EGW refs + Bible refs in app blue.
@@ -1621,8 +1625,9 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     for (var h in myHighlights) {
       int safeStart = h.startOffset.clamp(0, text.length);
       int safeEnd = h.endOffset.clamp(0, text.length);
-      for (int i = safeStart; i < safeEnd; i++)
+      for (int i = safeStart; i < safeEnd; i++) {
         charStyles[i]['bgColor'] = Color(int.parse(h.colorHex));
+      }
     }
     if (query != null && query.isNotEmpty) {
       String lowerText = text.toLowerCase();
@@ -1633,8 +1638,9 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
           int i = matchIndex;
           i < matchIndex + lowerQuery.length && i < text.length;
           i++
-        )
+        ) {
           charStyles[i]['bgColor'] = Colors.yellow;
+        }
         matchIndex = lowerText.indexOf(
           lowerQuery,
           matchIndex + lowerQuery.length,
@@ -1788,11 +1794,13 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     // Determine title based on source
     String title = "";
     if (widget.bookMeta.filePath.isNotEmpty) {
-      if (_currentChapterIndex < _localChapters.length)
+      if (_currentChapterIndex < _localChapters.length) {
         title = _localChapters[_currentChapterIndex].title;
+      }
     } else {
-      if (_currentChapterIndex < _apiToc.length)
+      if (_currentChapterIndex < _apiToc.length) {
         title = _apiToc[_currentChapterIndex]['title'] ?? "";
+      }
     }
 
     final bgColor = isDark ? Colors.grey[900] : Colors.white;
@@ -1881,11 +1889,13 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
   void _showFullScreenPlayer() {
     String title = "";
     if (widget.bookMeta.filePath.isNotEmpty) {
-      if (_currentChapterIndex < _localChapters.length)
+      if (_currentChapterIndex < _localChapters.length) {
         title = _localChapters[_currentChapterIndex].title;
+      }
     } else {
-      if (_currentChapterIndex < _apiToc.length)
+      if (_currentChapterIndex < _apiToc.length) {
         title = _apiToc[_currentChapterIndex]['title'] ?? "";
+      }
     }
 
     showModalBottomSheet(

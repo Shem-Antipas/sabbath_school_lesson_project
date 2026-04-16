@@ -31,10 +31,10 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
   List<BookMeta> _allBooks = [];
   bool _isLoading = true;
   Set<String> _downloadedBooks = {};
-  Set<String> _downloadingBooks = {};
-  Set<String> _pausedBooks = {};
-  Set<String> _stopRequestedBooks = {};
-  Map<String, double> _downloadProgress = {};
+  final Set<String> _downloadingBooks = {};
+  final Set<String> _pausedBooks = {};
+  final Set<String> _stopRequestedBooks = {};
+  final Map<String, double> _downloadProgress = {};
   Map<String, Map<String, dynamic>> _downloadManifests = {};
 
   @override
@@ -569,8 +569,9 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
         } else {
           try {
             final raw = await _fetchChapterWithRetry(book.id, chapterId);
-            if (!_isValidChapterContent(raw))
+            if (!_isValidChapterContent(raw)) {
               throw Exception("Invalid chapter payload");
+            }
             await cacheBox.put(keyChap, {
               'title': (row['title'] ?? "Chapter $chapterId").toString(),
               'content': raw,

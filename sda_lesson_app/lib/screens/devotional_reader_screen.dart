@@ -161,11 +161,12 @@ class _DevotionalReaderScreenState
     }
 
     flutterTts.setStartHandler(() {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _isSpeaking = true;
           _isPaused = false;
         });
+      }
     });
 
     flutterTts.setCompletionHandler(() {
@@ -173,11 +174,12 @@ class _DevotionalReaderScreenState
     });
 
     flutterTts.setErrorHandler((msg) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _isSpeaking = false;
           _isPaused = false;
         });
+      }
     });
 
     flutterTts.setProgressHandler((
@@ -480,11 +482,12 @@ class _DevotionalReaderScreenState
     if (_isSpeaking && !_isPaused) {
       await _pause();
     } else {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _isSpeaking = true;
           _isPaused = false;
         });
+      }
       _playCurrentChunk();
     }
   }
@@ -507,11 +510,12 @@ class _DevotionalReaderScreenState
 
   Future<void> _pause() async {
     await flutterTts.pause();
-    if (mounted)
+    if (mounted) {
       setState(() {
         _isSpeaking = false;
         _isPaused = true;
       });
+    }
   }
 
   void _changeSpeed(double newRate) {
@@ -654,7 +658,7 @@ class _DevotionalReaderScreenState
     final version = language == 'sw' ? 'SUV' : 'NKJV';
 
     final fallbackDay = reader.Day(
-      id: '${widget.bookId}-${widget.monthIndex}-${_currentDay}',
+      id: '${widget.bookId}-${widget.monthIndex}-$_currentDay',
       index: 'devotional',
       title: widget.bookTitle,
       date: '',
@@ -1441,7 +1445,7 @@ class _DevotionalReaderScreenState
     );
 
     final citationColor = isDark ? Colors.tealAccent : Colors.teal[800];
-    final citationWeight = FontWeight.w700;
+    const citationWeight = FontWeight.w700;
 
     const List<String> egwBooks = [
       "The Desire of Ages",

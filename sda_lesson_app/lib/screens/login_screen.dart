@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
-import 'register_screen.dart'; 
+import 'register_screen.dart';
+import 'main_navigation.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -15,9 +16,20 @@ class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
-  
+
   bool _isPasswordVisible = false;
-  bool _isLoading = false; 
+  bool _isLoading = false;
+
+  void _finishLoginSuccess({String message = "Welcome back!"}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), backgroundColor: Colors.green),
+    );
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const MainNavigation(initialIndex: 0)),
+      (route) => false,
+    );
+  }
 
   // --- RESET PASSWORD LOGIC ---
   void _showResetPasswordDialog() {
@@ -33,24 +45,38 @@ class _LoginScreenState extends State<LoginScreen> {
             const SizedBox(height: 10),
             TextField(
               controller: resetEmailController,
-              decoration: const InputDecoration(labelText: "Email", border: OutlineInputBorder()),
+              decoration: const InputDecoration(
+                labelText: "Email",
+                border: OutlineInputBorder(),
+              ),
             ),
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text("Cancel")),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text("Cancel"),
+          ),
           ElevatedButton(
             onPressed: () async {
               final email = resetEmailController.text.trim();
               if (email.isNotEmpty) {
                 try {
-                  await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
+                  await FirebaseAuth.instance.sendPasswordResetEmail(
+                    email: email,
+                  );
                   if (mounted) {
                     Navigator.pop(context);
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Reset link sent! Check your email.")));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text("Reset link sent! Check your email."),
+                      ),
+                    );
                   }
                 } catch (e) {
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Error: $e")));
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showSnackBar(SnackBar(content: Text("Error: $e")));
                 }
               }
             },
@@ -64,16 +90,17 @@ class _LoginScreenState extends State<LoginScreen> {
   // --- GOOGLE SIGN IN ---
   Future<void> _signInWithGoogle() async {
     setState(() => _isLoading = true);
-    
+
     try {
       final GoogleSignInAccount? googleUser = await GoogleSignIn().signIn();
-      
+
       if (googleUser == null) {
         setState(() => _isLoading = false);
         return;
       }
 
-      final GoogleSignInAuthentication googleAuth = await googleUser.authentication;
+      final GoogleSignInAuthentication googleAuth =
+          await googleUser.authentication;
       final AuthCredential credential = GoogleAuthProvider.credential(
         accessToken: googleAuth.accessToken,
         idToken: googleAuth.idToken,
@@ -81,22 +108,18 @@ class _LoginScreenState extends State<LoginScreen> {
 
       await FirebaseAuth.instance.signInWithCredential(credential);
 
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("Welcome back! Signed in with Google.")),
-        );
-        Navigator.of(context).popUntil((route) => route.isFirst);
-      }
+      _finishLoginSuccess(message: "Welcome back! Signed in with Google.");
     } catch (e) {
       // ✅ FIX: Ignore specific Pigeon/Type errors if login actually succeeded
-      if (e.toString().contains("PigeonUserDetails") || e.toString().contains("List<Object?>")) {
-         if (mounted) Navigator.of(context).popUntil((route) => route.isFirst);
-         return;
+      final err = e.toString();
+      if (err.contains("PigeonUserDetails") || err.contains("List<Object?>")) {
+        _finishLoginSuccess();
+        return;
       }
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text("Google Sign-In Failed: ${e.toString()}")),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text("Google Sign-In Failed: $err")));
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -110,17 +133,19 @@ class _LoginScreenState extends State<LoginScreen> {
 
       try {
         // 1. Authenticate
-        final credential = await FirebaseAuth.instance.signInWithEmailAndPassword(
-          email: _emailController.text.trim(),
-          password: _passwordController.text.trim(),
-        );
+        final credential = await FirebaseAuth.instance
+            .signInWithEmailAndPassword(
+              email: _emailController.text.trim(),
+              password: _passwordController.text.trim(),
+            );
 
         if (mounted) {
-          // 2. Check Verification Status
           if (credential.user != null && !credential.user!.emailVerified) {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
-                content: const Text("Please verify your email address."),
+                content: const Text(
+                  "Please verify your email address before continuing.",
+                ),
                 backgroundColor: Colors.orange,
                 duration: const Duration(seconds: 5),
                 action: SnackBarAction(
@@ -132,22 +157,22 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
               ),
             );
-          } else {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text("Welcome back!"), backgroundColor: Colors.green),
-            );
+            return;
           }
-          
-          Navigator.pop(context); 
+          _finishLoginSuccess();
         }
       } on FirebaseAuthException catch (e) {
         String message = "Login failed. Please try again.";
         if (e.code == 'user-not-found') {
           message = 'No user found for that email.';
-        } else if (e.code == 'wrong-password') message = 'Wrong password provided.';
-        else if (e.code == 'invalid-email') message = 'The email address is invalid.';
-        else if (e.code == 'user-disabled') message = 'This user account has been disabled.';
-        else if (e.code == 'invalid-credential') message = 'Invalid email or password.';
+        } else if (e.code == 'wrong-password')
+          message = 'Wrong password provided.';
+        else if (e.code == 'invalid-email')
+          message = 'The email address is invalid.';
+        else if (e.code == 'user-disabled')
+          message = 'This user account has been disabled.';
+        else if (e.code == 'invalid-credential')
+          message = 'Invalid email or password.';
 
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -156,15 +181,17 @@ class _LoginScreenState extends State<LoginScreen> {
         }
       } catch (e) {
         // ✅ CRITICAL FIX: Catch the Pigeon/Type error here to prevent crashing
-        if (e.toString().contains("List<Object?>") || e.toString().contains("PigeonUserDetails")) {
-           if (mounted) {
-             Navigator.pop(context);
-             ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Welcome back!"), backgroundColor: Colors.green));
-           }
+        final err = e.toString();
+        if (err.contains("List<Object?>") ||
+            err.contains("PigeonUserDetails")) {
+          _finishLoginSuccess();
         } else {
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text("An error occurred: ${e.toString()}"), backgroundColor: Colors.redAccent),
+              SnackBar(
+                content: Text("An error occurred: $err"),
+                backgroundColor: Colors.redAccent,
+              ),
             );
           }
         }
@@ -194,14 +221,18 @@ class _LoginScreenState extends State<LoginScreen> {
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24.0),
           child: Form(
-            key: _formKey, 
+            key: _formKey,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const SizedBox(height: 20),
                 Text(
                   "Welcome Back",
-                  style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: textColor),
+                  style: TextStyle(
+                    fontSize: 32,
+                    fontWeight: FontWeight.bold,
+                    color: textColor,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 Text(
@@ -235,7 +266,10 @@ class _LoginScreenState extends State<LoginScreen> {
                     const Expanded(child: Divider()),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: Text("OR", style: TextStyle(color: Colors.grey[500])),
+                      child: Text(
+                        "OR",
+                        style: TextStyle(color: Colors.grey[500]),
+                      ),
                     ),
                     const Expanded(child: Divider()),
                   ],
@@ -249,20 +283,30 @@ class _LoginScreenState extends State<LoginScreen> {
                   keyboardType: TextInputType.emailAddress,
                   validator: (value) {
                     if (value == null || value.isEmpty) return 'Enter email';
-                    final emailRegex = RegExp(r"^[a-zA-Z0-9.a-zA-Z0-9.!#$%&'*+-/=?^_`{|}~]+@[a-zA-Z0-9]+\.[a-zA-Z]+");
+                    final emailRegex = RegExp(
+                      r"^[a-zA-Z0-9.a-zA-Z0-9.!#$%&'*+-/=?^_`{|}~]+@[a-zA-Z0-9]+\.[a-zA-Z]+",
+                    );
                     if (!emailRegex.hasMatch(value)) return 'Enter valid email';
                     return null;
                   },
                   decoration: InputDecoration(
                     labelText: "Email",
                     labelStyle: TextStyle(color: Colors.grey[600]),
-                    prefixIcon: Icon(Icons.email_outlined, color: Colors.grey[600]),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey[400]!)),
+                    prefixIcon: Icon(
+                      Icons.email_outlined,
+                      color: Colors.grey[600],
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: Colors.grey[400]!),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 16),
-                
+
                 // --- PASSWORD FIELDS ---
                 TextFormField(
                   controller: _passwordController,
@@ -275,22 +319,40 @@ class _LoginScreenState extends State<LoginScreen> {
                   decoration: InputDecoration(
                     labelText: "Password",
                     labelStyle: TextStyle(color: Colors.grey[600]),
-                    prefixIcon: Icon(Icons.lock_outline, color: Colors.grey[600]),
-                    suffixIcon: IconButton(
-                      icon: Icon(_isPasswordVisible ? Icons.visibility : Icons.visibility_off, color: Colors.grey[600]),
-                      onPressed: () => setState(() => _isPasswordVisible = !_isPasswordVisible),
+                    prefixIcon: Icon(
+                      Icons.lock_outline,
+                      color: Colors.grey[600],
                     ),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey[400]!)),
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        _isPasswordVisible
+                            ? Icons.visibility
+                            : Icons.visibility_off,
+                        color: Colors.grey[600],
+                      ),
+                      onPressed: () => setState(
+                        () => _isPasswordVisible = !_isPasswordVisible,
+                      ),
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: Colors.grey[400]!),
+                    ),
                   ),
                 ),
-                
+
                 // --- FORGOT PASSWORD ---
                 Align(
                   alignment: Alignment.centerRight,
                   child: TextButton(
                     onPressed: _showResetPasswordDialog,
-                    child: Text("Forgot Password?", style: TextStyle(color: Colors.grey[600])),
+                    child: Text(
+                      "Forgot Password?",
+                      style: TextStyle(color: Colors.grey[600]),
+                    ),
                   ),
                 ),
 
@@ -304,22 +366,39 @@ class _LoginScreenState extends State<LoginScreen> {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF06275C),
                       foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
-                    child: _isLoading 
-                      ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                      : const Text("Log In", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                    child: _isLoading
+                        ? const SizedBox(
+                            height: 20,
+                            width: 20,
+                            child: CircularProgressIndicator(
+                              color: Colors.white,
+                              strokeWidth: 2,
+                            ),
+                          )
+                        : const Text(
+                            "Log In",
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
                   ),
                 ),
                 const SizedBox(height: 20),
-                
+
                 // --- NAVIGATE TO REGISTER ---
                 Center(
                   child: TextButton(
                     onPressed: () {
                       Navigator.push(
                         context,
-                        MaterialPageRoute(builder: (context) => const RegisterScreen()),
+                        MaterialPageRoute(
+                          builder: (context) => const RegisterScreen(),
+                        ),
                       );
                     },
                     child: RichText(
@@ -329,7 +408,10 @@ class _LoginScreenState extends State<LoginScreen> {
                         children: [
                           TextSpan(
                             text: "Register",
-                            style: TextStyle(color: textColor, fontWeight: FontWeight.bold),
+                            style: TextStyle(
+                              color: textColor,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ],
                       ),
@@ -344,14 +426,39 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  Widget _buildSocialButton({required IconData icon, required String label, required Color color, required Color borderColor, required VoidCallback onTap}) {
+  Widget _buildSocialButton({
+    required IconData icon,
+    required String label,
+    required Color color,
+    required Color borderColor,
+    required VoidCallback onTap,
+  }) {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 14),
-        decoration: BoxDecoration(border: Border.all(color: borderColor), borderRadius: BorderRadius.circular(12)),
-        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(icon, color: color, size: 20), const SizedBox(width: 12), Text(label, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16, color: Theme.of(context).brightness == Brightness.dark ? Colors.white : Colors.black87))]),
+        decoration: BoxDecoration(
+          border: Border.all(color: borderColor),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, color: color, size: 20),
+            const SizedBox(width: 12),
+            Text(
+              label,
+              style: TextStyle(
+                fontWeight: FontWeight.w600,
+                fontSize: 16,
+                color: Theme.of(context).brightness == Brightness.dark
+                    ? Colors.white
+                    : Colors.black87,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

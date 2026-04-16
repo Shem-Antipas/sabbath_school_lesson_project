@@ -18,6 +18,8 @@ import '../widgets/skeleton_loader.dart';
 import '../widgets/vertical_reading_progress_bar.dart';
 import '../services/tts_voice_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:intl/intl.dart';
+import '../widgets/app_ui.dart';
 // --- STATE PROVIDERS ---
 
 final textSizeProvider = StateProvider<double>((ref) => 18.0);
@@ -116,6 +118,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   String? _lastProgressKey;
   String? _selectedLessonText;
   List<String> _lessonHighlights = <String>[];
+  int? _highlightedDayIndex;
 
   // ✅ AUDIO PLAYER VARIABLES
   final FlutterTts flutterTts = FlutterTts();
@@ -135,6 +138,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     super.initState();
     _initTts();
     _loadLessonHighlights();
+    _loadHighlightedDay();
     _scrollController.addListener(_updateReadingProgress);
   }
 
@@ -168,10 +172,32 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     _resetReadingProgress();
   }
 
+  String _highlightedDayStorageKey() {
+    final segments = widget.lessonIndex.split('/').where((e) => e.isNotEmpty);
+    final normalized = segments.toList();
+    if (normalized.length >= 4 &&
+        RegExp(r'^\d{1,2}$').hasMatch(normalized.last)) {
+      normalized.removeLast();
+    }
+    return 'highlighted_day_${normalized.join('/')}';
+  }
+
+  Future<void> _loadHighlightedDay() async {
+    final value = await _getHighlightedDay();
+    if (!mounted) return;
+    setState(() {
+      _highlightedDayIndex = value;
+    });
+  }
+
   Future<void> _setHighlightedDay(int index) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('highlighted_day_${widget.lessonIndex}', '$index');
+      await prefs.setString(_highlightedDayStorageKey(), '$index');
+      if (!mounted) return;
+      setState(() {
+        _highlightedDayIndex = index;
+      });
     } catch (e) {
       debugPrint("Highlight save error: $e");
     }
@@ -180,7 +206,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   Future<int?> _getHighlightedDay() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString('highlighted_day_${widget.lessonIndex}');
+      final raw = prefs.getString(_highlightedDayStorageKey());
       return raw == null ? null : int.tryParse(raw);
     } catch (e) {
       debugPrint("Highlight load error: $e");
@@ -293,12 +319,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
   void _showLessonHighlightManager() {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    showModalBottomSheet(
+    showAppBottomSheet(
       context: context,
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
       builder: (context) {
         if (_lessonHighlights.isEmpty) {
           return const SafeArea(
@@ -423,15 +445,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     final selectedColor = isDark
         ? Colors.lightBlueAccent.withOpacity(0.2)
         : Colors.lightBlue.withOpacity(0.15);
-    final highlighted = await _getHighlightedDay();
+    final highlighted = _highlightedDayIndex ?? await _getHighlightedDay();
     if (!mounted) return;
 
-    showModalBottomSheet(
+    showAppBottomSheet(
       context: context,
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
       builder: (context) {
         return SafeArea(
           child: ListView.separated(
@@ -465,6 +483,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                     fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
                   ),
                 ),
+                subtitle: _buildDayMetaText(day, index, daysList.length).isEmpty
+                    ? null
+                    : Text(_buildDayMetaText(day, index, daysList.length)),
                 trailing: isHighlighted
                     ? const Icon(Icons.star, color: Colors.lightBlue)
                     : const Icon(Icons.star_border),
@@ -868,6 +889,75 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     return '01';
   }
 
+  String _weekdayLabelForIndex(int index) {
+    const labels = <String>[
+      'Sabbath Afternoon',
+      'Sunday',
+      'Monday',
+      'Tuesday',
+      'Wednesday',
+      'Thursday',
+      'Friday',
+    ];
+    if (index >= 0 && index < labels.length) return labels[index];
+    return 'Day ${index + 1}';
+  }
+
+  String _buildDayMetaText(reader.Day day, int index, int totalDays) {
+    final rawDate = day.date.trim();
+    final bool isWeeklyLesson = totalDays == 7;
+    if (!isWeeklyLesson) return rawDate;
+
+    final dayLabel = _weekdayLabelForIndex(index);
+    if (rawDate.isEmpty) return dayLabel;
+
+    final lowerDate = rawDate.toLowerCase();
+    if (lowerDate.contains('sabbath') ||
+        lowerDate.contains('sunday') ||
+        lowerDate.contains('monday') ||
+        lowerDate.contains('tuesday') ||
+        lowerDate.contains('wednesday') ||
+        lowerDate.contains('thursday') ||
+        lowerDate.contains('friday')) {
+      return rawDate;
+    }
+    return '$dayLabel • $rawDate';
+  }
+
+  String _buildHeaderDate(String rawDate, int activeIndex, int totalDays) {
+    final base = _buildDayMetaText(
+      reader.Day(
+        id: '',
+        index: '',
+        title: '',
+        date: rawDate,
+        content: '',
+        bible: const <reader.BibleVerse>[],
+      ),
+      activeIndex,
+      totalDays,
+    );
+    if (base.isNotEmpty) return base;
+
+    if (rawDate.trim().isEmpty) return '';
+    final normalized = rawDate.trim();
+    final parsePatterns = <String>['dd/MM/yyyy', 'yyyy-MM-dd'];
+    DateTime? parsed;
+    for (final pattern in parsePatterns) {
+      try {
+        parsed = DateFormat(pattern).parseStrict(normalized);
+        break;
+      } catch (_) {}
+    }
+    if (parsed == null) return normalized;
+
+    final weekdayIndex = parsed.weekday == DateTime.saturday
+        ? 0
+        : (parsed.weekday % 7);
+    final dayName = _weekdayLabelForIndex(weekdayIndex);
+    return '$dayName • $normalized';
+  }
+
   bool _matchesDayToken(String left, String right) {
     final a = left.trim().toLowerCase();
     final b = right.trim().toLowerCase();
@@ -1049,7 +1139,14 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                         _handleHorizontalDaySwipe(details, daysList, safeIndex),
                     child: Stack(
                       children: [
-                        _buildMainContent(ref, activeDay, coverImage, isDark),
+                        _buildMainContent(
+                          ref,
+                          activeDay,
+                          coverImage,
+                          isDark,
+                          activeIndex: safeIndex,
+                          totalDays: daysList.length,
+                        ),
                         if (_selectedLessonText != null &&
                             _selectedLessonText!.trim().length >= 3)
                           Positioned(
@@ -1314,6 +1411,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     reader.Day activeDay,
     String? coverImage,
     bool isDark, {
+    required int activeIndex,
+    required int totalDays,
     String? forcedContent, // Optional parameter for single-page mode
   }) {
     final textSize = ref.watch(textSizeProvider);
@@ -1371,7 +1470,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                         children: [
                           if (date.isNotEmpty)
                             Text(
-                              date.toUpperCase(),
+                              _buildHeaderDate(
+                                date,
+                                activeIndex,
+                                totalDays,
+                              ).toUpperCase(),
                               style: TextStyle(
                                 fontWeight: FontWeight.bold,
                                 color: isDark
@@ -1598,16 +1701,15 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
   // --- TEXT SIZE SETTINGS MODAL ---
   void _showTextSettings(BuildContext context) {
-    showModalBottomSheet(
+    showAppBottomSheet(
       context: context,
-      backgroundColor: Colors.transparent,
       builder: (context) {
         return Consumer(
           builder: (context, ref, _) {
             final currentSize = ref.watch(textSizeProvider);
             return Container(
               decoration: BoxDecoration(
-                color: Theme.of(context).scaffoldBackgroundColor,
+                color: Theme.of(context).colorScheme.surface,
                 borderRadius: const BorderRadius.vertical(
                   top: Radius.circular(20),
                 ),
@@ -1727,10 +1829,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
           : (uri.queryParameters['version'] ?? "NKJV");
 
       if (!mounted) return;
-      showModalBottomSheet(
+      showAppBottomSheet(
         context: context,
         isScrollControlled: true,
-        backgroundColor: Colors.transparent,
         builder: (context) {
           return BibleVerseSheet(
             reference: verseReference,
@@ -1953,76 +2054,75 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         ? Colors.blue.withOpacity(0.2)
         : Colors.blue.withOpacity(0.1);
 
-    return FutureBuilder<int?>(
-      future: _getHighlightedDay(),
-      builder: (context, snapshot) {
-        final highlightedIndex = snapshot.data;
-        return Container(
-          width: 300,
-          color: bgColor,
-          child: Column(
-            children: [
-              if (isDrawer) const SizedBox(height: 50),
-              Container(
-                padding: const EdgeInsets.all(20),
-                child: Text(
-                  widget.lessonTitle,
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 18,
-                    color: textColor,
-                  ),
-                ),
+    final highlightedIndex = _highlightedDayIndex;
+    return Container(
+      width: 300,
+      color: bgColor,
+      child: Column(
+        children: [
+          if (isDrawer) const SizedBox(height: 50),
+          Container(
+            padding: const EdgeInsets.all(20),
+            child: Text(
+              widget.lessonTitle,
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 18,
+                color: textColor,
               ),
-              const Divider(height: 1),
-              Expanded(
-                child: ListView.separated(
-                  padding: EdgeInsets.zero,
-                  itemCount: daysList.length,
-                  separatorBuilder: (_, __) =>
-                      const Divider(height: 1, indent: 16, endIndent: 16),
-                  itemBuilder: (context, index) {
-                    final reader.Day day = daysList[index];
-                    final bool isSelected = index == activeIndex;
-                    final bool isHighlighted = highlightedIndex == index;
-                    return ListTile(
-                      selected: isSelected || isHighlighted,
-                      selectedTileColor: isHighlighted ? selectedColor : null,
-                      leading: Text(
-                        "${index + 1}",
-                        style: TextStyle(
-                          color: isSelected || isHighlighted
-                              ? Colors.blue
-                              : Colors.grey,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      title: Text(
-                        day.title,
-                        style: TextStyle(
-                          fontWeight: (isSelected || isHighlighted)
-                              ? FontWeight.bold
-                              : FontWeight.normal,
-                          color: (isSelected || isHighlighted)
-                              ? Colors.blue
-                              : textColor,
-                        ),
-                      ),
-                      trailing: isHighlighted
-                          ? const Icon(Icons.star, color: Colors.blue)
-                          : null,
-                      onTap: () {
-                        if (isDrawer) Navigator.pop(context);
-                        _navigateToDay(context, daysList, index);
-                      },
-                    );
-                  },
-                ),
-              ),
-            ],
+            ),
           ),
-        );
-      },
+          const Divider(height: 1),
+          Expanded(
+            child: ListView.separated(
+              padding: EdgeInsets.zero,
+              itemCount: daysList.length,
+              separatorBuilder: (_, __) =>
+                  const Divider(height: 1, indent: 16, endIndent: 16),
+              itemBuilder: (context, index) {
+                final reader.Day day = daysList[index];
+                final bool isSelected = index == activeIndex;
+                final bool isHighlighted = highlightedIndex == index;
+                return ListTile(
+                  selected: isSelected || isHighlighted,
+                  selectedTileColor: isHighlighted ? selectedColor : null,
+                  leading: Text(
+                    "${index + 1}",
+                    style: TextStyle(
+                      color: isSelected || isHighlighted
+                          ? Colors.blue
+                          : Colors.grey,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  title: Text(
+                    day.title,
+                    style: TextStyle(
+                      fontWeight: (isSelected || isHighlighted)
+                          ? FontWeight.bold
+                          : FontWeight.normal,
+                      color: (isSelected || isHighlighted)
+                          ? Colors.blue
+                          : textColor,
+                    ),
+                  ),
+                  subtitle:
+                      _buildDayMetaText(day, index, daysList.length).isEmpty
+                      ? null
+                      : Text(_buildDayMetaText(day, index, daysList.length)),
+                  trailing: isHighlighted
+                      ? const Icon(Icons.star, color: Colors.blue)
+                      : null,
+                  onTap: () {
+                    if (isDrawer) Navigator.pop(context);
+                    _navigateToDay(context, daysList, index);
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -2071,7 +2171,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                 const SizedBox(width: 10),
 
               IconButton(
-                icon: const Icon(Icons.star_outline),
+                icon: Icon(
+                  _highlightedDayIndex == activeIndex
+                      ? Icons.star
+                      : Icons.star_outline,
+                ),
                 tooltip: "Highlight Day",
                 onPressed: () => _showHighlightDaySheet(daysList, activeIndex),
               ),

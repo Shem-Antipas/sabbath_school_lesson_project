@@ -15,6 +15,9 @@ import 'services/notification_service.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'providers/data_providers.dart';
 import 'screens/main_navigation.dart';
+import 'theme/app_theme.dart';
+import 'utils/bible_reference_parser.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -64,6 +67,7 @@ void main() async {
     final notificationService = NotificationService();
     await notificationService.init();
     await notificationService.resyncReminderFromStorage();
+    await notificationService.resyncSabbathReminderFromStorage();
     print("✅ Notifications Initialized");
   } catch (e) {
     print("❌ Notification Init Error: $e");
@@ -89,10 +93,26 @@ class _MyAppState extends ConsumerState<MyApp> {
   @override
   void initState() {
     super.initState();
+    _hydrateSavedLanguage();
 
     _notificationTapSub = NotificationService().notificationTapStream.listen((
       payload,
     ) {
+      final lessonPayload = NotificationService.parseLessonPayload(payload);
+      if (lessonPayload != null) {
+        _openLessonFromNotificationPayload(
+          lessonPayload.lessonIndex,
+          lessonPayload.lessonTitle,
+        );
+        return;
+      }
+
+      final bibleReference = NotificationService.parseBiblePayload(payload);
+      if (bibleReference != null) {
+        _openSabbathBibleVerseFromReminderTap(bibleReference);
+        return;
+      }
+
       if (payload == 'open_app') {
         _openAppHome();
         return;
@@ -114,6 +134,18 @@ class _MyAppState extends ConsumerState<MyApp> {
   void dispose() {
     _notificationTapSub?.cancel();
     super.dispose();
+  }
+
+  Future<void> _hydrateSavedLanguage() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final lang = (prefs.getString('app_language') ?? 'en').trim();
+      if (lang == 'en' || lang == 'sw') {
+        ref.read(languageProvider.notifier).state = lang;
+      }
+    } catch (e) {
+      debugPrint("Language hydration error: $e");
+    }
   }
 
   Future<void> _openTodayLessonFromReminderTap() async {
@@ -207,6 +239,69 @@ class _MyAppState extends ConsumerState<MyApp> {
     }
   }
 
+  void _openLessonFromNotificationPayload(String lessonIndex, String title) {
+    final navigator = _rootNavigatorKey.currentState;
+    if (navigator == null) return;
+    navigator.pushAndRemoveUntil(
+      MaterialPageRoute(
+        builder: (_) => MainNavigation(
+          initialIndex: 3,
+          initialLessonIndex: lessonIndex,
+          initialLessonTitle: title,
+        ),
+      ),
+      (route) => false,
+    );
+  }
+
+  void _openSabbathBibleVerseFromReminderTap(String reference) {
+    final navigator = _rootNavigatorKey.currentState;
+    if (navigator == null) return;
+
+    final parsed = BibleReferenceParser.parse(
+      reference,
+      BibleReferenceParser.resolveBookId,
+    );
+    if (parsed.isEmpty) {
+      _openAppHome();
+      return;
+    }
+
+    final String bookId = (parsed['bookId'] ?? '').toString();
+    final int chapter = parsed['chapter'] is int
+        ? parsed['chapter'] as int
+        : int.tryParse('${parsed['chapter']}') ?? 1;
+    final String fullName = (parsed['fullName'] ?? bookId).toString();
+    final String verseString = (parsed['verseString'] ?? '').toString();
+
+    if (bookId.isEmpty || chapter <= 0) {
+      _openAppHome();
+      return;
+    }
+
+    final int? targetVerse = _extractFirstVerse(verseString);
+
+    navigator.pushAndRemoveUntil(
+      MaterialPageRoute(
+        builder: (_) => MainNavigation(
+          initialIndex: 4,
+          initialBibleChapterId: "$bookId.$chapter",
+          initialBibleReference: "$fullName $chapter",
+          initialBibleTargetVerse: targetVerse,
+        ),
+      ),
+      (route) => false,
+    );
+  }
+
+  int? _extractFirstVerse(String verseString) {
+    final trimmed = verseString.trim();
+    if (trimmed.isEmpty) return null;
+    final match = RegExp(r'\d+').firstMatch(trimmed);
+    if (match == null) return null;
+    return int.tryParse(match.group(0)!);
+  }
+
   void _openAppHome() {
     final navigator = _rootNavigatorKey.currentState;
     if (navigator == null) return;
@@ -232,30 +327,10 @@ class _MyAppState extends ConsumerState<MyApp> {
       ],
 
       // LIGHT THEME
-      theme: ThemeData(
-        brightness: Brightness.light,
-        primarySwatch: Colors.teal,
-        scaffoldBackgroundColor: Colors.grey[50],
-        appBarTheme: const AppBarTheme(
-          backgroundColor: Colors.white,
-          foregroundColor: Colors.black,
-          elevation: 0,
-          centerTitle: true,
-        ),
-      ),
+      theme: AppTheme.light(),
 
       // DARK THEME
-      darkTheme: ThemeData(
-        brightness: Brightness.dark,
-        primarySwatch: Colors.teal,
-        scaffoldBackgroundColor: const Color(0xFF121212),
-        appBarTheme: const AppBarTheme(
-          backgroundColor: Color(0xFF121212),
-          foregroundColor: Colors.white,
-          elevation: 0,
-          centerTitle: true,
-        ),
-      ),
+      darkTheme: AppTheme.dark(),
 
       themeMode: themeMode,
       home: const SplashScreen(),

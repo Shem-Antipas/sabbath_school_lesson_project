@@ -93,27 +93,30 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
         ], IosTextToSpeechAudioMode.defaultMode);
 
     flutterTts.setStartHandler(() {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _isSpeaking = true;
           _isPaused = false;
         });
+      }
     });
 
     flutterTts.setCompletionHandler(() {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _isSpeaking = false;
           _isPaused = false;
         });
+      }
     });
 
     flutterTts.setErrorHandler((msg) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _isSpeaking = false;
           _isPaused = false;
         });
+      }
     });
   }
 
@@ -433,10 +436,11 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
       (b) => b['id'] == bookId,
       orElse: () => {'name': _currentReference.split(' ')[0]},
     );
-    if (mounted)
+    if (mounted) {
       setState(() {
         _currentReference = "${match['name']} $chapterNum";
       });
+    }
   }
 
   // ✅ BUILD AUDIO CONTROL PANEL (Bottom Sheet)
@@ -672,26 +676,30 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
       body: FutureBuilder<List<Map<String, String>>>(
         future: _versesFuture,
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting)
+          if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
-          if (snapshot.hasError || !snapshot.hasData)
+          }
+          if (snapshot.hasError || !snapshot.hasData) {
             return Center(
               child: Text(
                 "Error loading content.",
                 style: TextStyle(color: textColor),
               ),
             );
+          }
 
           _loadedVerses = snapshot.data!;
-          if (_loadedVerses.isEmpty)
+          if (_loadedVerses.isEmpty) {
             return const Center(child: Text("No Verses Found"));
+          }
 
           int safeScrollIndex = 0;
-          if (_highlightedVerseIndex != null)
+          if (_highlightedVerseIndex != null) {
             safeScrollIndex = _highlightedVerseIndex!.clamp(
               0,
               _loadedVerses.length - 1,
             );
+          }
 
           return Stack(
             children: [
@@ -845,12 +853,13 @@ class _QuickNavContentState extends State<_QuickNavContent> {
         "$bookId.$chapter",
         version: widget.version,
       );
-      if (mounted)
+      if (mounted) {
         setState(() {
           _verseCountForChapter = verses.length;
           _isLoadingVerses = false;
           _mode = 2;
         });
+      }
     } catch (e) {
       if (mounted) setState(() => _isLoadingVerses = false);
     }
@@ -898,12 +907,13 @@ class _QuickNavContentState extends State<_QuickNavContent> {
 
   Widget _buildBody(bool isDark) {
     if (_mode == 0) return _buildBookList(isDark);
-    if (_mode == 1)
+    if (_mode == 1) {
       return _buildGrid(
         isDark,
         count: _selectedBook!['chapters'] ?? 150,
         isChapters: true,
       );
+    }
     return _buildGrid(isDark, count: _verseCountForChapter, isChapters: false);
   }
 
@@ -911,8 +921,9 @@ class _QuickNavContentState extends State<_QuickNavContent> {
     return FutureBuilder<List<dynamic>>(
       future: _booksFuture,
       builder: (context, snapshot) {
-        if (!snapshot.hasData)
+        if (!snapshot.hasData) {
           return const Center(child: CircularProgressIndicator());
+        }
         final books = snapshot.data!;
         return ListView.builder(
           itemCount: books.length,
