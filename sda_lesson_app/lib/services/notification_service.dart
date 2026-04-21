@@ -433,7 +433,7 @@ class NotificationService {
       return;
     }
 
-    final notificationDetails = const fln.NotificationDetails(
+    const notificationDetails = fln.NotificationDetails(
       android: fln.AndroidNotificationDetails(
         'daily_reminder_channel',
         'Daily Study Reminders',

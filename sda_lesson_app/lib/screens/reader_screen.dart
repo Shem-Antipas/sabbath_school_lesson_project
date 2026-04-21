@@ -905,8 +905,14 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
   String _buildDayMetaText(reader.Day day, int index, int totalDays) {
     final rawDate = day.date.trim();
-    final bool isWeeklyLesson = totalDays == 7;
+    final title = day.title.trim();
+    if (_isSupplementaryResourceTitle(title)) {
+      return '';
+    }
+
+    final bool isWeeklyLesson = totalDays >= 7;
     if (!isWeeklyLesson) return rawDate;
+    if (index >= 7) return '';
 
     final dayLabel = _weekdayLabelForIndex(index);
     if (rawDate.isEmpty) return dayLabel;
@@ -924,23 +930,42 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     return '$dayLabel • $rawDate';
   }
 
-  String _buildHeaderDate(String rawDate, int activeIndex, int totalDays) {
+  String _buildHeaderDate(
+    String rawDate,
+    int activeIndex,
+    int totalDays, {
+    String? dayTitle,
+  }) {
+    final normalized = rawDate.trim();
+    if (normalized.isEmpty) return '';
+    if (_isSupplementaryResourceTitle(dayTitle ?? '')) return '';
+
+    bool hasWeekdayLabel(String value) {
+      final lower = value.toLowerCase();
+      return lower.contains('sabbath') ||
+          lower.contains('sunday') ||
+          lower.contains('monday') ||
+          lower.contains('tuesday') ||
+          lower.contains('wednesday') ||
+          lower.contains('thursday') ||
+          lower.contains('friday');
+    }
+
     final base = _buildDayMetaText(
       reader.Day(
         id: '',
         index: '',
         title: '',
-        date: rawDate,
+        date: normalized,
         content: '',
         bible: const <reader.BibleVerse>[],
       ),
       activeIndex,
       totalDays,
     );
-    if (base.isNotEmpty) return base;
+    if (base.isNotEmpty && base != normalized) return base;
+    if (hasWeekdayLabel(base)) return base;
 
-    if (rawDate.trim().isEmpty) return '';
-    final normalized = rawDate.trim();
     final parsePatterns = <String>['dd/MM/yyyy', 'yyyy-MM-dd'];
     DateTime? parsed;
     for (final pattern in parsePatterns) {
@@ -949,13 +974,20 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         break;
       } catch (_) {}
     }
-    if (parsed == null) return normalized;
+    if (parsed == null) return base.isNotEmpty ? base : normalized;
 
     final weekdayIndex = parsed.weekday == DateTime.saturday
         ? 0
         : (parsed.weekday % 7);
     final dayName = _weekdayLabelForIndex(weekdayIndex);
     return '$dayName • $normalized';
+  }
+
+  bool _isSupplementaryResourceTitle(String title) {
+    final t = title.trim().toLowerCase();
+    if (t.isEmpty) return false;
+    return t.contains('hope sabbath school outline') ||
+        t.contains('inside story');
   }
 
   bool _matchesDayToken(String left, String right) {
@@ -1474,6 +1506,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                                 date,
                                 activeIndex,
                                 totalDays,
+                                dayTitle: activeDay.title,
                               ).toUpperCase(),
                               style: TextStyle(
                                 fontWeight: FontWeight.bold,

@@ -124,30 +124,6 @@ class SettingsScreen extends ConsumerWidget {
               }
             },
           ),
-          ListTile(
-            enabled: reminderEnabled,
-            leading: Icon(
-              Icons.notifications_active_outlined,
-              color: reminderEnabled ? Colors.teal : Colors.grey,
-            ),
-            title: const Text("Send Test Notification"),
-            subtitle: const Text("Verify reminders are working on this device"),
-            trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-            onTap: reminderEnabled
-                ? () async {
-                    final notifService = NotificationService();
-                    await notifService.showTestNotification();
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text("Test notification sent."),
-                        ),
-                      );
-                    }
-                  }
-                : null,
-          ),
-
           // Only show Time Picker if reminder is enabled
           ListTile(
             enabled: reminderEnabled,
@@ -204,40 +180,6 @@ class SettingsScreen extends ConsumerWidget {
               "Automatic every Friday at 6:30 PM (if app notifications are allowed).",
             ),
           ),
-          ListTile(
-            leading: const Icon(Icons.sms_outlined),
-            title: const Text("Send Sabbath Test Notification"),
-            subtitle: const Text(
-              "Verify Sabbath reminder appears on notification bar",
-            ),
-            trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-            onTap: () async {
-              final notifService = NotificationService();
-              final granted = await notifService.requestPermissions();
-              if (!granted) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        "Permission denied. Enable app notifications.",
-                      ),
-                      backgroundColor: Colors.red,
-                    ),
-                  );
-                }
-                return;
-              }
-              await notifService.showSabbathTestNotification();
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text("Sabbath test notification sent."),
-                  ),
-                );
-              }
-            },
-          ),
-
           const Divider(),
 
           // -----------------------------------------------------------------
