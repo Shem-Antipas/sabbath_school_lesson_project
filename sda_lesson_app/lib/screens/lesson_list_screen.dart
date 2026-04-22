@@ -4,6 +4,8 @@ import '../providers/data_providers.dart';
 import 'reader_screen.dart';
 import '../services/analytics_service.dart';
 import '../widgets/skeleton_loader.dart';
+import '../widgets/app_ui.dart';
+import '../theme/app_theme.dart';
 
 class LessonListScreen extends ConsumerWidget {
   final String quarterlyId;
@@ -20,15 +22,14 @@ class LessonListScreen extends ConsumerWidget {
     final asyncLessons = ref.watch(lessonsProvider(quarterlyId));
 
     return Scaffold(
-      appBar: AppBar(
+      appBar: buildStandardAppBar(
+        context: context,
         title: Text(quarterlyTitle),
-        elevation: 0,
-        centerTitle: true,
       ),
       body: Center(
         child: Container(
           constraints: const BoxConstraints(maxWidth: 1200),
-          padding: const EdgeInsets.symmetric(horizontal: 24),
+          padding: const EdgeInsets.symmetric(horizontal: AppTokens.spaceLg),
           child: asyncLessons.when(
             data: (lessons) {
               // Fallback image if a specific lesson has no cover
@@ -41,7 +42,7 @@ class LessonListScreen extends ConsumerWidget {
                   maxCrossAxisExtent: 280,
                   crossAxisSpacing: 20,
                   mainAxisSpacing: 20,
-                  childAspectRatio: 0.7,
+                  childAspectRatio: AppGridSpecs.contentCardAspectRatio,
                 ),
                 itemCount: lessons.length,
                 itemBuilder: (context, index) {
@@ -61,92 +62,15 @@ class LessonListScreen extends ConsumerWidget {
             },
             loading: () =>
                 const AppSkeletonLoader(layout: SkeletonLayout.cards),
-            // ✅ REPLACED RAW ERROR WITH BEAUTIFUL ERROR CARD
-            error: (err, stack) => _buildErrorCard(context, ref),
+            error: (err, stack) => AppEmptyState(
+              icon: Icons.cloud_off_rounded,
+              title: "Connection Lost",
+              subtitle:
+                  "We couldn't load lessons right now. Check your internet and try again.",
+              ctaLabel: "Try Again",
+              onPressed: () => ref.invalidate(lessonsProvider(quarterlyId)),
+            ),
           ),
-        ),
-      ),
-    );
-  }
-
-  // --- 🔴 NEW: OFFLINE/ERROR CARD UI ---
-  Widget _buildErrorCard(BuildContext context, WidgetRef ref) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return Center(
-      child: Container(
-        padding: const EdgeInsets.all(32),
-        constraints: const BoxConstraints(maxWidth: 400),
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(isDark ? 0.3 : 0.05),
-              blurRadius: 20,
-              offset: const Offset(0, 10),
-            ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: Colors.redAccent.withOpacity(0.1),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.wifi_off_rounded,
-                size: 64,
-                color: Colors.redAccent,
-              ),
-            ),
-            const SizedBox(height: 24),
-            Text(
-              "Connection Lost",
-              style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.bold,
-                color: isDark ? Colors.white : Colors.black87,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              "We couldn't load the lessons. Please check your internet connection and try again.",
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 15,
-                color: isDark ? Colors.grey[400] : Colors.grey[600],
-                height: 1.5,
-              ),
-            ),
-            const SizedBox(height: 30),
-            SizedBox(
-              width: double.infinity,
-              height: 50,
-              child: ElevatedButton.icon(
-                onPressed: () {
-                  // ✅ MAGIC HAPPENS HERE: Invalidating the provider forces it to retry fetching
-                  ref.invalidate(lessonsProvider(quarterlyId));
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Theme.of(context).primaryColor,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  elevation: 0,
-                ),
-                icon: const Icon(Icons.refresh_rounded),
-                label: const Text(
-                  "Try Again",
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-              ),
-            ),
-          ],
         ),
       ),
     );
@@ -159,114 +83,117 @@ class LessonListScreen extends ConsumerWidget {
     String imageUrl,
     int index,
   ) {
-    return InkWell(
-      onTap: () {
-        AnalyticsService().logReadLesson(
-          lessonTitle: lesson.title ?? "Lesson ${index + 1}",
-          date: quarterlyId,
-        );
+    return Semantics(
+      button: true,
+      label: "Open ${lesson.title ?? "Lesson ${index + 1}"}",
+      child: InkWell(
+        onTap: () {
+          AnalyticsService().logReadLesson(
+            lessonTitle: lesson.title ?? "Lesson ${index + 1}",
+            date: quarterlyId,
+          );
 
-        String lessonId = (lesson.id ?? "${index + 1}").padLeft(2, '0');
-        String cleanQId = quarterlyId.contains('/')
-            ? quarterlyId.split('/').last
-            : quarterlyId;
+          final String lessonId = (lesson.id ?? "${index + 1}").padLeft(2, '0');
+          final String cleanQId = quarterlyId.contains('/')
+              ? quarterlyId.split('/').last
+              : quarterlyId;
+          final String finalIndex = "en/$cleanQId/$lessonId/01";
 
-        String finalIndex = "en/$cleanQId/$lessonId/01";
-
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => ReaderScreen(
-              lessonIndex: finalIndex,
-              lessonTitle: lesson.title ?? "Lesson ${index + 1}",
-            ),
-          ),
-        );
-      },
-      child: Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(12),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.1),
-              blurRadius: 8,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(12),
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: Image.network(
-                  imageUrl,
-                  fit: BoxFit.cover,
-                  errorBuilder: (context, error, stackTrace) => Container(
-                    color: Colors.blueGrey[900],
-                    child: const Icon(
-                      Icons.broken_image,
-                      color: Colors.white24,
-                    ),
-                  ),
-                ),
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => ReaderScreen(
+                lessonIndex: finalIndex,
+                lessonTitle: lesson.title ?? "Lesson ${index + 1}",
               ),
-              Positioned.fill(
-                child: Container(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      stops: const [0.4, 1.0],
-                      colors: [
-                        Colors.transparent,
-                        Colors.black.withOpacity(0.9),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(12.0),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.2),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        "LESSON ${index + 1}",
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      lesson.title ?? "Lesson",
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        height: 1.2,
-                      ),
-                    ),
-                  ],
-                ),
+            ),
+          );
+        },
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.1),
+                blurRadius: 8,
+                offset: const Offset(0, 4),
               ),
             ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: AppNetworkCoverImage(
+                    imageUrl: imageUrl,
+                    borderRadius: BorderRadius.zero,
+                    fallback: Container(
+                      color: Colors.blueGrey[900],
+                      child: const Icon(
+                        Icons.broken_image,
+                        color: Colors.white24,
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned.fill(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        stops: const [0.4, 1.0],
+                        colors: [
+                          Colors.transparent,
+                          Colors.black.withValues(alpha: 0.9),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(12.0),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.2),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          "LESSON ${index + 1}",
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        lesson.title ?? "Lesson",
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          height: 1.2,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

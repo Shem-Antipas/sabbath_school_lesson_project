@@ -1,6 +1,5 @@
 import 'dart:typed_data';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../models/mission_quarterly.dart';
 import '../services/mission_quarterly_service.dart';
@@ -26,18 +25,6 @@ class _MissionQuarterlyLibraryScreenState
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
 
-  Color _appBarBackground(BuildContext context) {
-    return Theme.of(context).appBarTheme.backgroundColor ??
-        Theme.of(context).colorScheme.primary;
-  }
-
-  Color _appBarForeground(BuildContext context) {
-    final bg = _appBarBackground(context);
-    return ThemeData.estimateBrightnessForColor(bg) == Brightness.dark
-        ? Colors.white
-        : Colors.black;
-  }
-
   @override
   void initState() {
     super.initState();
@@ -60,19 +47,16 @@ class _MissionQuarterlyLibraryScreenState
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
-        backgroundColor: _appBarBackground(context),
-        foregroundColor: _appBarForeground(context),
+      appBar: buildStandardAppBar(
+        context: context,
         title: _isSearching
             ? TextField(
                 controller: _searchController,
                 autofocus: true,
-                style: TextStyle(color: _appBarForeground(context)),
+                style: const TextStyle(color: Colors.white),
                 decoration: InputDecoration(
                   hintText: 'Search mission quarterlies...',
-                  hintStyle: TextStyle(
-                    color: _appBarForeground(context).withValues(alpha: 0.75),
-                  ),
+                  hintStyle: const TextStyle(color: Colors.white70),
                   border: InputBorder.none,
                 ),
                 onChanged: (value) =>
@@ -84,6 +68,7 @@ class _MissionQuarterlyLibraryScreenState
               ),
         actions: [
           IconButton(
+            tooltip: _isSearching ? "Close Search" : "Search",
             icon: Icon(_isSearching ? Icons.close : Icons.search),
             onPressed: () {
               setState(() {
@@ -95,66 +80,74 @@ class _MissionQuarterlyLibraryScreenState
               });
             },
           ),
-          IconButton(icon: const Icon(Icons.refresh), onPressed: _refresh),
+          IconButton(
+            tooltip: "Refresh Library",
+            icon: const Icon(Icons.refresh),
+            onPressed: _refresh,
+          ),
         ],
       ),
-      body:
-          FutureBuilder<
-            Map<MissionQuarterlyAudience, List<MissionQuarterlyIssue>>
-          >(
-            future: _future,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting) {
-                return const AppSkeletonLoader(
-                  layout: SkeletonLayout.cards,
-                  itemCount: 6,
-                );
-              }
-              if (snapshot.hasError) {
-                return Center(child: Text('Error: ${snapshot.error}'));
-              }
+      body: FutureBuilder<Map<MissionQuarterlyAudience, List<MissionQuarterlyIssue>>>(
+        future: _future,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const AppSkeletonLoader(
+              layout: SkeletonLayout.cards,
+              itemCount: 6,
+            );
+          }
+          if (snapshot.hasError) {
+            return AppEmptyState(
+              icon: Icons.cloud_off_rounded,
+              title: "Couldn't Load Mission Quarterlies",
+              subtitle:
+                  "Check your internet connection and retry fetching mission issues.",
+              ctaLabel: "Retry",
+              onPressed: _refresh,
+            );
+          }
 
-              final data = snapshot.data ?? {};
-              final adultAll =
-                  data[MissionQuarterlyAudience.adultYouth] ??
-                  const <MissionQuarterlyIssue>[];
-              final childrenAll =
-                  data[MissionQuarterlyAudience.children] ??
-                  const <MissionQuarterlyIssue>[];
+          final data = snapshot.data ?? {};
+          final adultAll =
+              data[MissionQuarterlyAudience.adultYouth] ??
+              const <MissionQuarterlyIssue>[];
+          final childrenAll =
+              data[MissionQuarterlyAudience.children] ??
+              const <MissionQuarterlyIssue>[];
 
-              final adult = _applySearch(adultAll);
-              final children = _applySearch(childrenAll);
+          final adult = _applySearch(adultAll);
+          final children = _applySearch(childrenAll);
 
-              if (adult.isEmpty && children.isEmpty) {
-                return const AppEmptyState(
-                  icon: Icons.search_off_rounded,
-                  title: 'No Mission Quarterlies Found',
-                  subtitle:
-                      'Try another search term or refresh to fetch the latest issues.',
-                );
-              }
+          if (adult.isEmpty && children.isEmpty) {
+            return const AppEmptyState(
+              icon: Icons.search_off_rounded,
+              title: 'No Mission Quarterlies Found',
+              subtitle:
+                  'Try another search term or refresh to fetch the latest issues.',
+            );
+          }
 
-              return ListView(
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                children: [
-                  if (adult.isNotEmpty)
-                    _buildSection(
-                      context,
-                      'Adult & Youth Mission Quarterly',
-                      adult,
-                      Icons.groups_2_outlined,
-                    ),
-                  if (children.isNotEmpty)
-                    _buildSection(
-                      context,
-                      'Children Mission Quarterly',
-                      children,
-                      Icons.child_care_outlined,
-                    ),
-                ],
-              );
-            },
-          ),
+          return ListView(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            children: [
+              if (adult.isNotEmpty)
+                _buildSection(
+                  context,
+                  'Adult & Youth Mission Quarterly',
+                  adult,
+                  Icons.groups_2_outlined,
+                ),
+              if (children.isNotEmpty)
+                _buildSection(
+                  context,
+                  'Children Mission Quarterly',
+                  children,
+                  Icons.child_care_outlined,
+                ),
+            ],
+          );
+        },
+      ),
     );
   }
 
@@ -202,7 +195,7 @@ class _MissionQuarterlyLibraryScreenState
               crossAxisCount: 2,
               crossAxisSpacing: AppTokens.spaceMd,
               mainAxisSpacing: AppTokens.spaceMd,
-              childAspectRatio: 0.66,
+              childAspectRatio: AppGridSpecs.contentCardMiniAspectRatio,
             ),
             itemCount: preview.length,
             itemBuilder: (context, index) =>
@@ -218,43 +211,47 @@ class _MissionQuarterlyLibraryScreenState
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final borderRadius = BorderRadius.circular(AppTokens.radiusMd);
 
-    return InkWell(
-      borderRadius: borderRadius,
-      onTap: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => MissionQuarterlyReaderScreen(issue: issue),
-          ),
-        );
-      },
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: ClipRRect(
-              borderRadius: borderRadius,
-              child: _MissionCover(issue: issue, service: _service),
+    return Semantics(
+      button: true,
+      label: "Open ${issue.title}",
+      child: InkWell(
+        borderRadius: borderRadius,
+        onTap: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => MissionQuarterlyReaderScreen(issue: issue),
             ),
-          ),
-          const SizedBox(height: AppTokens.spaceSm),
-          Text(
-            issue.title,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-          ),
-          const SizedBox(height: AppTokens.spaceXs),
-          Text(
-            issue.humanDate,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: isDark ? Colors.grey[400] : Colors.grey[600],
-              fontSize: 12,
+          );
+        },
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: ClipRRect(
+                borderRadius: borderRadius,
+                child: _MissionCover(issue: issue, service: _service),
+              ),
             ),
-          ),
-        ],
+            const SizedBox(height: AppTokens.spaceSm),
+            Text(
+              issue.title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+            ),
+            const SizedBox(height: AppTokens.spaceXs),
+            Text(
+              issue.humanDate,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: isDark ? Colors.grey[400] : Colors.grey[600],
+                fontSize: 12,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -282,18 +279,6 @@ class _MissionQuarterlySectionScreenState
   String _query = '';
   final TextEditingController _searchController = TextEditingController();
 
-  Color _appBarBackground(BuildContext context) {
-    return Theme.of(context).appBarTheme.backgroundColor ??
-        Theme.of(context).colorScheme.primary;
-  }
-
-  Color _appBarForeground(BuildContext context) {
-    final bg = _appBarBackground(context);
-    return ThemeData.estimateBrightnessForColor(bg) == Brightness.dark
-        ? Colors.white
-        : Colors.black;
-  }
-
   @override
   void dispose() {
     _searchController.dispose();
@@ -312,19 +297,16 @@ class _MissionQuarterlySectionScreenState
   Widget build(BuildContext context) {
     final items = _filtered();
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: _appBarBackground(context),
-        foregroundColor: _appBarForeground(context),
+      appBar: buildStandardAppBar(
+        context: context,
         title: _isSearching
             ? TextField(
                 controller: _searchController,
                 autofocus: true,
-                style: TextStyle(color: _appBarForeground(context)),
+                style: const TextStyle(color: Colors.white),
                 decoration: InputDecoration(
                   hintText: 'Search quarterlies...',
-                  hintStyle: TextStyle(
-                    color: _appBarForeground(context).withValues(alpha: 0.75),
-                  ),
+                  hintStyle: const TextStyle(color: Colors.white70),
                   border: InputBorder.none,
                 ),
                 onChanged: (value) =>
@@ -339,6 +321,7 @@ class _MissionQuarterlySectionScreenState
               ),
         actions: [
           IconButton(
+            tooltip: _isSearching ? "Close Search" : "Search",
             icon: Icon(_isSearching ? Icons.close : Icons.search),
             onPressed: () {
               setState(() {
@@ -365,7 +348,7 @@ class _MissionQuarterlySectionScreenState
                 crossAxisCount: 2,
                 crossAxisSpacing: AppTokens.spaceMd,
                 mainAxisSpacing: AppTokens.spaceMd,
-                childAspectRatio: 0.66,
+                childAspectRatio: AppGridSpecs.contentCardMiniAspectRatio,
               ),
               itemCount: items.length,
               itemBuilder: (context, index) {
@@ -479,11 +462,10 @@ class _MissionCoverState extends State<_MissionCover> {
       return _fallbackCover();
     }
 
-    return CachedNetworkImage(
+    return AppNetworkCoverImage(
       imageUrl: coverUrl,
-      fit: BoxFit.cover,
-      placeholder: (_, __) => Container(color: Colors.grey[200]),
-      errorWidget: (_, __, ___) => _fallbackCover(),
+      borderRadius: BorderRadius.zero,
+      fallback: _fallbackCover(),
     );
   }
 

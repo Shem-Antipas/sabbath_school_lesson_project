@@ -1,6 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 
 import '../theme/app_theme.dart';
+
+class AppGridSpecs {
+  static const double contentCardAspectRatio = 0.68;
+  static const double contentCardMiniAspectRatio = 0.66;
+}
 
 class AppSectionHeader extends StatelessWidget {
   final String title;
@@ -69,6 +76,7 @@ class AppEmptyState extends StatelessWidget {
   final String subtitle;
   final String? ctaLabel;
   final VoidCallback? onPressed;
+  final bool compact;
 
   const AppEmptyState({
     super.key,
@@ -77,6 +85,7 @@ class AppEmptyState extends StatelessWidget {
     required this.subtitle,
     this.ctaLabel,
     this.onPressed,
+    this.compact = false,
   });
 
   @override
@@ -88,12 +97,27 @@ class AppEmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 46, color: colorScheme.onSurfaceVariant),
-            const SizedBox(height: AppTokens.spaceSm),
+            Container(
+              width: compact ? 52 : 68,
+              height: compact ? 52 : 68,
+              decoration: BoxDecoration(
+                color: colorScheme.primary.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(AppTokens.radiusLg),
+              ),
+              child: Icon(
+                icon,
+                size: compact ? 24 : 30,
+                color: colorScheme.primary,
+              ),
+            ),
+            const SizedBox(height: AppTokens.spaceMd),
             Text(
               title,
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+              style: TextStyle(
+                fontSize: compact ? 16 : 18,
+                fontWeight: FontWeight.w700,
+              ),
             ),
             const SizedBox(height: AppTokens.spaceXs),
             Text(
@@ -114,6 +138,129 @@ class AppEmptyState extends StatelessWidget {
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+AppBar buildStandardAppBar({
+  required BuildContext context,
+  required Widget title,
+  List<Widget>? actions,
+  Widget? leading,
+  bool centerTitle = true,
+  PreferredSizeWidget? bottom,
+  Color? backgroundColor,
+  Color? foregroundColor,
+  bool useSystemOverlayStyle = true,
+}) {
+  final theme = Theme.of(context);
+  final bg =
+      backgroundColor ??
+      theme.appBarTheme.backgroundColor ??
+      theme.colorScheme.primary;
+  final fg =
+      foregroundColor ??
+      (ThemeData.estimateBrightnessForColor(bg) == Brightness.dark
+          ? Colors.white
+          : Colors.black);
+
+  final appBar = AppBar(
+    title: title,
+    centerTitle: centerTitle,
+    elevation: 0,
+    backgroundColor: bg,
+    foregroundColor: fg,
+    actions: actions,
+    leading: leading,
+    bottom: bottom,
+    systemOverlayStyle: useSystemOverlayStyle
+        ? SystemUiOverlayStyle(
+            statusBarColor: bg,
+            statusBarBrightness: ThemeData.estimateBrightnessForColor(bg),
+            statusBarIconBrightness:
+                ThemeData.estimateBrightnessForColor(bg) == Brightness.dark
+                ? Brightness.light
+                : Brightness.dark,
+          )
+        : null,
+  );
+  return appBar;
+}
+
+class AppMatchBadge extends StatelessWidget {
+  final int count;
+  final String? label;
+
+  const AppMatchBadge({super.key, required this.count, this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: colorScheme.primary.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Text(
+        label == null ? "${count}x" : "${count}x ${label!}",
+        style: TextStyle(
+          fontWeight: FontWeight.w700,
+          fontSize: 12,
+          color: colorScheme.primary,
+        ),
+      ),
+    );
+  }
+}
+
+class AppNetworkCoverImage extends StatelessWidget {
+  final String imageUrl;
+  final BorderRadius borderRadius;
+  final BoxFit fit;
+  final Widget? fallback;
+
+  const AppNetworkCoverImage({
+    super.key,
+    required this.imageUrl,
+    this.borderRadius = const BorderRadius.all(
+      Radius.circular(AppTokens.radiusMd),
+    ),
+    this.fit = BoxFit.cover,
+    this.fallback,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final defaultFallback = Container(
+      color: isDark ? const Color(0xFF1C2230) : const Color(0xFFE9ECF3),
+      alignment: Alignment.center,
+      child: Icon(
+        Icons.broken_image_outlined,
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
+    );
+
+    return ClipRRect(
+      borderRadius: borderRadius,
+      child: CachedNetworkImage(
+        imageUrl: imageUrl,
+        fit: fit,
+        memCacheHeight: 1400,
+        fadeInDuration: const Duration(milliseconds: 220),
+        placeholderFadeInDuration: const Duration(milliseconds: 120),
+        placeholder: (_, __) => Container(
+          color: isDark ? const Color(0xFF1C2230) : const Color(0xFFE9ECF3),
+          child: Center(
+            child: Icon(
+              Icons.photo_outlined,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        errorWidget: (_, __, ___) => fallback ?? defaultFallback,
       ),
     );
   }

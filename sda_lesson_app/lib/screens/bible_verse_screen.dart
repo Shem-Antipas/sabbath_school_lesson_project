@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../services/bible_api_service.dart';
 import 'bible_reader_screen.dart';
+import '../widgets/app_ui.dart';
+import '../theme/app_theme.dart';
 
 class BibleVerseScreen extends ConsumerStatefulWidget {
   final String bookId;
@@ -44,19 +46,21 @@ class _BibleVerseScreenState extends ConsumerState<BibleVerseScreen> {
     final textColor = isDark ? Colors.white : Colors.black87;
 
     // FIX: Use White for text in Dark Mode, Brand Red for Light Mode
-    final accentColor = isDark ? Colors.white : const Color(0xFF7D2D3B);
+    final accentColor = isDark ? Colors.white : AppTokens.brandBlue;
 
     return Scaffold(
       backgroundColor: backgroundColor,
-      appBar: AppBar(
+      appBar: buildStandardAppBar(
+        context: context,
+        backgroundColor: AppTokens.brandBlue,
+        foregroundColor: Colors.white,
         title: Text(
           "${widget.bookName} ${widget.chapterNumber}",
-          style: TextStyle(color: textColor),
+          style: const TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.w700,
+          ),
         ),
-        centerTitle: true,
-        elevation: 0,
-        backgroundColor: backgroundColor,
-        iconTheme: IconThemeData(color: textColor),
       ),
       body: FutureBuilder<List<Map<String, String>>>(
         future: _versesFuture,
@@ -130,8 +134,8 @@ class _BibleVerseScreenState extends ConsumerState<BibleVerseScreen> {
                           borderRadius: BorderRadius.circular(12),
                           boxShadow: [
                             BoxShadow(
-                              color: Colors.black.withOpacity(
-                                isDark ? 0.3 : 0.05,
+                              color: Colors.black.withValues(
+                                alpha: isDark ? 0.3 : 0.05,
                               ),
                               blurRadius: 4,
                               offset: const Offset(0, 2),
@@ -140,7 +144,7 @@ class _BibleVerseScreenState extends ConsumerState<BibleVerseScreen> {
                           border: Border.all(
                             color: isDark
                                 ? Colors.white10
-                                : Colors.black.withOpacity(0.05),
+                                : Colors.black.withValues(alpha: 0.05),
                           ),
                         ),
                         child: Center(

@@ -4,7 +4,9 @@ import '../services/bible_api_service.dart';
 import '../providers/bible_provider.dart';
 import '../utils/bible_sort_helper.dart'; // ✅ 1. Import the Helper
 import 'bible_reader_screen.dart';
-import 'bible_chapter_screen.dart'; 
+import 'bible_chapter_screen.dart';
+import '../widgets/app_ui.dart';
+import '../theme/app_theme.dart';
 
 class BibleScreen extends ConsumerStatefulWidget {
   final String? initialBook;
@@ -28,11 +30,45 @@ class _BibleScreenState extends ConsumerState<BibleScreen> {
   int _selectedFilterIndex = 0;
 
   static const Set<String> _otBookIds = {
-    'Gen', 'Exod', 'Lev', 'Num', 'Deut', 'Josh', 'Judg', 'Ruth',
-    '1Sam', '2Sam', '1Kgs', '2Kgs', '1Chr', '2Chr', 'Ezra', 'Neh', 'Esth',
-    'Job', 'Ps', 'Prov', 'Eccl', 'Song', 'Isa', 'Jer', 'Lam', 'Ezek',
-    'Dan', 'Hos', 'Joel', 'Amos', 'Obad', 'Jonah', 'Mic', 'Nah', 'Hab',
-    'Zeph', 'Hag', 'Zech', 'Mal',
+    'Gen',
+    'Exod',
+    'Lev',
+    'Num',
+    'Deut',
+    'Josh',
+    'Judg',
+    'Ruth',
+    '1Sam',
+    '2Sam',
+    '1Kgs',
+    '2Kgs',
+    '1Chr',
+    '2Chr',
+    'Ezra',
+    'Neh',
+    'Esth',
+    'Job',
+    'Ps',
+    'Prov',
+    'Eccl',
+    'Song',
+    'Isa',
+    'Jer',
+    'Lam',
+    'Ezek',
+    'Dan',
+    'Hos',
+    'Joel',
+    'Amos',
+    'Obad',
+    'Jonah',
+    'Mic',
+    'Nah',
+    'Hab',
+    'Zeph',
+    'Hag',
+    'Zech',
+    'Mal',
   };
 
   @override
@@ -51,7 +87,9 @@ class _BibleScreenState extends ConsumerState<BibleScreen> {
     try {
       final books = await _apiService.fetchBooks();
       final targetBook = books.firstWhere(
-        (b) => b['name'].toString().toLowerCase() == widget.initialBook!.toLowerCase(),
+        (b) =>
+            b['name'].toString().toLowerCase() ==
+            widget.initialBook!.toLowerCase(),
         orElse: () => {},
       );
 
@@ -66,7 +104,7 @@ class _BibleScreenState extends ConsumerState<BibleScreen> {
               builder: (context) => BibleReaderScreen(
                 chapterId: chapterId,
                 reference: "${widget.initialBook} ${widget.initialChapter}",
-                targetVerse: widget.targetVerse, 
+                targetVerse: widget.targetVerse,
               ),
             ),
           );
@@ -88,47 +126,57 @@ class _BibleScreenState extends ConsumerState<BibleScreen> {
     });
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor = isDark ? const Color(0xFF121212) : const Color(0xFFF7F4F2);
-    const activeColor = Color(0xFF7D2D3B);
-    final Color inactiveColor = isDark ? (Colors.grey[800] ?? Colors.grey) : (Colors.grey[300] ?? Colors.grey);
+    final backgroundColor = isDark
+        ? const Color(0xFF121212)
+        : const Color(0xFFF7F4F2);
+    final activeColor = AppTokens.brandBlue;
+    final Color inactiveColor = isDark
+        ? (Colors.grey[800] ?? Colors.grey)
+        : (Colors.grey[300] ?? Colors.grey);
     final textColor = isDark ? Colors.white : Colors.black;
 
     return Scaffold(
       backgroundColor: backgroundColor,
-      appBar: AppBar(
+      appBar: buildStandardAppBar(
+        context: context,
+        backgroundColor: AppTokens.brandBlue,
+        foregroundColor: Colors.white,
         title: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Text("Holy Bible", style: TextStyle(color: textColor)),
-            Text(
-              currentVersion.label, 
+            const Text(
+              "Holy Bible",
               style: TextStyle(
-                color: textColor.withOpacity(0.7),
+                color: Colors.white,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            Text(
+              currentVersion.label,
+              style: const TextStyle(
+                color: Colors.white70,
                 fontSize: 12,
                 fontWeight: FontWeight.w400,
               ),
             ),
           ],
         ),
-        centerTitle: true,
-        backgroundColor: backgroundColor,
-        elevation: 0,
-        iconTheme: IconThemeData(color: textColor),
         actions: [
           IconButton(
-            icon: const Icon(Icons.search),
+            icon: const Icon(Icons.search, color: Colors.white),
             tooltip: "Search Bible",
             onPressed: () {
               showSearch(
                 context: context,
                 delegate: BibleSearchDelegate(
-                  api: _apiService, 
-                  searchVersion: currentVersion, 
-                ), 
+                  api: _apiService,
+                  searchVersion: currentVersion,
+                ),
               );
             },
           ),
           IconButton(
-            icon: const Icon(Icons.translate),
+            icon: const Icon(Icons.translate, color: Colors.white),
             tooltip: "Switch Version",
             onPressed: () => _showVersionSheet(context),
           ),
@@ -142,9 +190,21 @@ class _BibleScreenState extends ConsumerState<BibleScreen> {
               children: [
                 _buildFilterTab("All", 0, activeColor, inactiveColor, isDark),
                 const SizedBox(width: 10),
-                _buildFilterTab("Old Testament", 1, activeColor, inactiveColor, isDark),
+                _buildFilterTab(
+                  "Old Testament",
+                  1,
+                  activeColor,
+                  inactiveColor,
+                  isDark,
+                ),
                 const SizedBox(width: 10),
-                _buildFilterTab("New Testament", 2, activeColor, inactiveColor, isDark),
+                _buildFilterTab(
+                  "New Testament",
+                  2,
+                  activeColor,
+                  inactiveColor,
+                  isDark,
+                ),
               ],
             ),
           ),
@@ -165,14 +225,21 @@ class _BibleScreenState extends ConsumerState<BibleScreen> {
                 if (_selectedFilterIndex == 0) {
                   displayedBooks = allBooks;
                 } else if (_selectedFilterIndex == 1) {
-                  displayedBooks = allBooks.where((b) => _otBookIds.contains(b['id'])).toList();
+                  displayedBooks = allBooks
+                      .where((b) => _otBookIds.contains(b['id']))
+                      .toList();
                 } else {
-                  displayedBooks = allBooks.where((b) => !_otBookIds.contains(b['id'])).toList();
+                  displayedBooks = allBooks
+                      .where((b) => !_otBookIds.contains(b['id']))
+                      .toList();
                 }
 
                 if (displayedBooks.isEmpty) {
                   return Center(
-                    child: Text("No books found.", style: TextStyle(color: textColor)),
+                    child: Text(
+                      "No books found.",
+                      style: TextStyle(color: textColor),
+                    ),
                   );
                 }
 
@@ -186,25 +253,37 @@ class _BibleScreenState extends ConsumerState<BibleScreen> {
                     final book = displayedBooks[index];
                     return ListTile(
                       leading: CircleAvatar(
-                        backgroundColor: isDark ? Colors.grey[800] : const Color(0xFFE0E7FF),
+                        backgroundColor: isDark
+                            ? Colors.grey[800]
+                            : const Color(0xFFE0E7FF),
                         child: Text(
                           book['abbreviation'] ?? "Bk",
                           style: TextStyle(
                             fontSize: 10,
-                            color: isDark ? Colors.white : const Color(0xFF1A237E),
+                            color: isDark
+                                ? Colors.white
+                                : const Color(0xFF1A237E),
                             fontWeight: FontWeight.bold,
                           ),
                         ),
                       ),
                       title: Text(
-                        book['name'], 
-                        style: TextStyle(fontWeight: FontWeight.w600, color: textColor),
+                        book['name'],
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: textColor,
+                        ),
                       ),
                       subtitle: Text(
                         book['nameLong'] ?? "",
-                        style: TextStyle(color: isDark ? Colors.grey[400] : Colors.grey[600]),
+                        style: TextStyle(
+                          color: isDark ? Colors.grey[400] : Colors.grey[600],
+                        ),
                       ),
-                      trailing: Icon(Icons.chevron_right, color: isDark ? Colors.grey : Colors.grey[400]),
+                      trailing: Icon(
+                        Icons.chevron_right,
+                        color: isDark ? Colors.grey : Colors.grey[400],
+                      ),
                       onTap: () {
                         Navigator.push(
                           context,
@@ -227,7 +306,13 @@ class _BibleScreenState extends ConsumerState<BibleScreen> {
     );
   }
 
-  Widget _buildFilterTab(String label, int index, Color activeColor, Color inactiveColor, bool isDark) {
+  Widget _buildFilterTab(
+    String label,
+    int index,
+    Color activeColor,
+    Color inactiveColor,
+    bool isDark,
+  ) {
     final bool isSelected = _selectedFilterIndex == index;
     return Expanded(
       child: GestureDetector(
@@ -245,7 +330,9 @@ class _BibleScreenState extends ConsumerState<BibleScreen> {
             style: TextStyle(
               fontWeight: FontWeight.bold,
               fontSize: 12,
-              color: isSelected ? Colors.white : (isDark ? Colors.grey[400] : Colors.black54),
+              color: isSelected
+                  ? Colors.white
+                  : (isDark ? Colors.grey[400] : Colors.black54),
             ),
           ),
         ),
@@ -280,13 +367,24 @@ class _BibleScreenState extends ConsumerState<BibleScreen> {
                       children: BibleVersion.values.map((version) {
                         final isSelected = current == version;
                         return ListTile(
-                          title: Text(version.label, style: const TextStyle(fontWeight: FontWeight.bold)),
-                          subtitle: Text(version == BibleVersion.kjv ? "Standard Edition" : "Offline Translation"),
-                          trailing: isSelected 
-                              ? const Icon(Icons.check_circle, color: Color(0xFF7D2D3B)) 
+                          title: Text(
+                            version.label,
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          subtitle: Text(
+                            version == BibleVersion.kjv
+                                ? "Standard Edition"
+                                : "Offline Translation",
+                          ),
+                          trailing: isSelected
+                              ? const Icon(
+                                  Icons.check_circle,
+                                  color: AppTokens.brandBlue,
+                                )
                               : null,
                           onTap: () {
-                            ref.read(bibleVersionProvider.notifier).state = version;
+                            ref.read(bibleVersionProvider.notifier).state =
+                                version;
                             Navigator.pop(context);
                           },
                         );
@@ -296,7 +394,7 @@ class _BibleScreenState extends ConsumerState<BibleScreen> {
                 ],
               ),
             );
-          }
+          },
         );
       },
     );
@@ -307,7 +405,7 @@ class _BibleScreenState extends ConsumerState<BibleScreen> {
 class BibleSearchDelegate extends SearchDelegate {
   final BibleApiService api;
   final BibleVersion searchVersion;
-  
+
   BibleSearchDelegate({required this.api, required this.searchVersion});
 
   @override
@@ -370,7 +468,7 @@ class _SearchResultsViewState extends State<_SearchResultsView> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    const activeColor = Color(0xFF7D2D3B);
+    final activeColor = AppTokens.brandBlue;
     final inactiveColor = isDark ? Colors.grey[800] : Colors.grey[200];
     final textColor = isDark ? Colors.white : Colors.black;
 
@@ -382,11 +480,29 @@ class _SearchResultsViewState extends State<_SearchResultsView> {
           color: isDark ? Colors.black12 : Colors.white,
           child: Row(
             children: [
-              _buildFilterChip("All", 'ALL', activeColor, inactiveColor!, textColor),
+              _buildFilterChip(
+                "All",
+                'ALL',
+                activeColor,
+                inactiveColor!,
+                textColor,
+              ),
               const SizedBox(width: 8),
-              _buildFilterChip("Old Testament", 'OT', activeColor, inactiveColor, textColor),
+              _buildFilterChip(
+                "Old Testament",
+                'OT',
+                activeColor,
+                inactiveColor,
+                textColor,
+              ),
               const SizedBox(width: 8),
-              _buildFilterChip("New Testament", 'NT', activeColor, inactiveColor, textColor),
+              _buildFilterChip(
+                "New Testament",
+                'NT',
+                activeColor,
+                inactiveColor,
+                textColor,
+              ),
             ],
           ),
         ),
@@ -397,16 +513,20 @@ class _SearchResultsViewState extends State<_SearchResultsView> {
           child: FutureBuilder<List<Map<String, dynamic>>>(
             // ✅ Pass the _selectedFilter to the API
             future: widget.api.searchVerses(
-              widget.query, 
-              version: widget.searchVersion, 
-              testament: _selectedFilter
+              widget.query,
+              version: widget.searchVersion,
+              testament: _selectedFilter,
             ),
             builder: (context, snapshot) {
               if (snapshot.connectionState == ConnectionState.waiting) {
                 return const Center(child: CircularProgressIndicator());
               }
               if (!snapshot.hasData || snapshot.data!.isEmpty) {
-                return Center(child: Text("No results found in ${widget.searchVersion.label}."));
+                return Center(
+                  child: Text(
+                    "No results found in ${widget.searchVersion.label}.",
+                  ),
+                );
               }
 
               // Apply Chronological Sort
@@ -421,7 +541,7 @@ class _SearchResultsViewState extends State<_SearchResultsView> {
                       item['reference'] ?? "Unknown",
                       style: const TextStyle(
                         fontWeight: FontWeight.bold,
-                        color: Color(0xFF7D2D3B),
+                        color: AppTokens.brandBlue,
                       ),
                     ),
                     subtitle: Text(
@@ -430,7 +550,9 @@ class _SearchResultsViewState extends State<_SearchResultsView> {
                       overflow: TextOverflow.ellipsis,
                     ),
                     onTap: () {
-                      int? targetVerse = int.tryParse(item['verseNum'].toString());
+                      int? targetVerse = int.tryParse(
+                        item['verseNum'].toString(),
+                      );
                       Navigator.push(
                         context,
                         MaterialPageRoute(
@@ -452,7 +574,13 @@ class _SearchResultsViewState extends State<_SearchResultsView> {
     );
   }
 
-  Widget _buildFilterChip(String label, String value, Color activeColor, Color inactiveColor, Color textColor) {
+  Widget _buildFilterChip(
+    String label,
+    String value,
+    Color activeColor,
+    Color inactiveColor,
+    Color textColor,
+  ) {
     final isSelected = _selectedFilter == value;
     return Expanded(
       child: GestureDetector(
@@ -463,7 +591,9 @@ class _SearchResultsViewState extends State<_SearchResultsView> {
           decoration: BoxDecoration(
             color: isSelected ? activeColor : inactiveColor,
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: isSelected ? activeColor : Colors.transparent),
+            border: Border.all(
+              color: isSelected ? activeColor : Colors.transparent,
+            ),
           ),
           alignment: Alignment.center,
           child: Text(
@@ -471,7 +601,9 @@ class _SearchResultsViewState extends State<_SearchResultsView> {
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.bold,
-              color: isSelected ? Colors.white : textColor.withOpacity(0.7),
+              color: isSelected
+                  ? Colors.white
+                  : textColor.withValues(alpha: 0.7),
             ),
           ),
         ),

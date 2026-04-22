@@ -281,64 +281,93 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       icon = Icons.schedule;
     }
 
+    final surfaceColor = isDark
+        ? const Color(0xFF17181D)
+        : const Color(0xFFF4F7FC);
+    final borderColor = isDark
+        ? Colors.white.withValues(alpha: 0.07)
+        : const Color(0xFFE1E7F3);
+
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
-        gradient: LinearGradient(
-          colors: isDark
-              ? [const Color(0xFF1D2533), const Color(0xFF111827)]
-              : [const Color(0xFFF7FAFF), const Color(0xFFEEF3FF)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        border: Border.all(
-          color: isDark
-              ? Colors.white.withValues(alpha: 0.08)
-              : const Color(0xFFCCD6F6),
-        ),
+        color: surfaceColor,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: borderColor),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.22 : 0.08),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
+            color: Colors.black.withValues(alpha: isDark ? 0.18 : 0.05),
+            blurRadius: 18,
+            offset: const Offset(0, 8),
           ),
         ],
       ),
       child: Row(
         children: [
           Container(
-            width: 40,
-            height: 40,
+            width: 44,
+            height: 44,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               color: isDark
                   ? Colors.white.withValues(alpha: 0.08)
-                  : const Color(0xFFDEE7FF),
+                  : const Color(0xFFE5ECFF),
             ),
             child: Icon(
               icon,
-              size: 20,
-              color: isDark ? Colors.lightBlueAccent : const Color(0xFF3559C7),
+              size: 21,
+              color: isDark ? Colors.lightBlueAccent : const Color(0xFF3453B8),
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 14,
-                    color: isDark ? Colors.white : const Color(0xFF1A2540),
-                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 14,
+                          color: isDark
+                              ? Colors.white
+                              : const Color(0xFF17233C),
+                        ),
+                      ),
+                    ),
+                    if (isSabbathNow)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? Colors.lightBlueAccent.withValues(alpha: 0.14)
+                              : const Color(0xFFDDE9FF),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          "Live",
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.3,
+                            color: isDark
+                                ? Colors.lightBlueAccent
+                                : const Color(0xFF3559C7),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 4),
                 Text(
                   subtitle,
                   maxLines: 1,
@@ -351,19 +380,19 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               ],
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 12),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
             decoration: BoxDecoration(
               color: isDark
                   ? Colors.white.withValues(alpha: 0.08)
-                  : Colors.white.withValues(alpha: 0.85),
-              borderRadius: BorderRadius.circular(10),
+                  : Colors.white.withValues(alpha: 0.9),
+              borderRadius: BorderRadius.circular(999),
             ),
             child: Text(
               countText,
               style: TextStyle(
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w800,
                 fontSize: 12,
                 color: isDark ? Colors.white : const Color(0xFF243B79),
               ),
@@ -762,7 +791,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       body: CustomScrollView(
         slivers: [
           SliverAppBar(
-            expandedHeight: 100.0,
+            expandedHeight: 92.0,
             floating: true,
             pinned: true,
             elevation: 0,
@@ -773,12 +802,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               builder: (context, snapshot) {
                 final user = snapshot.data;
                 return Padding(
-                  padding: const EdgeInsets.only(top: 20),
+                  padding: const EdgeInsets.only(top: 14),
                   child: Text(
                     _getGreeting(user),
                     style: TextStyle(
                       color: textColor,
-                      fontSize: 26,
+                      fontSize: 25,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -787,7 +816,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             ),
             actions: [
               Padding(
-                padding: const EdgeInsets.only(top: 20),
+                padding: const EdgeInsets.only(top: 14),
                 child: IconButton(
                   icon: Icon(Icons.settings, color: iconColor),
                   tooltip: "Settings",
@@ -795,7 +824,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.only(right: 16, top: 20),
+                padding: const EdgeInsets.only(right: 16, top: 14),
                 child: InkWell(
                   onTap: () {
                     final user = FirebaseAuth.instance.currentUser;
@@ -912,7 +941,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         ),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF2C3E50).withOpacity(0.3),
+            color: const Color(0xFF2C3E50).withValues(alpha: 0.3),
             blurRadius: 20,
             offset: const Offset(0, 10),
           ),
@@ -995,9 +1024,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }
 
   Widget _buildDonateCard(BuildContext context, bool isDark) {
-    // Distinct Color Palette for Donation (Deep Purple & Gold)
-    const cardBgColor = Color(0xFF4A148C); // Deep Purple
-    const accentColor = Color(0xFFFFD700); // Gold
     const textColor = Colors.white;
     const subTextColor = Colors.white70;
 
@@ -1016,7 +1042,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         ),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF7D2D3B).withOpacity(0.4),
+            color: const Color(0xFF7D2D3B).withValues(alpha: 0.4),
             blurRadius: 15,
             offset: const Offset(0, 8),
           ),
@@ -1030,7 +1056,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.1),
+                  color: Colors.white.withValues(alpha: 0.1),
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(
@@ -1116,7 +1142,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: Colors.black.withValues(alpha: 0.05),
             blurRadius: 15,
             offset: const Offset(0, 5),
           ),
@@ -1131,7 +1157,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           width: 50,
           height: 50,
           decoration: BoxDecoration(
-            color: const Color(0xFF7D2D3B).withOpacity(0.1),
+            color: const Color(0xFF7D2D3B).withValues(alpha: 0.1),
             borderRadius: BorderRadius.circular(12),
             image: DecorationImage(
               image: NetworkImage(quarterly.fullCoverUrl),
@@ -1262,7 +1288,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: [Colors.transparent, Colors.black.withOpacity(0.7)],
+                    colors: [
+                      Colors.transparent,
+                      Colors.black.withValues(alpha: 0.7),
+                    ],
                   ),
                 ),
               ),
@@ -1335,7 +1364,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           borderRadius: BorderRadius.circular(20),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.2), // Softer shadow
+              color: Colors.black.withValues(alpha: 0.2), // Softer shadow
               blurRadius: 10,
               offset: const Offset(0, 4),
             ),

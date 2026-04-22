@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../providers/data_providers.dart';
 import 'lesson_list_screen.dart';
@@ -45,7 +44,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
     return Scaffold(
       backgroundColor: backgroundColor,
-      appBar: AppBar(
+      appBar: buildStandardAppBar(
+        context: context,
+        backgroundColor: appBarColor,
+        foregroundColor: Colors.white,
         title: _isSearching
             ? TextField(
                 controller: _searchController,
@@ -67,11 +69,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   letterSpacing: 0.5,
                 ),
               ),
-        centerTitle: true,
-        elevation: 0,
-        backgroundColor: appBarColor,
-        iconTheme: const IconThemeData(color: Colors.white),
-        automaticallyImplyLeading: false,
         actions: [
           // ✅ NEW: Language Switcher
           if (!_isSearching)
@@ -141,6 +138,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
 
           IconButton(
+            tooltip: _isSearching ? "Close Search" : "Search Lessons",
             onPressed: () {
               setState(() {
                 if (_isSearching) {
@@ -345,7 +343,7 @@ Widget _buildSwahiliGrid(
           crossAxisCount: 2,
           crossAxisSpacing: AppTokens.spaceMd,
           mainAxisSpacing: AppTokens.spaceLg,
-          childAspectRatio: 0.68,
+          childAspectRatio: AppGridSpecs.contentCardAspectRatio,
         ),
         itemBuilder: (context, index) {
           return QuarterlyCard(item: items[index]);
@@ -390,7 +388,7 @@ class _QuarterlySection extends StatelessWidget {
               : null,
         ),
         SizedBox(
-          height: 278,
+          height: 258,
           child: ListView.separated(
             padding: const EdgeInsets.symmetric(horizontal: AppTokens.spaceLg),
             scrollDirection: Axis.horizontal,
@@ -431,7 +429,8 @@ class SectionViewScreen extends StatelessWidget {
         : Colors.black;
 
     return Scaffold(
-      appBar: AppBar(
+      appBar: buildStandardAppBar(
+        context: context,
         title: Text(title),
         backgroundColor: appBarColor,
         foregroundColor: foreground,
@@ -440,7 +439,7 @@ class SectionViewScreen extends StatelessWidget {
         padding: const EdgeInsets.all(AppTokens.spaceMd),
         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
           maxCrossAxisExtent: 200,
-          childAspectRatio: 0.68,
+          childAspectRatio: AppGridSpecs.contentCardAspectRatio,
           crossAxisSpacing: AppTokens.spaceMd,
           mainAxisSpacing: AppTokens.spaceMd,
         ),
@@ -461,73 +460,70 @@ class QuarterlyCard extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final titleColor = isDark ? Colors.white : Colors.black87;
     final subtitleColor = isDark ? Colors.grey[400] : Colors.grey[600];
-    final borderRadius = BorderRadius.circular(AppTokens.radiusMd);
+    const borderRadius = BorderRadius.all(Radius.circular(AppTokens.radiusMd));
 
-    return GestureDetector(
-      onTap: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => LessonListScreen(
-              quarterlyId: item.id,
-              quarterlyTitle: item.title,
+    return Semantics(
+      button: true,
+      label: "Open ${item.title}",
+      child: GestureDetector(
+        onTap: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => LessonListScreen(
+                quarterlyId: item.id,
+                quarterlyTitle: item.title,
+              ),
             ),
-          ),
-        );
-      },
+          );
+        },
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
+          SizedBox(
+            height: 176,
             child: Container(
               decoration: BoxDecoration(
                 borderRadius: borderRadius,
                 boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: isDark ? 0.26 : 0.09),
-                    blurRadius: 10,
-                    offset: const Offset(0, 5),
-                  ),
-                ],
-              ),
-              child: ClipRRect(
-                borderRadius: borderRadius,
-                child: CachedNetworkImage(
-                  imageUrl: item.fullCoverUrl,
-                  fit: BoxFit.cover,
-                  width: double.infinity,
-                  placeholder: (context, url) => Container(
-                    color: isDark ? Colors.grey[900] : Colors.grey[200],
-                    child: const Center(
-                      child: Icon(Icons.image, color: Colors.grey),
+                    BoxShadow(
+                      color: Colors.black.withValues(
+                        alpha: isDark ? 0.26 : 0.09,
+                      ),
+                      blurRadius: 10,
+                      offset: const Offset(0, 5),
                     ),
-                  ),
-                  errorWidget: (context, url, error) => Container(
+                  ],
+                ),
+                child: AppNetworkCoverImage(
+                  imageUrl: item.fullCoverUrl,
+                  borderRadius: borderRadius,
+                  fallback: Container(
                     color: isDark ? Colors.grey[900] : Colors.grey[200],
                     child: const Center(child: Icon(Icons.broken_image)),
                   ),
                 ),
               ),
             ),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            item.title,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontWeight: FontWeight.w700,
-              fontSize: 15,
-              color: titleColor,
-              height: 1.2,
+            const SizedBox(height: 10),
+            Text(
+              item.title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 15,
+                color: titleColor,
+                height: 1.2,
+              ),
             ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            item.humanDate,
-            style: TextStyle(color: subtitleColor, fontSize: 12),
-          ),
-        ],
+            const SizedBox(height: 4),
+            Text(
+              item.humanDate,
+              style: TextStyle(color: subtitleColor, fontSize: 12),
+            ),
+          ],
+        ),
       ),
     );
   }

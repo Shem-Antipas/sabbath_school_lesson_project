@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../providers/devotional_provider.dart'; // ✅ Import new provider model
 import '../screens/devotional_reader_screen.dart';
+import '../widgets/app_ui.dart';
 
 class LocalDevotionalSearchDelegate extends SearchDelegate {
   // ✅ NOW ACCEPTS API DATA (DevotionalReading)
@@ -34,15 +35,15 @@ class LocalDevotionalSearchDelegate extends SearchDelegate {
 
   @override
   List<Widget>? buildActions(BuildContext context) => [
-        if (query.isNotEmpty)
-          IconButton(icon: const Icon(Icons.clear), onPressed: () => query = ''),
-      ];
+    if (query.isNotEmpty)
+      IconButton(icon: const Icon(Icons.clear), onPressed: () => query = ''),
+  ];
 
   @override
   Widget? buildLeading(BuildContext context) => IconButton(
-        icon: const Icon(Icons.arrow_back),
-        onPressed: () => close(context, null),
-      );
+    icon: const Icon(Icons.arrow_back),
+    onPressed: () => close(context, null),
+  );
 
   @override
   Widget buildResults(BuildContext context) => _buildList(context);
@@ -50,41 +51,94 @@ class LocalDevotionalSearchDelegate extends SearchDelegate {
   @override
   Widget buildSuggestions(BuildContext context) => _buildList(context);
 
+  int _countMatches(String text, String query) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return 0;
+    final normalized = text.toLowerCase();
+    return RegExp(
+      RegExp.escape(q),
+      caseSensitive: false,
+    ).allMatches(normalized).length;
+  }
+
   Widget _buildList(BuildContext context) {
     final cleanQuery = query.toLowerCase().trim();
 
     if (cleanQuery.isEmpty) {
-      return const Center(child: Text("Search this book..."));
+      return const AppEmptyState(
+        icon: Icons.manage_search_rounded,
+        title: "Search This Book",
+        subtitle: "Search by title, verse, or keywords in this month's TOC.",
+        compact: true,
+      );
     }
 
-    // ✅ Search Logic using new API Model properties
-    final results = allReadings.where((reading) {
-      return reading.title.toLowerCase().contains(cleanQuery) ||
-             reading.verse.toLowerCase().contains(cleanQuery) ||
-             // Note: 'content' is just an ID now until clicked, 
-             // so we mainly search Titles & Verses here.
-             reading.content.toLowerCase().contains(cleanQuery); 
-    }).toList();
+    final results = <Map<String, dynamic>>[];
+    for (final reading in allReadings) {
+      final titleHits = _countMatches(reading.title, cleanQuery);
+      final verseHits = _countMatches(reading.verse, cleanQuery);
+      final contentHits = _countMatches(reading.content, cleanQuery);
+      final totalHits = titleHits + verseHits + contentHits;
+      if (totalHits <= 0) continue;
+      results.add({
+        'reading': reading,
+        'titleHits': titleHits,
+        'verseHits': verseHits,
+        'contentHits': contentHits,
+        'totalHits': totalHits,
+      });
+    }
+
+    results.sort((a, b) {
+      final byScore = ((b['totalHits'] as int?) ?? 0).compareTo(
+        (a['totalHits'] as int?) ?? 0,
+      );
+      if (byScore != 0) return byScore;
+      final DevotionalReading left = a['reading'] as DevotionalReading;
+      final DevotionalReading right = b['reading'] as DevotionalReading;
+      if (left.month != right.month) return left.month.compareTo(right.month);
+      return left.day.compareTo(right.day);
+    });
 
     if (results.isEmpty) {
-      return const Center(child: Text("No matches found."));
+      return const AppEmptyState(
+        icon: Icons.search_off_rounded,
+        title: "No Matches Found",
+        subtitle: "Try a different keyword or shorter phrase.",
+        compact: true,
+      );
     }
 
     return ListView.separated(
       itemCount: results.length,
       separatorBuilder: (c, i) => const Divider(),
       itemBuilder: (context, index) {
-        final item = results[index];
+        final row = results[index];
+        final item = row['reading'] as DevotionalReading;
+        final int titleHits = (row['titleHits'] as int?) ?? 0;
+        final int verseHits = (row['verseHits'] as int?) ?? 0;
+        final int contentHits = (row['contentHits'] as int?) ?? 0;
+        final int totalHits = (row['totalHits'] as int?) ?? 1;
+        final String matchedIn = contentHits > 0
+            ? "Chapter keywords"
+            : verseHits > 0 && titleHits > 0
+            ? "Title + Verse"
+            : verseHits > 0
+            ? "Verse"
+            : "Title";
         return ListTile(
           title: Text(
             "${_getMonthName(item.month)} ${item.day}: ${item.title}",
             style: const TextStyle(fontWeight: FontWeight.w600),
           ),
           subtitle: Text(
-            item.verse.isNotEmpty ? item.verse : "Daily Reading",
+            item.verse.isNotEmpty
+                ? "${item.verse} • $matchedIn"
+                : "Daily Reading • $matchedIn",
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
+          trailing: AppMatchBadge(count: totalHits),
           onTap: () {
             Navigator.push(
               context,
@@ -108,8 +162,18 @@ class LocalDevotionalSearchDelegate extends SearchDelegate {
 
   String _getMonthName(int m) {
     const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
     ];
     return (m >= 1 && m <= 12) ? months[m - 1] : "";
   }

@@ -5,6 +5,7 @@ import '../models/mission_quarterly.dart';
 import '../services/mission_quarterly_service.dart';
 import '../widgets/skeleton_loader.dart';
 import '../widgets/vertical_reading_progress_bar.dart';
+import '../widgets/app_ui.dart';
 
 class MissionQuarterlyReaderScreen extends StatefulWidget {
   final MissionQuarterlyIssue issue;
@@ -60,10 +61,9 @@ class _MissionQuarterlyReaderScreenState
     final tocFuture = _ensureTocFuture();
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-    showModalBottomSheet(
+    showAppBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: colorScheme.surface,
       builder: (context) {
         return SafeArea(
           child: FutureBuilder<List<MissionQuarterlyTopic>>(
@@ -81,16 +81,14 @@ class _MissionQuarterlyReaderScreenState
 
               final topics = snapshot.data ?? const <MissionQuarterlyTopic>[];
               if (topics.isEmpty) {
-                return const SizedBox(
-                  height: 180,
-                  child: Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(20),
-                      child: Text(
-                        'No topic TOC detected in this PDF yet.',
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
+                return SizedBox(
+                  height: 220,
+                  child: AppEmptyState(
+                    icon: Icons.topic_outlined,
+                    title: 'No Topic TOC Detected',
+                    subtitle:
+                        'This PDF has no detectable topic index yet. You can still read it normally.',
+                    compact: true,
                   ),
                 );
               }
@@ -112,7 +110,7 @@ class _MissionQuarterlyReaderScreenState
                     Text(
                       'Mission Topics',
                       style: textTheme.titleLarge?.copyWith(
-                        fontSize: 16,
+                        fontSize: 18,
                         fontWeight: FontWeight.bold,
                       ),
                     ),

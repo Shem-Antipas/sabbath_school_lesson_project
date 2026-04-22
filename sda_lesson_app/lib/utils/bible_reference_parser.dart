@@ -2,6 +2,11 @@ import 'package:flutter/foundation.dart';
 import '../services/bible_api_service.dart';
 
 class BibleReferenceParser {
+  static final RegExp referenceCandidateRegex = RegExp(
+    r'\b((?:[1-3]|I{1,3})?\s*(?:[A-Za-zÀ-ÿ]+\.?\s*){1,4}\d{1,3}(?:(?::\d{1,3}(?:\s*[–—-]\s*\d{1,3})?(?:\s*,\s*\d{1,3}(?:\s*[–—-]\s*\d{1,3})?)*)|(?:\s*[–—-]\s*\d{1,3})|(?:\s*,\s*\d{1,3}(?:\s*[–—-]\s*\d{1,3})?)+)?)',
+    caseSensitive: false,
+  );
+
   static Map<String, dynamic> parse(
     String ref,
     String Function(String) getBookId,
@@ -108,6 +113,31 @@ class BibleReferenceParser {
       debugPrint("Parsing error: $e");
       return {};
     }
+  }
+
+  static String? extractFirstValidReference(
+    String input,
+    String Function(String) getBookId,
+  ) {
+    final normalized = input
+        .replaceAll('\u00A0', ' ')
+        .replaceAll('—', '-')
+        .replaceAll('–', '-')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (normalized.isEmpty) return null;
+
+    for (final match in referenceCandidateRegex.allMatches(normalized)) {
+      final candidate = (match.group(1) ?? '').trim();
+      if (candidate.isEmpty) continue;
+
+      final parsed = parse(candidate, getBookId);
+      if (parsed.isNotEmpty) {
+        return candidate;
+      }
+    }
+
+    return null;
   }
 
   static String resolveBookId(String rawName) {

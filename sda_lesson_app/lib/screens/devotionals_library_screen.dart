@@ -3,8 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../services/egw_api_service.dart';
+import '../services/highlight_sync_service.dart';
 import 'devotional_daily_list_screen.dart';
+import 'devotional_reader_screen.dart'
+    show DevotionalHighlight, DevotionalReaderScreen;
 import '../utils/global_devotional_search.dart';
+import '../widgets/app_ui.dart';
 
 // ✅ Local Model
 class DevotionalBook {
@@ -19,6 +23,19 @@ class DevotionalBook {
     required this.code,
     required this.imagePath,
   });
+}
+
+class _LibraryHighlightEntry {
+  final DevotionalBook book;
+  final DevotionalHighlight highlight;
+
+  _LibraryHighlightEntry({required this.book, required this.highlight});
+
+  String get preview {
+    final text = highlight.previewText.trim();
+    if (text.isNotEmpty) return text;
+    return "Day ${highlight.day}";
+  }
 }
 
 class DevotionalsLibraryScreen extends StatefulWidget {
@@ -79,6 +96,20 @@ class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
   final Set<String> _stopRequestedBooks = {};
   final Map<String, double> _downloadProgress = {};
   Map<String, Map<String, dynamic>> _downloadManifests = {};
+  static const List<String> _monthNames = [
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+  ];
 
   String _normalizeLabel(String value) {
     return value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
@@ -629,6 +660,7 @@ class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
       return;
     }
 
+    if (!mounted) return;
     final bool? confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -670,6 +702,148 @@ class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
         content: Text("Cleared ${keysToDelete.length} devotional cache items."),
         backgroundColor: Colors.blueGrey,
       ),
+    );
+  }
+
+  Future<List<_LibraryHighlightEntry>> _collectHighlights() async {
+    final entries = <_LibraryHighlightEntry>[];
+    for (final book in _books) {
+      final raw = await HighlightSyncService.loadJson(
+        resourceType: 'devotional',
+        resourceId: book.id,
+        localKey: 'highlights_${book.id}',
+      );
+      if (raw == null || raw.trim().isEmpty) continue;
+
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is! List) continue;
+        for (final item in decoded) {
+          if (item is! Map) continue;
+          final highlight = DevotionalHighlight.fromJson(
+            Map<String, dynamic>.from(item),
+          );
+          entries.add(_LibraryHighlightEntry(book: book, highlight: highlight));
+        }
+      } catch (_) {
+        continue;
+      }
+    }
+
+    entries.sort((a, b) {
+      final bookCmp = a.book.title.compareTo(b.book.title);
+      if (bookCmp != 0) return bookCmp;
+      final monthCmp = a.highlight.month.compareTo(b.highlight.month);
+      if (monthCmp != 0) return monthCmp;
+      final dayCmp = a.highlight.day.compareTo(b.highlight.day);
+      if (dayCmp != 0) return dayCmp;
+      return a.highlight.paragraphIndex.compareTo(b.highlight.paragraphIndex);
+    });
+    return entries;
+  }
+
+  void _openHighlightEntry(_LibraryHighlightEntry entry) {
+    final int safeMonthIndex = entry.highlight.month.clamp(0, 11);
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DevotionalReaderScreen(
+          bookId: entry.book.id,
+          bookTitle: entry.book.title,
+          coverImagePath: entry.book.imagePath,
+          monthIndex: safeMonthIndex,
+          monthName: _monthNames[safeMonthIndex],
+          initialDay: entry.highlight.day,
+          initialParagraphIndex: entry.highlight.paragraphIndex,
+        ),
+      ),
+    );
+  }
+
+  void _showHighlightsSheet() {
+    showAppBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) {
+        return FutureBuilder<List<_LibraryHighlightEntry>>(
+          future: _collectHighlights(),
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const SizedBox(
+                height: 280,
+                child: Center(child: CircularProgressIndicator()),
+              );
+            }
+
+            final highlights = snapshot.data ?? const [];
+            if (highlights.isEmpty) {
+              return const SizedBox(
+                height: 280,
+                child: AppEmptyState(
+                  icon: Icons.highlight_outlined,
+                  title: "No Highlights Yet",
+                  subtitle:
+                      "Highlights you save in devotionals will appear here.",
+                  compact: true,
+                ),
+              );
+            }
+
+            return SafeArea(
+              child: SizedBox(
+                height: MediaQuery.of(context).size.height * 0.72,
+                child: Column(
+                  children: [
+                    const SizedBox(height: 12),
+                    Container(
+                      width: 42,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.grey[500],
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      "Devotional Highlights",
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                      ),
+                    ),
+                    const Divider(height: 20),
+                    Expanded(
+                      child: ListView.separated(
+                        itemCount: highlights.length,
+                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        itemBuilder: (context, index) {
+                          final entry = highlights[index];
+                          return ListTile(
+                            onTap: () {
+                              Navigator.pop(context);
+                              _openHighlightEntry(entry);
+                            },
+                            leading: const Icon(Icons.highlight_outlined),
+                            title: Text(
+                              entry.preview,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            subtitle: Text(
+                              "${entry.book.title} • Day ${entry.highlight.day}",
+                            ),
+                            trailing: const Icon(Icons.open_in_new),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 
@@ -1018,6 +1192,11 @@ class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
           onPressed: () => Navigator.pop(context),
         ),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.highlight_outlined),
+            tooltip: "Highlights",
+            onPressed: _showHighlightsSheet,
+          ),
           IconButton(
             icon: Icon(Icons.delete_sweep_rounded, color: textColor),
             tooltip: "Clear Downloads",

@@ -20,6 +20,7 @@ import '../services/tts_voice_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:intl/intl.dart';
 import '../widgets/app_ui.dart';
+import '../services/highlight_sync_service.dart';
 // --- STATE PROVIDERS ---
 
 final textSizeProvider = StateProvider<double>((ref) => 18.0);
@@ -221,8 +222,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
   Future<void> _loadLessonHighlights() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final saved = prefs.getStringList(_lessonHighlightStorageKey()) ?? [];
+      final saved = await HighlightSyncService.loadStringList(
+        resourceType: 'lesson',
+        resourceId: _lessonHighlightStorageKey(),
+        localKey: _lessonHighlightStorageKey(),
+      );
       if (!mounted) return;
       setState(() {
         _lessonHighlights = saved
@@ -238,10 +242,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
   Future<void> _saveLessonHighlights() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setStringList(
-        _lessonHighlightStorageKey(),
-        _lessonHighlights,
+      await HighlightSyncService.saveStringList(
+        resourceType: 'lesson',
+        resourceId: _lessonHighlightStorageKey(),
+        values: _lessonHighlights,
+        localKey: _lessonHighlightStorageKey(),
       );
     } catch (e) {
       debugPrint("Lesson highlight save error: $e");
@@ -323,10 +328,16 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       context: context,
       builder: (context) {
         if (_lessonHighlights.isEmpty) {
-          return const SafeArea(
+          return SafeArea(
             child: SizedBox(
-              height: 220,
-              child: Center(child: Text("No highlighted text yet.")),
+              height: 280,
+              child: AppEmptyState(
+                icon: Icons.highlight_outlined,
+                title: "No Highlights Yet",
+                subtitle:
+                    "Select text in the lesson, then tap Highlight to save it here.",
+                compact: true,
+              ),
             ),
           );
         }
@@ -378,6 +389,22 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                     },
                   ),
                 ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _lessonHighlights.isEmpty
+                          ? null
+                          : () async {
+                              await _clearLessonHighlights();
+                              if (context.mounted) Navigator.pop(context);
+                            },
+                      icon: const Icon(Icons.delete_outline),
+                      label: const Text("Clear All Highlights"),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
@@ -418,7 +445,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     return out.toString();
   }
 
-  String _applyLessonHighlightsToHtml(String rawHtml) {
+  String _applyLessonHighlightsToHtml(String rawHtml, bool isDark) {
     if (_lessonHighlights.isEmpty || rawHtml.trim().isEmpty) return rawHtml;
 
     String result = rawHtml;
@@ -431,7 +458,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       final regex = RegExp(RegExp.escape(target), caseSensitive: false);
       result = _replaceOutsideHtmlTags(result, regex, (match) {
         final matchedText = match.group(0) ?? target;
-        return '<mark style="background-color:#FFF59D; color:inherit;">$matchedText</mark>';
+        final markStyle = isDark
+            ? 'background-color:#FDE68A; color:#111827; border-radius:3px; padding:0 2px;'
+            : 'background-color:#FFF59D; color:inherit; border-radius:3px; padding:0 2px;';
+        return '<mark style="$markStyle">$matchedText</mark>';
       });
     }
     return result;
@@ -443,8 +473,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   ) async {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final selectedColor = isDark
-        ? Colors.lightBlueAccent.withOpacity(0.2)
-        : Colors.lightBlue.withOpacity(0.15);
+        ? Colors.lightBlueAccent.withValues(alpha: 0.18)
+        : Colors.lightBlue.withValues(alpha: 0.14);
     final highlighted = _highlightedDayIndex ?? await _getHighlightedDay();
     if (!mounted) return;
 
@@ -1591,7 +1621,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     if (forcedContent != null) {
       _resetReadingProgressIfNeeded("forced|${widget.lessonIndex}");
       return contentBuilder(
-        _applyLessonHighlightsToHtml(forcedContent),
+        _applyLessonHighlightsToHtml(forcedContent, isDark),
         activeDay.date,
       );
     }
@@ -1613,7 +1643,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
             _getApiBookId,
           );
           return contentBuilder(
-            _applyLessonHighlightsToHtml(linkedFallback),
+            _applyLessonHighlightsToHtml(linkedFallback, isDark),
             activeDay.date,
           );
         }
@@ -1634,6 +1664,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         );
         final String highlightedContent = _applyLessonHighlightsToHtml(
           linkedContent,
+          isDark,
         );
 
         _resetReadingProgressIfNeeded(
@@ -2526,12 +2557,9 @@ String wrapBibleReferences(
   String rawHtml,
   String Function(String) bookResolver,
 ) {
-  final RegExp bibleRegex = RegExp(
-    r'\b((?:[1-3]|I{1,3})?\s*(?:[A-Za-zÀ-ÿ]+\.?\s*){1,4}\d{1,3}(?:(?::\d{1,3}(?:\s*[–—-]\s*\d{1,3})?(?:\s*,\s*\d{1,3}(?:\s*[–—-]\s*\d{1,3})?)*)|(?:\s*[–—-]\s*\d{1,3})|(?:\s*,\s*\d{1,3}(?:\s*[–—-]\s*\d{1,3})?)+)?)',
-    caseSensitive: false,
-  );
-
-  final matches = bibleRegex.allMatches(rawHtml).toList();
+  final matches = BibleReferenceParser.referenceCandidateRegex
+      .allMatches(rawHtml)
+      .toList();
   if (matches.isEmpty) return rawHtml;
 
   final out = StringBuffer();
@@ -2600,11 +2628,33 @@ class _BibleVerseSheetState extends State<BibleVerseSheet> {
   late Future<String> _contentFuture;
   String _rawTextForCopy = "";
   String displayTitle = "";
+  late BibleVersion _selectedVersion;
 
   @override
   void initState() {
     super.initState();
+    _selectedVersion = _resolveVersion(widget.version);
     _contentFuture = _loadContent();
+  }
+
+  BibleVersion _resolveVersion(String version) {
+    final normalized = version.trim().toLowerCase();
+    for (final candidate in BibleVersion.values) {
+      if (candidate.name.toLowerCase() == normalized ||
+          candidate.label.toLowerCase() == normalized ||
+          candidate.label.toLowerCase().contains(normalized)) {
+        return candidate;
+      }
+    }
+    if (normalized.contains('suv') || normalized.contains('swahili')) {
+      return BibleVersion.suv;
+    }
+    if (normalized.contains('luo') || normalized.contains('dholuo')) {
+      return BibleVersion.luo;
+    }
+    if (normalized.contains('kjv')) return BibleVersion.kjv;
+    if (normalized.contains('nkjv')) return BibleVersion.nkjv;
+    return BibleVersion.nkjv;
   }
 
   Future<String> _loadContent() async {
@@ -2650,18 +2700,7 @@ class _BibleVerseSheetState extends State<BibleVerseSheet> {
       String bookId = (p['bookId'] ?? '').toString();
       int chapter = p['chapter'] is int ? p['chapter'] as int : 1;
       String verseString = (p['verseString'] ?? '').toString();
-      BibleVersion apiVersion;
-      if (widget.language == 'sw') {
-        apiVersion = BibleVersion.values.firstWhere(
-          (e) => e.name.toLowerCase() == 'suv',
-          orElse: () => BibleVersion.nkjv,
-        );
-      } else {
-        apiVersion = BibleVersion.values.firstWhere(
-          (e) => e.name.toLowerCase() == widget.version.toLowerCase(),
-          orElse: () => BibleVersion.nkjv,
-        );
-      }
+      final BibleVersion apiVersion = _selectedVersion;
       final String fullName = BibleApiService.displayBookName(
         bookId,
         version: apiVersion,
@@ -2723,11 +2762,11 @@ class _BibleVerseSheetState extends State<BibleVerseSheet> {
   }
 
   String _extractFirstBibleReference(String input) {
-    final matcher = RegExp(
-      r'((?:[1-3]|I{1,3})?\s*(?:[A-Za-zÀ-ÿ]+\.?\s*){1,4}\d{1,3}(?:(?::\d{1,3}(?:\s*-\s*\d{1,3})?(?:\s*,\s*\d{1,3}(?:\s*-\s*\d{1,3})?)*)|(?:\s*,\s*\d{1,3}(?:\s*-\s*\d{1,3})?)+)?)',
-      caseSensitive: false,
-    ).firstMatch(input);
-    return (matcher?.group(1) ?? '').trim();
+    return BibleReferenceParser.extractFirstValidReference(
+          input,
+          _getApiBookId,
+        ) ??
+        '';
   }
 
   String _getApiBookId(String rawName) {
@@ -2780,6 +2819,40 @@ class _BibleVerseSheetState extends State<BibleVerseSheet> {
                       ),
                     ],
                   ),
+                ),
+                PopupMenuButton<BibleVersion>(
+                  tooltip: "Switch Bible Version",
+                  icon: Icon(
+                    Icons.tune,
+                    size: 22,
+                    color: widget.isDark ? Colors.white70 : Colors.black54,
+                  ),
+                  onSelected: (version) {
+                    setState(() {
+                      _selectedVersion = version;
+                      _contentFuture = _loadContent();
+                    });
+                  },
+                  itemBuilder: (context) => BibleVersion.values
+                      .map(
+                        (version) => PopupMenuItem<BibleVersion>(
+                          value: version,
+                          child: Row(
+                            children: [
+                              Expanded(child: Text(version.label)),
+                              if (_selectedVersion == version)
+                                Icon(
+                                  Icons.check_circle,
+                                  size: 18,
+                                  color: widget.isDark
+                                      ? Colors.lightBlueAccent
+                                      : const Color(0xFF7D2D3B),
+                                ),
+                            ],
+                          ),
+                        ),
+                      )
+                      .toList(),
                 ),
                 // COPY BUTTON
                 IconButton(
@@ -2900,9 +2973,7 @@ class _BibleVerseSheetState extends State<BibleVerseSheet> {
 
                             if (p.isNotEmpty) {
                               // ✅ Determine the correct Bible Version for the full reader screen
-                              final targetVersion = widget.language == 'sw'
-                                  ? BibleVersion.suv
-                                  : BibleVersion.nkjv;
+                              final targetVersion = _selectedVersion;
                               final chapterReference =
                                   BibleApiService.displayBookName(
                                     (p['bookId'] ?? '').toString(),

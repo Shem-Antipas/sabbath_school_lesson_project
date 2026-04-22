@@ -8,6 +8,8 @@ import '../services/bible_api_service.dart';
 import '../providers/bible_provider.dart';
 import '../services/tts_voice_service.dart';
 import '../widgets/vertical_reading_progress_bar.dart';
+import '../widgets/app_ui.dart';
+import '../theme/app_theme.dart';
 
 class BibleReaderScreen extends ConsumerStatefulWidget {
   final String chapterId;
@@ -360,9 +362,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
                               fontWeight: isSelected
                                   ? FontWeight.bold
                                   : FontWeight.normal,
-                              color: isSelected
-                                  ? const Color(0xFF7D2D3B)
-                                  : null,
+                              color: isSelected ? AppTokens.brandBlue : null,
                             ),
                           ),
                           subtitle: Text(
@@ -374,7 +374,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
                           trailing: isSelected
                               ? const Icon(
                                   Icons.check_circle,
-                                  color: Color(0xFF7D2D3B),
+                                  color: AppTokens.brandBlue,
                                 )
                               : null,
                           onTap: () {
@@ -454,7 +454,9 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
       padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 20),
       decoration: BoxDecoration(
         color: bgColor,
-        border: Border(top: BorderSide(color: Colors.grey.withOpacity(0.3))),
+        border: Border(
+          top: BorderSide(color: Colors.grey.withValues(alpha: 0.3)),
+        ),
         boxShadow: const [
           BoxShadow(
             color: Colors.black12,
@@ -517,7 +519,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
               // Play/Pause (FIXED LOGIC)
               CircleAvatar(
                 radius: 24,
-                backgroundColor: const Color(0xFF7D2D3B),
+                backgroundColor: AppTokens.brandBlue,
                 child: IconButton(
                   icon: Icon(
                     _isSpeaking && !_isPaused ? Icons.pause : Icons.play_arrow,
@@ -570,20 +572,24 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
     final backgroundColor = isDark ? const Color(0xFF121212) : Colors.white;
     final textColor = isDark ? Colors.white : Colors.black;
     final selectionColor = isDark
-        ? Colors.orange.withOpacity(0.3)
+        ? Colors.orange.withValues(alpha: 0.3)
         : const Color(0xFFFFE0B2);
     final targetVerseColor = isDark
-        ? Colors.lightBlue.withOpacity(0.15)
-        : Colors.lightBlue.withOpacity(0.25);
+        ? Colors.lightBlue.withValues(alpha: 0.18)
+        : Colors.lightBlue.withValues(alpha: 0.22);
     final bool hasSelection = _selectedIndices.isNotEmpty;
 
     return Scaffold(
       backgroundColor: backgroundColor,
-      appBar: AppBar(
+      appBar: buildStandardAppBar(
+        context: context,
+        backgroundColor: AppTokens.brandBlue,
+        foregroundColor: Colors.white,
+        centerTitle: true,
         title: hasSelection
             ? Text(
                 "${_selectedIndices.length} Selected",
-                style: const TextStyle(fontSize: 18),
+                style: const TextStyle(fontSize: 18, color: Colors.white),
               )
             : InkWell(
                 onTap: _showQuickNavigationSheet,
@@ -593,41 +599,42 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
                     vertical: 4,
                   ),
                   child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
-                            _currentReference,
-                            style: TextStyle(
-                              color: textColor,
-                              fontWeight: FontWeight.bold,
+                          Flexible(
+                            child: Text(
+                              _currentReference,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 4),
-                          Icon(
+                          const Icon(
                             Icons.arrow_drop_down,
-                            color: textColor.withOpacity(0.7),
+                            color: Colors.white70,
                             size: 18,
                           ),
                         ],
                       ),
                       Text(
                         currentVersion.label,
-                        style: TextStyle(
+                        style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w300,
-                          color: textColor.withOpacity(0.7),
+                          color: Colors.white70,
                         ),
                       ),
                     ],
                   ),
                 ),
               ),
-        centerTitle: true,
-        backgroundColor: backgroundColor,
-        iconTheme: IconThemeData(color: textColor),
-        elevation: 0,
         leading: hasSelection
             ? IconButton(
                 icon: const Icon(Icons.close),
@@ -635,16 +642,14 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
               )
             : BackButton(onPressed: () => Navigator.pop(context)),
         actions: [
-          // ✅ HEADPHONE ICON (UPDATED: NO AUTO START)
           if (!hasSelection && showTts)
             IconButton(
               icon: const Icon(Icons.headphones),
               tooltip: "Listen",
               onPressed: () {
                 if (_showAudioPlayer) {
-                  _stop(); // If open, close/stop
+                  _stop();
                 } else {
-                  // ✅ FIXED: Just open panel & prepare text. DO NOT SPEAK yet.
                   _prepareAudioText();
                   setState(() {
                     _showAudioPlayer = true;
@@ -659,10 +664,12 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
             ),
           IconButton(
             icon: const Icon(Icons.translate),
+            tooltip: "Switch Version",
             onPressed: () => _showVersionSheet(context),
           ),
           IconButton(
             icon: const Icon(Icons.text_fields),
+            tooltip: "Adjust Text Size",
             onPressed: () =>
                 setState(() => _fontSize = _fontSize == 18.0 ? 22.0 : 18.0),
           ),
@@ -736,7 +743,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
                       ? Border.all(color: Colors.orange, width: 1.5)
                       : (isTarget
                             ? Border.all(
-                                color: Colors.lightBlue.withOpacity(0.5),
+                                color: Colors.lightBlue.withValues(alpha: 0.5),
                                 width: 1,
                               )
                             : (isPersistedHighlighted
@@ -781,7 +788,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
                                   "$verseNum ",
                                   style: TextStyle(
                                     fontSize: _fontSize * 0.6,
-                                    color: const Color(0xFF7D2D3B),
+                                    color: AppTokens.brandBlue,
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
@@ -898,7 +905,7 @@ class _QuickNavContentState extends State<_QuickNavContent> {
           ),
         ),
         if (_isLoadingVerses)
-          const LinearProgressIndicator(color: Color(0xFF7D2D3B)),
+          LinearProgressIndicator(color: AppTokens.brandBlue),
         const Divider(height: 1),
         Expanded(child: _buildBody(isDark)),
       ],

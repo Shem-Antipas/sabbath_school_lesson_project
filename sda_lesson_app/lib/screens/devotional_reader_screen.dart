@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -11,8 +10,11 @@ import 'package:hive_flutter/hive_flutter.dart';
 import '../providers/devotional_provider.dart';
 import '../models/lesson_content.dart' as reader;
 import '../services/egw_api_service.dart';
+import '../services/highlight_sync_service.dart';
 import '../services/tts_voice_service.dart';
+import '../utils/bible_reference_parser.dart';
 import '../widgets/skeleton_loader.dart';
+import '../widgets/app_ui.dart';
 import 'reader_screen.dart' show BibleVerseSheet;
 
 // --- MODEL FOR HIGHLIGHTS ---
@@ -24,6 +26,7 @@ class DevotionalHighlight {
   final int startOffset;
   final int endOffset;
   final String colorHex;
+  final String previewText;
 
   DevotionalHighlight({
     required this.bookId,
@@ -33,6 +36,7 @@ class DevotionalHighlight {
     required this.startOffset,
     required this.endOffset,
     required this.colorHex,
+    this.previewText = '',
   });
 
   Map<String, dynamic> toJson() => {
@@ -43,6 +47,7 @@ class DevotionalHighlight {
     'startOffset': startOffset,
     'endOffset': endOffset,
     'colorHex': colorHex,
+    'previewText': previewText,
   };
 
   factory DevotionalHighlight.fromJson(Map<String, dynamic> json) =>
@@ -54,6 +59,7 @@ class DevotionalHighlight {
         startOffset: json['startOffset'],
         endOffset: json['endOffset'],
         colorHex: json['colorHex'] ?? "0xFFFFF59D",
+        previewText: (json['previewText'] ?? '').toString(),
       );
 }
 
@@ -65,6 +71,7 @@ class DevotionalReaderScreen extends ConsumerStatefulWidget {
   final int monthIndex;
   final String monthName;
   final int initialDay;
+  final int? initialParagraphIndex;
   final String? searchQuery;
 
   const DevotionalReaderScreen({
@@ -75,6 +82,7 @@ class DevotionalReaderScreen extends ConsumerStatefulWidget {
     required this.monthIndex,
     required this.monthName,
     required this.initialDay,
+    this.initialParagraphIndex,
     this.searchQuery,
   });
 
@@ -114,11 +122,13 @@ class _DevotionalReaderScreenState
   int _totalTextLength = 1;
   int _playedTextLength = 0;
   int _currentChunkProgress = 0;
+  List<DevotionalReading> _cachedMonthReadings = [];
 
   // 🎤 TTS Highlight Tracking
   int _currentTtsWordStart = 0;
   int _currentTtsWordEnd = 0;
   final Map<int, GlobalKey> _paraKeys = {};
+  bool _didScrollToInitialParagraph = false;
 
   static final RegExp _bibleReferenceRegex = RegExp(
     r'\b((?:[1-3]|I{1,3})?\s*(?:[A-Za-zÀ-ÿ]+\.?\s*){1,4}\d{1,3}(?:(?::\d{1,3}(?:\s*[–—-]\s*\d{1,3})?(?:\s*,\s*\d{1,3}(?:\s*[–—-]\s*\d{1,3})?)*)|(?:\s*[–—-]\s*\d{1,3})|(?:\s*,\s*\d{1,3}(?:\s*[–—-]\s*\d{1,3})?)+)?)',
@@ -574,8 +584,11 @@ class _DevotionalReaderScreenState
   }
 
   Future<void> _loadUserHighlights() async {
-    final prefs = await SharedPreferences.getInstance();
-    final String? jsonString = prefs.getString('highlights_${widget.bookId}');
+    final String? jsonString = await HighlightSyncService.loadJson(
+      resourceType: 'devotional',
+      resourceId: widget.bookId,
+      localKey: 'highlights_${widget.bookId}',
+    );
     if (jsonString != null) {
       final List<dynamic> jsonList = json.decode(jsonString);
       if (mounted) {
@@ -592,6 +605,7 @@ class _DevotionalReaderScreenState
     int paragraphIndex,
     TextSelection selection,
     String colorHex,
+    String sourceText,
   ) async {
     if (!selection.isValid || selection.isCollapsed) return;
     _userHighlights.removeWhere(
@@ -603,6 +617,22 @@ class _DevotionalReaderScreenState
           h.startOffset < selection.end &&
           h.endOffset > selection.start,
     );
+    final selectedText = sourceText
+        .substring(
+          selection.start.clamp(0, sourceText.length),
+          selection.end.clamp(0, sourceText.length),
+        )
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    final previewText = selectedText.isNotEmpty
+        ? selectedText.split('\n').first.trim()
+        : sourceText
+              .replaceAll(RegExp(r'\s+'), ' ')
+              .trim()
+              .split('\n')
+              .first
+              .trim();
+
     final newHighlight = DevotionalHighlight(
       bookId: widget.bookId,
       month: widget.monthIndex,
@@ -611,6 +641,7 @@ class _DevotionalReaderScreenState
       startOffset: selection.start,
       endOffset: selection.end,
       colorHex: colorHex,
+      previewText: previewText,
     );
     setState(() {
       _userHighlights.add(newHighlight);
@@ -633,13 +664,11 @@ class _DevotionalReaderScreenState
   }
 
   String _extractFirstBibleReference(String input) {
-    final normalized = input
-        .replaceAll('\u00A0', ' ')
-        .replaceAll('—', '-')
-        .replaceAll('–', '-')
-        .trim();
-    final match = _bibleReferenceRegex.firstMatch(normalized);
-    return (match?.group(1) ?? '').trim();
+    return BibleReferenceParser.extractFirstValidReference(
+          input,
+          _resolveBibleBookId,
+        ) ??
+        '';
   }
 
   void _openBibleReferenceSheet(String reference, bool isDark) {
@@ -680,12 +709,219 @@ class _DevotionalReaderScreenState
     );
   }
 
+  String _resolveBibleBookId(String rawName) {
+    return BibleReferenceParser.resolveBookId(rawName);
+  }
+
   Future<void> _saveHighlightsToPrefs() async {
-    final prefs = await SharedPreferences.getInstance();
     final String jsonString = json.encode(
       _userHighlights.map((h) => h.toJson()).toList(),
     );
-    await prefs.setString('highlights_${widget.bookId}', jsonString);
+    await HighlightSyncService.saveJson(
+      resourceType: 'devotional',
+      resourceId: widget.bookId,
+      jsonString: jsonString,
+      localKey: 'highlights_${widget.bookId}',
+    );
+  }
+
+  String _highlightPreview(DevotionalHighlight highlight) {
+    final preview = highlight.previewText.trim();
+    if (preview.isNotEmpty) return preview;
+    return "Day ${highlight.day}";
+  }
+
+  Future<void> _removeHighlight(DevotionalHighlight highlight) async {
+    setState(() {
+      _userHighlights.removeWhere(
+        (h) =>
+            h.bookId == highlight.bookId &&
+            h.month == highlight.month &&
+            h.day == highlight.day &&
+            h.paragraphIndex == highlight.paragraphIndex &&
+            h.startOffset == highlight.startOffset &&
+            h.endOffset == highlight.endOffset,
+      );
+    });
+    await _saveHighlightsToPrefs();
+  }
+
+  Future<void> _goToHighlight(
+    DevotionalHighlight highlight,
+    List<DevotionalReading> monthReadings,
+  ) async {
+    final targetPage = monthReadings.indexWhere((r) => r.day == highlight.day);
+    if (targetPage >= 0 && _pageController != null) {
+      await _pageController!.animateToPage(
+        targetPage,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeInOut,
+      );
+    }
+
+    if (!mounted) return;
+    await Future.delayed(const Duration(milliseconds: 180));
+    final key = _paraKeys[highlight.paragraphIndex];
+    if (key?.currentContext != null) {
+      Scrollable.ensureVisible(
+        key!.currentContext!,
+        duration: const Duration(milliseconds: 450),
+        curve: Curves.easeInOut,
+        alignment: 0.2,
+      );
+    }
+  }
+
+  void _scrollToInitialParagraphIfNeeded() {
+    final paragraphIndex = widget.initialParagraphIndex;
+    if (paragraphIndex == null || _didScrollToInitialParagraph) return;
+    if (_currentDay != widget.initialDay) return;
+
+    final key = _paraKeys[paragraphIndex];
+    if (key?.currentContext == null) return;
+
+    _didScrollToInitialParagraph = true;
+    Scrollable.ensureVisible(
+      key!.currentContext!,
+      duration: const Duration(milliseconds: 450),
+      curve: Curves.easeInOut,
+      alignment: 0.2,
+    );
+  }
+
+  void _showHighlightManager(List<DevotionalReading> monthReadings) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bookHighlights =
+        _userHighlights
+            .where(
+              (h) => h.bookId == widget.bookId && h.month == widget.monthIndex,
+            )
+            .toList()
+          ..sort((a, b) {
+            final dayCompare = a.day.compareTo(b.day);
+            return dayCompare != 0
+                ? dayCompare
+                : a.paragraphIndex.compareTo(b.paragraphIndex);
+          });
+
+    showAppBottomSheet(
+      context: context,
+      builder: (context) {
+        if (bookHighlights.isEmpty) {
+          return SafeArea(
+            child: SizedBox(
+              height: 280,
+              child: AppEmptyState(
+                icon: Icons.highlight_outlined,
+                title: "No Highlights Yet",
+                subtitle:
+                    "Highlight a passage in this devotional to see it here later.",
+                compact: true,
+              ),
+            ),
+          );
+        }
+
+        return SafeArea(
+          child: SizedBox(
+            height: MediaQuery.of(context).size.height * 0.62,
+            child: Column(
+              children: [
+                const SizedBox(height: 12),
+                Container(
+                  width: 42,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.grey[500],
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  "Highlighted Text",
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                ),
+                const Divider(height: 20),
+                Expanded(
+                  child: ListView.separated(
+                    itemCount: bookHighlights.length,
+                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    itemBuilder: (context, index) {
+                      final highlight = bookHighlights[index];
+                      return ListTile(
+                        onTap: () {
+                          Navigator.pop(context);
+                          _goToHighlight(highlight, monthReadings);
+                        },
+                        leading: Icon(
+                          Icons.highlight,
+                          color: isDark
+                              ? Colors.amberAccent
+                              : Colors.orange.shade700,
+                        ),
+                        title: Text(
+                          _highlightPreview(highlight),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text(
+                          "Paragraph ${highlight.paragraphIndex + 1}",
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              icon: const Icon(Icons.open_in_new),
+                              tooltip: "Open highlight",
+                              onPressed: () {
+                                Navigator.pop(context);
+                                _goToHighlight(highlight, monthReadings);
+                              },
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.delete_outline),
+                              tooltip: "Remove highlight",
+                              onPressed: () async {
+                                await _removeHighlight(highlight);
+                                if (context.mounted) {
+                                  Navigator.pop(context);
+                                  _showHighlightManager(_cachedMonthReadings);
+                                }
+                              },
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        setState(() {
+                          _userHighlights.removeWhere(
+                            (h) =>
+                                h.bookId == widget.bookId &&
+                                h.month == widget.monthIndex,
+                          );
+                        });
+                        await _saveHighlightsToPrefs();
+                        if (context.mounted) Navigator.pop(context);
+                      },
+                      icon: const Icon(Icons.delete_outline),
+                      label: const Text("Clear All Highlights"),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   void _showDisplaySettings() {
@@ -865,6 +1101,11 @@ class _DevotionalReaderScreenState
         iconTheme: IconThemeData(color: isDark ? Colors.white : Colors.black),
         actions: [
           IconButton(
+            icon: const Icon(Icons.highlight_outlined),
+            tooltip: "Highlights",
+            onPressed: () => _showHighlightManager(_cachedMonthReadings),
+          ),
+          IconButton(
             icon: const Icon(Icons.headphones),
             tooltip: "Listen",
             onPressed: _prepareAudioPanel,
@@ -916,6 +1157,16 @@ class _DevotionalReaderScreenState
           final monthReadings = byDay.values.toList()
             ..sort((a, b) => a.day.compareTo(b.day));
 
+          final signature = monthReadings.map((e) => e.day).join(',');
+          if (_cachedMonthReadings.map((e) => e.day).join(',') != signature) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted) return;
+              setState(() {
+                _cachedMonthReadings = monthReadings;
+              });
+            });
+          }
+
           if (monthReadings.isEmpty) {
             return const Center(child: Text("No content."));
           }
@@ -927,6 +1178,17 @@ class _DevotionalReaderScreenState
             if (initialIndex == -1) initialIndex = 0;
             _pageController = PageController(initialPage: initialIndex);
             _isInit = false;
+          }
+
+          if (widget.initialParagraphIndex != null &&
+              !_didScrollToInitialParagraph) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted) return;
+              Future.delayed(const Duration(milliseconds: 120), () {
+                if (!mounted) return;
+                _scrollToInitialParagraphIfNeeded();
+              });
+            });
           }
 
           return Stack(
@@ -1258,24 +1520,28 @@ class _DevotionalReaderScreenState
                                                   "0xFF81C784",
                                                   Colors.green,
                                                   editableTextState,
+                                                  paraText,
                                                 ),
                                                 _buildColorButton(
                                                   paraIndex,
                                                   "0xFFFFF59D",
                                                   Colors.yellow,
                                                   editableTextState,
+                                                  paraText,
                                                 ),
                                                 _buildColorButton(
                                                   paraIndex,
                                                   "0xFF64B5F6",
                                                   Colors.blue,
                                                   editableTextState,
+                                                  paraText,
                                                 ),
                                                 _buildColorButton(
                                                   paraIndex,
                                                   "0xFFF06292",
                                                   Colors.pink,
                                                   editableTextState,
+                                                  paraText,
                                                 ),
                                                 TextSelectionToolbarTextButton(
                                                   padding: const EdgeInsets.all(
@@ -1406,11 +1672,12 @@ class _DevotionalReaderScreenState
     String hex,
     Color color,
     EditableTextState state,
+    String sourceText,
   ) {
     return InkWell(
       onTap: () {
         if (_currentSelection != null && _focusedParagraphIndex == index) {
-          _addHighlight(index, _currentSelection!, hex);
+          _addHighlight(index, _currentSelection!, hex, sourceText);
           state.hideToolbar();
         }
       },

@@ -8,12 +8,27 @@ import '../providers/favorites_provider.dart';
 import '../providers/theme_provider.dart';
 import '../models/book_meta.dart';
 import '../services/egw_api_service.dart'; // ✅ Uses the new API Service
+import '../services/highlight_sync_service.dart';
 import '../services/analytics_service.dart';
 import 'egw_book_detail_screen.dart';
 import 'egw_toc_screen.dart';
+import '../widgets/app_ui.dart';
 
 // --- PROVIDER FOR FILTERING ---
 final showFavoritesOnlyProvider = StateProvider<bool>((ref) => false);
+
+class _LibraryHighlightEntry {
+  final BookMeta book;
+  final UserHighlight highlight;
+
+  _LibraryHighlightEntry({required this.book, required this.highlight});
+
+  String get preview {
+    final text = highlight.previewText.trim();
+    if (text.isNotEmpty) return text;
+    return "Chapter ${highlight.chapterIndex + 1}";
+  }
+}
 
 // --- MAIN SCREEN ---
 class EGWLibraryScreen extends ConsumerStatefulWidget {
@@ -128,6 +143,136 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
         _downloadManifests = manifests;
       });
     }
+  }
+
+  Future<List<_LibraryHighlightEntry>> _collectHighlights() async {
+    final entries = <_LibraryHighlightEntry>[];
+    for (final book in _allBooks) {
+      final raw = await HighlightSyncService.loadJson(
+        resourceType: 'egw',
+        resourceId: book.id,
+        localKey: 'highlights_${book.id}',
+      );
+      if (raw == null || raw.trim().isEmpty) continue;
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is! List) continue;
+        for (final item in decoded) {
+          if (item is! Map) continue;
+          final highlight = UserHighlight.fromJson(Map<String, dynamic>.from(item));
+          entries.add(_LibraryHighlightEntry(book: book, highlight: highlight));
+        }
+      } catch (_) {
+        continue;
+      }
+    }
+    entries.sort((a, b) {
+      final bookCmp = a.book.title.compareTo(b.book.title);
+      if (bookCmp != 0) return bookCmp;
+      final chapterCmp = a.highlight.chapterIndex.compareTo(b.highlight.chapterIndex);
+      if (chapterCmp != 0) return chapterCmp;
+      return a.highlight.itemIndex.compareTo(b.highlight.itemIndex);
+    });
+    return entries;
+  }
+
+  void _openHighlightEntry(_LibraryHighlightEntry entry) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => EGWBookDetailScreen(
+          bookMeta: entry.book,
+          initialChapterIndex: entry.highlight.chapterIndex,
+          initialIndex: entry.highlight.itemIndex,
+        ),
+      ),
+    );
+  }
+
+  void _showHighlightsSheet() {
+    showAppBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) {
+        return FutureBuilder<List<_LibraryHighlightEntry>>(
+          future: _collectHighlights(),
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const SizedBox(
+                height: 280,
+                child: Center(child: CircularProgressIndicator()),
+              );
+            }
+
+            final highlights = snapshot.data ?? const [];
+            if (highlights.isEmpty) {
+              return const SizedBox(
+                height: 280,
+                child: AppEmptyState(
+                  icon: Icons.highlight_outlined,
+                  title: "No Highlights Yet",
+                  subtitle:
+                      "Highlights you save in EGW books will appear here.",
+                  compact: true,
+                ),
+              );
+            }
+
+            return SafeArea(
+              child: SizedBox(
+                height: MediaQuery.of(context).size.height * 0.72,
+                child: Column(
+                  children: [
+                    const SizedBox(height: 12),
+                    Container(
+                      width: 42,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.grey[500],
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      "EGW Highlights",
+                      style:
+                          TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                    ),
+                    const Divider(height: 20),
+                    Expanded(
+                      child: ListView.separated(
+                        itemCount: highlights.length,
+                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        itemBuilder: (context, index) {
+                          final entry = highlights[index];
+                          return ListTile(
+                            onTap: () {
+                              Navigator.pop(context);
+                              _openHighlightEntry(entry);
+                            },
+                            leading: const Icon(Icons.highlight_outlined),
+                            title: Text(
+                              entry.preview,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            subtitle: Text(entry.book.title),
+                            trailing: Text(
+                              "Ch ${entry.highlight.chapterIndex + 1}",
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   List<Map<String, dynamic>> _flattenTocEntries(List<dynamic> source) {
@@ -703,10 +848,15 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
               : null,
 
           actions: [
-            IconButton(
-              icon: const Icon(Icons.delete_sweep_outlined),
-              tooltip: "Delete All Downloads",
-              onPressed: _deleteAllEgwDownloads,
+          IconButton(
+            icon: const Icon(Icons.highlight_outlined),
+            tooltip: "Highlights",
+            onPressed: _showHighlightsSheet,
+          ),
+          IconButton(
+            icon: const Icon(Icons.delete_sweep_outlined),
+            tooltip: "Delete All Downloads",
+            onPressed: _deleteAllEgwDownloads,
             ),
             IconButton(
               icon: Icon(
@@ -1018,7 +1168,14 @@ class EGWSearchDelegate extends SearchDelegate {
 
   @override
   Widget buildResults(BuildContext context) {
-    if (query.isEmpty) return const SizedBox();
+    if (query.isEmpty) {
+      return const AppEmptyState(
+        icon: Icons.manage_search_rounded,
+        title: "Search EGW Library",
+        subtitle: "Search by title, chapter title, or chapter keywords.",
+        compact: true,
+      );
+    }
 
     return FutureBuilder<List<Map<String, dynamic>>>(
       future: _searchAllBooks(query),
@@ -1028,7 +1185,12 @@ class EGWSearchDelegate extends SearchDelegate {
         }
 
         if (!snapshot.hasData || snapshot.data!.isEmpty) {
-          return const Center(child: Text("No matches found."));
+          return const AppEmptyState(
+            icon: Icons.search_off_rounded,
+            title: "No Matches Found",
+            subtitle: "Try another keyword or a shorter phrase.",
+            compact: true,
+          );
         }
 
         final results = snapshot.data!;
@@ -1072,23 +1234,7 @@ class EGWSearchDelegate extends SearchDelegate {
                   Text(snippet, maxLines: 2, overflow: TextOverflow.ellipsis),
                 ],
               ),
-              trailing: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.blue.withOpacity(0.12),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  "${matchCount}x",
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 12,
-                  ),
-                ),
-              ),
+              trailing: AppMatchBadge(count: matchCount),
               isThreeLine: true,
               onTap: () {
                 Navigator.push(
@@ -1112,7 +1258,15 @@ class EGWSearchDelegate extends SearchDelegate {
 
   @override
   Widget buildSuggestions(BuildContext context) {
-    if (query.isEmpty) return const SizedBox();
+    if (query.isEmpty) {
+      return const AppEmptyState(
+        icon: Icons.menu_book_outlined,
+        title: "Search Books",
+        subtitle:
+            "Type a book title for quick open, or press enter for full keyword search.",
+        compact: true,
+      );
+    }
 
     final results = books.where((book) {
       return book.title.toLowerCase().contains(query.toLowerCase());
@@ -1152,9 +1306,11 @@ class EGWSearchDelegate extends SearchDelegate {
             ),
           ),
         ] else
-          const Padding(
-            padding: EdgeInsets.all(20.0),
-            child: Text("Press 'Enter' to search inside book content."),
+          const AppEmptyState(
+            icon: Icons.find_in_page_outlined,
+            title: "No Title Match",
+            subtitle: "Press enter to search chapter keywords across books.",
+            compact: true,
           ),
       ],
     );

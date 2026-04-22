@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/devotional_provider.dart';
 import 'devotional_reader_screen.dart';
 import '../utils/local_devotional_search.dart';
+import '../widgets/app_ui.dart';
+import '../widgets/skeleton_loader.dart';
 
 class DevotionalDailyListScreen extends ConsumerWidget {
   final String bookId;
@@ -25,20 +27,20 @@ class DevotionalDailyListScreen extends ConsumerWidget {
     final asyncData = ref.watch(devotionalContentProvider(bookId));
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textColor = isDark ? Colors.white : Colors.black87;
-    final bgColor = isDark ? const Color(0xFF121212) : Colors.white;
+    final bgColor = Theme.of(context).scaffoldBackgroundColor;
 
     return Scaffold(
       backgroundColor: bgColor,
-      appBar: AppBar(
+      appBar: buildStandardAppBar(
+        context: context,
         title: Text("$monthName - $bookTitle"),
-        centerTitle: true,
-        elevation: 0,
-        backgroundColor: bgColor,
-        foregroundColor: textColor,
+        backgroundColor: Theme.of(context).appBarTheme.backgroundColor,
+        foregroundColor: Theme.of(context).appBarTheme.foregroundColor,
         actions: [
           asyncData.when(
             data: (allReadings) => IconButton(
               icon: const Icon(Icons.search),
+              tooltip: "Search In TOC",
               onPressed: () {
                 final filtered = allReadings
                     .where(
@@ -73,8 +75,15 @@ class DevotionalDailyListScreen extends ConsumerWidget {
         ],
       ),
       body: asyncData.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (err, _) => Center(child: Text("Error: $err")),
+        loading: () =>
+            const AppSkeletonLoader(layout: SkeletonLayout.list, itemCount: 8),
+        error: (err, _) => AppEmptyState(
+          icon: Icons.cloud_off_rounded,
+          title: "Could Not Load Readings",
+          subtitle: "$err",
+          ctaLabel: "Retry",
+          onPressed: () => ref.invalidate(devotionalContentProvider(bookId)),
+        ),
         data: (allReadings) {
           // 1. Filter for the selected month
           final filtered = allReadings
@@ -97,11 +106,11 @@ class DevotionalDailyListScreen extends ConsumerWidget {
           monthReadings.sort((a, b) => a.day.compareTo(b.day));
 
           if (monthReadings.isEmpty) {
-            return Center(
-              child: Text(
-                "No readings found for $monthName",
-                style: TextStyle(color: textColor),
-              ),
+            return AppEmptyState(
+              icon: Icons.event_note_outlined,
+              title: "No Readings Found",
+              subtitle: "No devotional entries were found for $monthName.",
+              compact: true,
             );
           }
 

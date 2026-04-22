@@ -7,6 +7,7 @@ import '../services/egw_api_service.dart'; // ✅ Import API Service
 import 'egw_book_detail_screen.dart';
 import '../widgets/app_ui.dart';
 import '../theme/app_theme.dart';
+import '../widgets/skeleton_loader.dart';
 
 class EGWTableOfContentsScreen extends StatefulWidget {
   final BookMeta bookMeta;
@@ -147,7 +148,8 @@ class _EGWTableOfContentsScreenState extends State<EGWTableOfContentsScreen> {
     final bool canSearch = !_isLoading && _chapters.isNotEmpty;
 
     return Scaffold(
-      appBar: AppBar(
+      appBar: buildStandardAppBar(
+        context: context,
         title: Text(widget.bookMeta.title),
         actions: [
           if (canSearch)
@@ -167,7 +169,16 @@ class _EGWTableOfContentsScreenState extends State<EGWTableOfContentsScreen> {
         ],
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? const AppSkeletonLoader(layout: SkeletonLayout.list, itemCount: 8)
+          : _chapters.isEmpty
+          ? AppEmptyState(
+              icon: Icons.menu_book_outlined,
+              title: "No Chapters Found",
+              subtitle:
+                  "No table of contents is cached for ${widget.bookMeta.title}.",
+              ctaLabel: "Retry",
+              onPressed: _loadChapters,
+            )
           : ListView.builder(
               itemCount: _chapters.length,
               itemBuilder: (context, index) {
@@ -374,7 +385,6 @@ class EGWBookSearchDelegate extends SearchDelegate {
   }
 
   Widget _buildResultTile(BuildContext context, Map<String, dynamic> result) {
-    final colorScheme = Theme.of(context).colorScheme;
     final String matchedIn = (result['matchedIn'] ?? 'TOC').toString();
     final int matchCount = (result['matchCount'] as int?) ?? 1;
     return ListTile(
@@ -383,21 +393,7 @@ class EGWBookSearchDelegate extends SearchDelegate {
         style: const TextStyle(fontWeight: FontWeight.bold),
       ),
       subtitle: Text("Chapter ${result['chapterNumber']} • $matchedIn"),
-      trailing: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        decoration: BoxDecoration(
-          color: colorScheme.primary.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Text(
-          "${matchCount}x",
-          style: TextStyle(
-            fontWeight: FontWeight.w700,
-            fontSize: 12,
-            color: colorScheme.primary,
-          ),
-        ),
-      ),
+      trailing: AppMatchBadge(count: matchCount),
       onTap: () {
         Navigator.push(
           context,

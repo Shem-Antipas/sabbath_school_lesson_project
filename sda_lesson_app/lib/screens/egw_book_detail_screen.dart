@@ -11,8 +11,10 @@ import 'package:hive_flutter/hive_flutter.dart';
 import '../models/lesson_content.dart' as reader;
 import '../models/book_meta.dart';
 import '../services/egw_api_service.dart';
+import '../services/highlight_sync_service.dart';
 import '../services/tts_voice_service.dart';
 import '../utils/bible_reference_parser.dart';
+import '../widgets/app_ui.dart';
 import 'reader_screen.dart' show BibleVerseSheet;
 
 // --- DATA MODELS ---
@@ -46,6 +48,7 @@ class UserHighlight {
   final int startOffset;
   final int endOffset;
   final String colorHex;
+  final String previewText;
 
   UserHighlight({
     required this.chapterIndex,
@@ -53,6 +56,7 @@ class UserHighlight {
     required this.startOffset,
     required this.endOffset,
     required this.colorHex,
+    this.previewText = '',
   });
 
   Map<String, dynamic> toJson() => {
@@ -61,6 +65,7 @@ class UserHighlight {
     'startOffset': startOffset,
     'endOffset': endOffset,
     'colorHex': colorHex,
+    'previewText': previewText,
   };
 
   factory UserHighlight.fromJson(Map<String, dynamic> json) => UserHighlight(
@@ -69,6 +74,7 @@ class UserHighlight {
     startOffset: json['startOffset'],
     endOffset: json['endOffset'],
     colorHex: json['colorHex'] ?? "0xFF81C784",
+    previewText: (json['previewText'] ?? '').toString(),
   );
 }
 
@@ -1071,17 +1077,20 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
   }
 
   Future<void> _loadUserHighlights() async {
-    final prefs = await SharedPreferences.getInstance();
-    final String? jsonString = prefs.getString(
-      'highlights_${widget.bookMeta.id}',
+    final String? jsonString = await HighlightSyncService.loadJson(
+      resourceType: 'egw',
+      resourceId: widget.bookMeta.id,
+      localKey: 'highlights_${widget.bookMeta.id}',
     );
     if (jsonString != null) {
       final List<dynamic> jsonList = json.decode(jsonString);
-      setState(() {
-        _userHighlights = jsonList
-            .map((j) => UserHighlight.fromJson(j))
-            .toList();
-      });
+      if (mounted) {
+        setState(() {
+          _userHighlights = jsonList
+              .map((j) => UserHighlight.fromJson(j))
+              .toList();
+        });
+      }
     }
   }
 
@@ -1089,6 +1098,7 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     int itemIndex,
     TextSelection selection,
     String colorHex,
+    String sourceText,
   ) async {
     if (!selection.isValid || selection.isCollapsed) return;
     _userHighlights.removeWhere(
@@ -1099,12 +1109,29 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
           h.endOffset > selection.start,
     );
 
+    final selectedText = sourceText
+        .substring(
+          selection.start.clamp(0, sourceText.length) as int,
+          selection.end.clamp(0, sourceText.length) as int,
+        )
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    final previewText = selectedText.isNotEmpty
+        ? selectedText.split('\n').first.trim()
+        : sourceText
+            .replaceAll(RegExp(r'\s+'), ' ')
+            .trim()
+            .split('\n')
+            .first
+            .trim();
+
     final newHighlight = UserHighlight(
       chapterIndex: _currentChapterIndex,
       itemIndex: itemIndex,
       startOffset: selection.start,
       endOffset: selection.end,
       colorHex: colorHex,
+      previewText: previewText,
     );
 
     setState(() {
@@ -1112,11 +1139,15 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       _currentSelection = null;
     });
 
-    final prefs = await SharedPreferences.getInstance();
     final String jsonString = json.encode(
       _userHighlights.map((h) => h.toJson()).toList(),
     );
-    await prefs.setString('highlights_${widget.bookMeta.id}', jsonString);
+    await HighlightSyncService.saveJson(
+      resourceType: 'egw',
+      resourceId: widget.bookMeta.id,
+      jsonString: jsonString,
+      localKey: 'highlights_${widget.bookMeta.id}',
+    );
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -1134,11 +1165,196 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
             h.itemIndex == itemIndex && h.chapterIndex == _currentChapterIndex,
       ),
     );
-    final prefs = await SharedPreferences.getInstance();
     final String jsonString = json.encode(
       _userHighlights.map((h) => h.toJson()).toList(),
     );
-    await prefs.setString('highlights_${widget.bookMeta.id}', jsonString);
+    await HighlightSyncService.saveJson(
+      resourceType: 'egw',
+      resourceId: widget.bookMeta.id,
+      jsonString: jsonString,
+      localKey: 'highlights_${widget.bookMeta.id}',
+    );
+  }
+
+  String _highlightPreview(UserHighlight highlight) {
+    final preview = highlight.previewText.trim();
+    if (preview.isNotEmpty) return preview;
+    if (highlight.itemIndex >= 0 && highlight.itemIndex < _currentViewItems.length) {
+      final raw = _currentViewItems[highlight.itemIndex].text.trim();
+      if (raw.isNotEmpty) {
+        return raw.replaceAll(RegExp(r'\s+'), ' ').split('\n').first.trim();
+      }
+    }
+    return "Chapter ${highlight.chapterIndex + 1}";
+  }
+
+  Future<void> _removeHighlight(UserHighlight highlight) async {
+    setState(() {
+      _userHighlights.removeWhere(
+        (h) =>
+            h.chapterIndex == highlight.chapterIndex &&
+            h.itemIndex == highlight.itemIndex &&
+            h.startOffset == highlight.startOffset &&
+            h.endOffset == highlight.endOffset,
+      );
+    });
+    await _saveHighlightsToPrefs();
+  }
+
+  Future<void> _saveHighlightsToPrefs() async {
+    final String jsonString = json.encode(
+      _userHighlights.map((h) => h.toJson()).toList(),
+    );
+    await HighlightSyncService.saveJson(
+      resourceType: 'egw',
+      resourceId: widget.bookMeta.id,
+      jsonString: jsonString,
+      localKey: 'highlights_${widget.bookMeta.id}',
+    );
+  }
+
+  Future<void> _openHighlight(UserHighlight highlight) async {
+    if (highlight.chapterIndex != _currentChapterIndex) {
+      await _loadChapterIntoView(highlight.chapterIndex, resetScroll: true);
+    }
+
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_itemScrollController.isAttached) {
+        _itemScrollController.scrollTo(
+          index: highlight.itemIndex,
+          duration: const Duration(milliseconds: 450),
+          curve: Curves.easeInOut,
+          alignment: 0.18,
+        );
+      }
+    });
+  }
+
+  void _showHighlightManager() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final myHighlights =
+        _userHighlights
+            .where((h) => h.chapterIndex == _currentChapterIndex)
+            .toList()
+          ..sort((a, b) => a.itemIndex.compareTo(b.itemIndex));
+
+    showAppBottomSheet(
+      context: context,
+      builder: (context) {
+        if (myHighlights.isEmpty) {
+          return SafeArea(
+            child: SizedBox(
+              height: 280,
+              child: AppEmptyState(
+                icon: Icons.highlight_outlined,
+                title: "No Highlights Yet",
+                subtitle:
+                    "Highlight text in this chapter to see it here later.",
+                compact: true,
+              ),
+            ),
+          );
+        }
+
+        return SafeArea(
+          child: SizedBox(
+            height: MediaQuery.of(context).size.height * 0.58,
+            child: Column(
+              children: [
+                const SizedBox(height: 12),
+                Container(
+                  width: 42,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.grey[500],
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  "Highlights in this chapter",
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                ),
+                const Divider(height: 20),
+                Expanded(
+                  child: ListView.separated(
+                    itemCount: myHighlights.length,
+                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    itemBuilder: (context, index) {
+                      final highlight = myHighlights[index];
+                      return ListTile(
+                        onTap: () {
+                          Navigator.pop(context);
+                          _openHighlight(highlight);
+                        },
+                        leading: Icon(
+                          Icons.highlight,
+                          color: isDark
+                              ? Colors.amberAccent
+                              : Colors.orange.shade700,
+                        ),
+                        title: Text(
+                          _highlightPreview(highlight),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text("Chapter ${highlight.chapterIndex + 1}"),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              icon: const Icon(Icons.open_in_new),
+                              tooltip: "Open highlight",
+                              onPressed: () {
+                                Navigator.pop(context);
+                                _openHighlight(highlight);
+                              },
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.delete_outline),
+                              tooltip: "Remove highlight",
+                              onPressed: () async {
+                                await _removeHighlight(highlight);
+                                if (context.mounted) {
+                                  Navigator.pop(context);
+                                  _showHighlightManager();
+                                }
+                              },
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: myHighlights.isEmpty
+                          ? null
+                          : () async {
+                              setState(() {
+                                _userHighlights.removeWhere(
+                                  (h) => h.chapterIndex == _currentChapterIndex,
+                                );
+                              });
+                              await _saveHighlightsToPrefs();
+                              if (context.mounted) Navigator.pop(context);
+                            },
+                      icon: const Icon(Icons.delete_outline),
+                      label: const Text("Clear Chapter Highlights"),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   // --- UI ---
@@ -1157,6 +1373,11 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
         backgroundColor: appBarColor,
         foregroundColor: Colors.white,
         actions: [
+          IconButton(
+            icon: const Icon(Icons.highlight_outlined),
+            tooltip: "Highlights",
+            onPressed: _showHighlightManager,
+          ),
           IconButton(
             icon: const Icon(Icons.headphones),
             tooltip: "Listen",
@@ -1382,30 +1603,35 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
                   "0xFF81C784",
                   Colors.green.shade300,
                   editableTextState,
+                  item.text,
                 ),
                 _buildColorButton(
                   index,
                   "0xFFFFF59D",
                   Colors.yellow.shade200,
                   editableTextState,
+                  item.text,
                 ),
                 _buildColorButton(
                   index,
                   "0xFFFFB74D",
                   Colors.orange.shade300,
                   editableTextState,
+                  item.text,
                 ),
                 _buildColorButton(
                   index,
                   "0xFFF06292",
                   Colors.pink.shade300,
                   editableTextState,
+                  item.text,
                 ),
                 _buildColorButton(
                   index,
                   "0xFF64B5F6",
                   Colors.blue.shade300,
                   editableTextState,
+                  item.text,
                 ),
                 TextSelectionToolbarTextButton(
                   padding: const EdgeInsets.all(12.0),
@@ -1468,11 +1694,12 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     String hex,
     Color color,
     EditableTextState state,
+    String sourceText,
   ) {
     return InkWell(
       onTap: () {
         if (_currentSelection != null && _focusedItemIndex == index) {
-          _addUserHighlight(index, _currentSelection!, hex);
+          _addUserHighlight(index, _currentSelection!, hex, sourceText);
           state.hideToolbar();
         }
       },
@@ -1720,20 +1947,10 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
         .trim();
     if (candidate.isEmpty) return null;
 
-    final direct = BibleReferenceParser.parse(candidate, _resolveBibleBookId);
-    if (direct.isNotEmpty) return candidate;
-
-    final parts = candidate
-        .split(' ')
-        .where((p) => p.trim().isNotEmpty)
-        .toList();
-    for (int i = 1; i < parts.length; i++) {
-      final suffix = parts.sublist(i).join(' ').trim();
-      if (suffix.isEmpty) continue;
-      final parsed = BibleReferenceParser.parse(suffix, _resolveBibleBookId);
-      if (parsed.isNotEmpty) return suffix;
-    }
-    return null;
+    return BibleReferenceParser.extractFirstValidReference(
+      candidate,
+      _resolveBibleBookId,
+    );
   }
 
   void _showDisplaySettings() {
