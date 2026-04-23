@@ -4,6 +4,7 @@ import '../services/bible_api_service.dart';
 import 'bible_reader_screen.dart';
 import '../widgets/app_ui.dart';
 import '../theme/app_theme.dart';
+import '../widgets/skeleton_loader.dart';
 
 class BibleVerseScreen extends ConsumerStatefulWidget {
   final String bookId;
@@ -66,7 +67,10 @@ class _BibleVerseScreenState extends ConsumerState<BibleVerseScreen> {
         future: _versesFuture,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+            return const AppSkeletonLoader(
+              layout: SkeletonLayout.cards,
+              itemCount: 20,
+            );
           } else if (snapshot.hasError) {
             return Center(
               child: Text(

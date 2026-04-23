@@ -1,5 +1,3 @@
-import 'dart:collection';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/hymnal_provider.dart';
@@ -68,7 +66,7 @@ class HymnalScreen extends ConsumerWidget {
         lyrics.contains('sabato');
   }
 
-  LinkedHashMap<String, List<Hymn>> _groupHymnsByTopic(List<Hymn> hymns) {
+  Map<String, List<Hymn>> _groupHymnsByTopic(List<Hymn> hymns) {
     final groups = <String, List<Hymn>>{};
     for (final hymn in hymns) {
       final topic = hymn.topic.trim().isEmpty ? 'General' : hymn.topic.trim();
@@ -93,7 +91,7 @@ class HymnalScreen extends ConsumerWidget {
       entry.value.sort((a, b) => a.id.compareTo(b.id));
     }
 
-    final ordered = LinkedHashMap<String, List<Hymn>>();
+    final ordered = <String, List<Hymn>>{};
     for (final topic in _topicOrder) {
       if (groups.containsKey(topic) && groups[topic]!.isNotEmpty) {
         ordered[topic] = groups[topic]!;
@@ -111,11 +109,8 @@ class HymnalScreen extends ConsumerWidget {
     return ordered;
   }
 
-  LinkedHashMap<String, List<Hymn>> _groupEnglishHymnsByRange(
-    List<Hymn> hymns,
-  ) {
-    final LinkedHashMap<String, List<Hymn>> grouped =
-        LinkedHashMap<String, List<Hymn>>();
+  Map<String, List<Hymn>> _groupEnglishHymnsByRange(List<Hymn> hymns) {
+    final Map<String, List<Hymn>> grouped = <String, List<Hymn>>{};
 
     for (final range in _englishTopicRanges) {
       final bucket =
@@ -603,13 +598,12 @@ class HymnalScreen extends ConsumerWidget {
       );
     }
 
-    LinkedHashMap<String, List<Hymn>> grouped =
-        currentLanguage == HymnLanguage.english
+    Map<String, List<Hymn>> grouped = currentLanguage == HymnLanguage.english
         ? _groupEnglishHymnsByRange(hymns)
         : _groupHymnsByTopic(hymns);
 
     if (selectedTopic != 'All' && grouped.containsKey(selectedTopic)) {
-      final one = LinkedHashMap<String, List<Hymn>>();
+      final one = <String, List<Hymn>>{};
       one[selectedTopic] = grouped[selectedTopic]!;
       grouped = one;
     }

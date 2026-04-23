@@ -9,6 +9,8 @@ import 'devotional_reader_screen.dart'
     show DevotionalHighlight, DevotionalReaderScreen;
 import '../utils/global_devotional_search.dart';
 import '../widgets/app_ui.dart';
+import '../widgets/skeleton_loader.dart';
+import '../theme/app_theme.dart';
 
 // ✅ Local Model
 class DevotionalBook {
@@ -771,7 +773,10 @@ class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
             if (snapshot.connectionState == ConnectionState.waiting) {
               return const SizedBox(
                 height: 280,
-                child: Center(child: CircularProgressIndicator()),
+                child: AppSkeletonLoader(
+                  layout: SkeletonLayout.list,
+                  itemCount: 4,
+                ),
               );
             }
 
@@ -1175,35 +1180,36 @@ class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bgColor = isDark ? const Color(0xFF121212) : const Color(0xFFFBFBFD);
-    final textColor = isDark ? Colors.white : Colors.black87;
+    const appBlue = Color(0xFF06275C);
 
     return Scaffold(
       backgroundColor: bgColor,
       appBar: AppBar(
-        title: Text(
+        title: const Text(
           "Devotionals",
-          style: TextStyle(color: textColor, fontWeight: FontWeight.bold),
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
         ),
-        backgroundColor: bgColor,
+        backgroundColor: appBlue,
+        foregroundColor: Colors.white,
         elevation: 0,
         centerTitle: true,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: textColor),
+          icon: const Icon(Icons.arrow_back, color: Colors.white),
           onPressed: () => Navigator.pop(context),
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.highlight_outlined),
+            icon: const Icon(Icons.highlight_outlined, color: Colors.white),
             tooltip: "Highlights",
             onPressed: _showHighlightsSheet,
           ),
           IconButton(
-            icon: Icon(Icons.delete_sweep_rounded, color: textColor),
+            icon: const Icon(Icons.delete_sweep_rounded, color: Colors.white),
             tooltip: "Clear Downloads",
             onPressed: _clearAllDevotionalDownloads,
           ),
           IconButton(
-            icon: Icon(Icons.search, color: textColor),
+            icon: const Icon(Icons.search, color: Colors.white),
             onPressed: () => showSearch(
               context: context,
               delegate: GlobalDevotionalSearchDelegate(_books),
@@ -1212,7 +1218,7 @@ class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
         ],
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? const AppSkeletonLoader(layout: SkeletonLayout.cards, itemCount: 6)
           : _books.isEmpty
           ? Center(
               child: TextButton(
@@ -1269,7 +1275,7 @@ class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
           borderRadius: BorderRadius.circular(12),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.1),
+              color: Colors.black.withValues(alpha: 0.1),
               blurRadius: 8,
               offset: const Offset(0, 4),
             ),
@@ -1318,7 +1324,7 @@ class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
                         },
                         child: CircleAvatar(
                           radius: 18,
-                          backgroundColor: Colors.black.withOpacity(0.7),
+                          backgroundColor: Colors.black.withValues(alpha: 0.7),
                           child: isDownloading
                               ? Stack(
                                   alignment: Alignment.center,
@@ -1373,10 +1379,10 @@ class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
                           ),
                           decoration: BoxDecoration(
                             color: statusLabel == "Paused"
-                                ? Colors.orange.withOpacity(0.9)
+                                ? Colors.orange.withValues(alpha: 0.9)
                                 : (statusLabel == "Downloading"
-                                      ? Colors.teal.withOpacity(0.9)
-                                      : Colors.blueGrey.withOpacity(0.9)),
+                                      ? Colors.teal.withValues(alpha: 0.9)
+                                      : Colors.blueGrey.withValues(alpha: 0.9)),
                             borderRadius: BorderRadius.circular(10),
                           ),
                           child: Text(
@@ -1446,15 +1452,15 @@ class MonthSelectionScreen extends StatelessWidget {
 
     return Scaffold(
       backgroundColor: bgColor,
-      appBar: AppBar(
+      appBar: buildStandardAppBar(
+        context: context,
         title: Text(
           book.title,
-          style: TextStyle(color: textColor, fontSize: 18),
+          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
         ),
-        backgroundColor: bgColor,
-        elevation: 0,
+        backgroundColor: AppTokens.brandBlue,
+        foregroundColor: Colors.white,
         centerTitle: true,
-        iconTheme: IconThemeData(color: textColor),
       ),
       body: ListView.separated(
         padding: const EdgeInsets.all(16),

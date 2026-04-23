@@ -54,9 +54,9 @@ class _MissionQuarterlyLibraryScreenState
                 controller: _searchController,
                 autofocus: true,
                 style: const TextStyle(color: Colors.white),
-                decoration: InputDecoration(
+                decoration: const InputDecoration(
                   hintText: 'Search mission quarterlies...',
-                  hintStyle: const TextStyle(color: Colors.white70),
+                  hintStyle: TextStyle(color: Colors.white70),
                   border: InputBorder.none,
                 ),
                 onChanged: (value) =>
@@ -159,6 +159,56 @@ class _MissionQuarterlyLibraryScreenState
     }).toList();
   }
 
+  Widget _buildMissionSectionHeader(
+    BuildContext context, {
+    required String title,
+    required IconData icon,
+    required VoidCallback onSeeAll,
+  }) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final titleColor = colorScheme.primary;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppTokens.spaceLg,
+        vertical: AppTokens.spaceSm,
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 22, color: titleColor),
+          const SizedBox(width: AppTokens.spaceSm),
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w800,
+                color: titleColor,
+                letterSpacing: 0.7,
+                height: 1.25,
+              ),
+            ),
+          ),
+          TextButton.icon(
+            onPressed: onSeeAll,
+            style: TextButton.styleFrom(
+              foregroundColor: titleColor.withValues(alpha: 0.9),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            ),
+            iconAlignment: IconAlignment.end,
+            icon: const Icon(Icons.chevron_right, size: 18),
+            label: const Text(
+              'See All',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildSection(
     BuildContext context,
     String title,
@@ -170,7 +220,8 @@ class _MissionQuarterlyLibraryScreenState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        AppSectionHeader(
+        _buildMissionSectionHeader(
+          context,
           title: title,
           icon: icon,
           onSeeAll: () {
@@ -304,9 +355,9 @@ class _MissionQuarterlySectionScreenState
                 controller: _searchController,
                 autofocus: true,
                 style: const TextStyle(color: Colors.white),
-                decoration: InputDecoration(
+                decoration: const InputDecoration(
                   hintText: 'Search quarterlies...',
-                  hintStyle: const TextStyle(color: Colors.white70),
+                  hintStyle: TextStyle(color: Colors.white70),
                   border: InputBorder.none,
                 ),
                 onChanged: (value) =>

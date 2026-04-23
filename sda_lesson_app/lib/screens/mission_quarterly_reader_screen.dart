@@ -81,7 +81,7 @@ class _MissionQuarterlyReaderScreenState
 
               final topics = snapshot.data ?? const <MissionQuarterlyTopic>[];
               if (topics.isEmpty) {
-                return SizedBox(
+                return const SizedBox(
                   height: 220,
                   child: AppEmptyState(
                     icon: Icons.topic_outlined,

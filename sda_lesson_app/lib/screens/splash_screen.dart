@@ -13,6 +13,8 @@ class _SplashScreenState extends State<SplashScreen>
   late final AnimationController _controller;
   late final Animation<double> _logoReveal;
   late final Animation<double> _logoScale;
+  late final Animation<double> _logoOpacity;
+  late final Animation<double> _logoSlideY;
   late final Animation<double> _brandOpacity;
 
   @override
@@ -30,6 +32,16 @@ class _SplashScreenState extends State<SplashScreen>
       CurvedAnimation(
         parent: _controller,
         curve: const Interval(0.1, 0.75, curve: Curves.easeOutBack),
+      ),
+    );
+    _logoOpacity = CurvedAnimation(
+      parent: _controller,
+      curve: const Interval(0.0, 0.45, curve: Curves.easeOut),
+    );
+    _logoSlideY = Tween<double>(begin: 18.0, end: 0.0).animate(
+      CurvedAnimation(
+        parent: _controller,
+        curve: const Interval(0.05, 0.6, curve: Curves.easeOutCubic),
       ),
     );
     _brandOpacity = CurvedAnimation(
@@ -81,20 +93,26 @@ class _SplashScreenState extends State<SplashScreen>
                 return Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Transform.scale(
-                      scale: _logoScale.value,
-                      child: ClipRect(
-                        child: Align(
-                          alignment: Alignment.center,
-                          widthFactor: _logoReveal.value,
-                          child: Image.asset(
-                            'assets/logo.png',
-                            width: 170,
-                            height: 170,
-                            errorBuilder: (c, e, s) => const Icon(
-                              Icons.apps,
-                              size: 92,
-                              color: Colors.white,
+                    Opacity(
+                      opacity: _logoOpacity.value,
+                      child: Transform.translate(
+                        offset: Offset(0, _logoSlideY.value),
+                        child: Transform.scale(
+                          scale: _logoScale.value,
+                          child: ClipRect(
+                            child: Align(
+                              alignment: Alignment.center,
+                              widthFactor: _logoReveal.value,
+                              child: Image.asset(
+                                'assets/logo.png',
+                                width: 170,
+                                height: 170,
+                                errorBuilder: (c, e, s) => const Icon(
+                                  Icons.apps,
+                                  size: 92,
+                                  color: Colors.white,
+                                ),
+                              ),
                             ),
                           ),
                         ),

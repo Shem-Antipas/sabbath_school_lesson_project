@@ -15,6 +15,7 @@ import '../services/highlight_sync_service.dart';
 import '../services/tts_voice_service.dart';
 import '../utils/bible_reference_parser.dart';
 import '../widgets/app_ui.dart';
+import '../widgets/skeleton_loader.dart';
 import 'reader_screen.dart' show BibleVerseSheet;
 
 // --- DATA MODELS ---
@@ -830,8 +831,9 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
         if (_itemScrollController.isAttached) {
           _itemScrollController.jumpTo(index: index);
           timer.cancel();
-        } else if (timer.tick > 20)
+        } else if (timer.tick > 20) {
           timer.cancel();
+        }
       });
     }
   }
@@ -1098,7 +1100,6 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     int itemIndex,
     TextSelection selection,
     String colorHex,
-    String sourceText,
   ) async {
     if (!selection.isValid || selection.isCollapsed) return;
     _userHighlights.removeWhere(
@@ -1109,29 +1110,15 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
           h.endOffset > selection.start,
     );
 
-    final selectedText = sourceText
-        .substring(
-          selection.start.clamp(0, sourceText.length) as int,
-          selection.end.clamp(0, sourceText.length) as int,
-        )
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
-    final previewText = selectedText.isNotEmpty
-        ? selectedText.split('\n').first.trim()
-        : sourceText
-            .replaceAll(RegExp(r'\s+'), ' ')
-            .trim()
-            .split('\n')
-            .first
-            .trim();
-
     final newHighlight = UserHighlight(
       chapterIndex: _currentChapterIndex,
       itemIndex: itemIndex,
       startOffset: selection.start,
       endOffset: selection.end,
       colorHex: colorHex,
-      previewText: previewText,
+      previewText: _currentViewItems[itemIndex].text
+          .substring(selection.start, selection.end)
+          .trim(),
     );
 
     setState(() {
@@ -1174,18 +1161,6 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       jsonString: jsonString,
       localKey: 'highlights_${widget.bookMeta.id}',
     );
-  }
-
-  String _highlightPreview(UserHighlight highlight) {
-    final preview = highlight.previewText.trim();
-    if (preview.isNotEmpty) return preview;
-    if (highlight.itemIndex >= 0 && highlight.itemIndex < _currentViewItems.length) {
-      final raw = _currentViewItems[highlight.itemIndex].text.trim();
-      if (raw.isNotEmpty) {
-        return raw.replaceAll(RegExp(r'\s+'), ' ').split('\n').first.trim();
-      }
-    }
-    return "Chapter ${highlight.chapterIndex + 1}";
   }
 
   Future<void> _removeHighlight(UserHighlight highlight) async {
@@ -1243,7 +1218,7 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       context: context,
       builder: (context) {
         if (myHighlights.isEmpty) {
-          return SafeArea(
+          return const SafeArea(
             child: SizedBox(
               height: 280,
               child: AppEmptyState(
@@ -1295,7 +1270,7 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
                               : Colors.orange.shade700,
                         ),
                         title: Text(
-                          _highlightPreview(highlight),
+                          "Item ${highlight.itemIndex + 1}",
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -1400,7 +1375,10 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       endDrawer: _buildDrawer(appBarColor),
       bottomSheet: _showAudioPlayer ? _buildMiniPlayer(isDark) : null,
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? const AppSkeletonLoader(
+              layout: SkeletonLayout.reader,
+              itemCount: 10,
+            )
           : Stack(
               children: [
                 ScrollablePositionedList.builder(
@@ -1603,35 +1581,30 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
                   "0xFF81C784",
                   Colors.green.shade300,
                   editableTextState,
-                  item.text,
                 ),
                 _buildColorButton(
                   index,
                   "0xFFFFF59D",
                   Colors.yellow.shade200,
                   editableTextState,
-                  item.text,
                 ),
                 _buildColorButton(
                   index,
                   "0xFFFFB74D",
                   Colors.orange.shade300,
                   editableTextState,
-                  item.text,
                 ),
                 _buildColorButton(
                   index,
                   "0xFFF06292",
                   Colors.pink.shade300,
                   editableTextState,
-                  item.text,
                 ),
                 _buildColorButton(
                   index,
                   "0xFF64B5F6",
                   Colors.blue.shade300,
                   editableTextState,
-                  item.text,
                 ),
                 TextSelectionToolbarTextButton(
                   padding: const EdgeInsets.all(12.0),
@@ -1694,12 +1667,11 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     String hex,
     Color color,
     EditableTextState state,
-    String sourceText,
   ) {
     return InkWell(
       onTap: () {
         if (_currentSelection != null && _focusedItemIndex == index) {
-          _addUserHighlight(index, _currentSelection!, hex, sourceText);
+          _addUserHighlight(index, _currentSelection!, hex);
           state.hideToolbar();
         }
       },

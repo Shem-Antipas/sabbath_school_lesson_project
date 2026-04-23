@@ -328,7 +328,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       context: context,
       builder: (context) {
         if (_lessonHighlights.isEmpty) {
-          return SafeArea(
+          return const SafeArea(
             child: SizedBox(
               height: 280,
               child: AppEmptyState(
@@ -1013,6 +1013,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     return '$dayName • $normalized';
   }
 
+  Color _quarterlyMetaColor(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return isDark ? const Color(0xFF8FD0FF) : const Color(0xFF355C9A);
+  }
+
   bool _isSupplementaryResourceTitle(String title) {
     final t = title.trim().toLowerCase();
     if (t.isEmpty) return false;
@@ -1540,9 +1545,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                               ).toUpperCase(),
                               style: TextStyle(
                                 fontWeight: FontWeight.bold,
-                                color: isDark
-                                    ? Colors.grey[400]
-                                    : Colors.blueGrey,
+                                color: _quarterlyMetaColor(context),
                                 letterSpacing: 1.2,
                               ),
                             ),
@@ -2147,6 +2150,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                 final reader.Day day = daysList[index];
                 final bool isSelected = index == activeIndex;
                 final bool isHighlighted = highlightedIndex == index;
+                final metaColor = _quarterlyMetaColor(context);
                 return ListTile(
                   selected: isSelected || isHighlighted,
                   selectedTileColor: isHighlighted ? selectedColor : null,
@@ -2154,7 +2158,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                     "${index + 1}",
                     style: TextStyle(
                       color: isSelected || isHighlighted
-                          ? Colors.blue
+                          ? metaColor
                           : Colors.grey,
                       fontWeight: FontWeight.bold,
                     ),
@@ -2166,16 +2170,22 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                           ? FontWeight.bold
                           : FontWeight.normal,
                       color: (isSelected || isHighlighted)
-                          ? Colors.blue
+                          ? metaColor
                           : textColor,
                     ),
                   ),
                   subtitle:
                       _buildDayMetaText(day, index, daysList.length).isEmpty
                       ? null
-                      : Text(_buildDayMetaText(day, index, daysList.length)),
+                      : Text(
+                          _buildDayMetaText(day, index, daysList.length),
+                          style: TextStyle(
+                            color: metaColor.withValues(alpha: 0.9),
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
                   trailing: isHighlighted
-                      ? const Icon(Icons.star, color: Colors.blue)
+                      ? Icon(Icons.star, color: metaColor)
                       : null,
                   onTap: () {
                     if (isDrawer) Navigator.pop(context);
@@ -2639,21 +2649,28 @@ class _BibleVerseSheetState extends State<BibleVerseSheet> {
 
   BibleVersion _resolveVersion(String version) {
     final normalized = version.trim().toLowerCase();
-    for (final candidate in BibleVersion.values) {
-      if (candidate.name.toLowerCase() == normalized ||
-          candidate.label.toLowerCase() == normalized ||
-          candidate.label.toLowerCase().contains(normalized)) {
-        return candidate;
-      }
-    }
     if (normalized.contains('suv') || normalized.contains('swahili')) {
       return BibleVersion.suv;
     }
     if (normalized.contains('luo') || normalized.contains('dholuo')) {
       return BibleVersion.luo;
     }
-    if (normalized.contains('kjv')) return BibleVersion.kjv;
-    if (normalized.contains('nkjv')) return BibleVersion.nkjv;
+    if (normalized.contains('new king james') ||
+        normalized.contains('nkjv') ||
+        normalized == 'new king james version') {
+      return BibleVersion.nkjv;
+    }
+    if (normalized.contains('king james') ||
+        normalized == 'kjv' ||
+        normalized == 'king james version') {
+      return BibleVersion.kjv;
+    }
+    for (final candidate in BibleVersion.values) {
+      if (candidate.name.toLowerCase() == normalized ||
+          candidate.label.toLowerCase() == normalized) {
+        return candidate;
+      }
+    }
     return BibleVersion.nkjv;
   }
 

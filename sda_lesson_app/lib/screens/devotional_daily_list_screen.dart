@@ -5,6 +5,7 @@ import 'devotional_reader_screen.dart';
 import '../utils/local_devotional_search.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/skeleton_loader.dart';
+import '../theme/app_theme.dart';
 
 class DevotionalDailyListScreen extends ConsumerWidget {
   final String bookId;
@@ -34,8 +35,8 @@ class DevotionalDailyListScreen extends ConsumerWidget {
       appBar: buildStandardAppBar(
         context: context,
         title: Text("$monthName - $bookTitle"),
-        backgroundColor: Theme.of(context).appBarTheme.backgroundColor,
-        foregroundColor: Theme.of(context).appBarTheme.foregroundColor,
+        backgroundColor: AppTokens.brandBlue,
+        foregroundColor: Colors.white,
         actions: [
           asyncData.when(
             data: (allReadings) => IconButton(

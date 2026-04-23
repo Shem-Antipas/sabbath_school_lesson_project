@@ -808,7 +808,7 @@ class _DevotionalReaderScreenState
       context: context,
       builder: (context) {
         if (bookHighlights.isEmpty) {
-          return SafeArea(
+          return const SafeArea(
             child: SizedBox(
               height: 280,
               child: AppEmptyState(

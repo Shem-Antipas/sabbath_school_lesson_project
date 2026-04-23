@@ -388,7 +388,7 @@ class _QuarterlySection extends StatelessWidget {
               : null,
         ),
         SizedBox(
-          height: 258,
+          height: 252,
           child: ListView.separated(
             padding: const EdgeInsets.symmetric(horizontal: AppTokens.spaceLg),
             scrollDirection: Axis.horizontal,
@@ -403,7 +403,7 @@ class _QuarterlySection extends StatelessWidget {
             },
           ),
         ),
-        const SizedBox(height: AppTokens.spaceLg),
+        const SizedBox(height: AppTokens.spaceXs),
       ],
     );
   }
@@ -477,15 +477,18 @@ class QuarterlyCard extends StatelessWidget {
             ),
           );
         },
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            height: 176,
-            child: Container(
-              decoration: BoxDecoration(
-                borderRadius: borderRadius,
-                boxShadow: [
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: double.infinity,
+              height: 192,
+              child: Container(
+                width: double.infinity,
+                decoration: BoxDecoration(
+                  borderRadius: borderRadius,
+                  boxShadow: [
                     BoxShadow(
                       color: Colors.black.withValues(
                         alpha: isDark ? 0.26 : 0.09,
@@ -497,6 +500,8 @@ class QuarterlyCard extends StatelessWidget {
                 ),
                 child: AppNetworkCoverImage(
                   imageUrl: item.fullCoverUrl,
+                  fit: BoxFit.cover,
+                  alignment: Alignment.centerLeft,
                   borderRadius: borderRadius,
                   fallback: Container(
                     color: isDark ? Colors.grey[900] : Colors.grey[200],
@@ -505,7 +510,7 @@ class QuarterlyCard extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 6),
             Text(
               item.title,
               maxLines: 2,
@@ -514,13 +519,15 @@ class QuarterlyCard extends StatelessWidget {
                 fontWeight: FontWeight.w700,
                 fontSize: 15,
                 color: titleColor,
-                height: 1.2,
+                height: 1.08,
               ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 1),
             Text(
               item.humanDate,
-              style: TextStyle(color: subtitleColor, fontSize: 12),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: subtitleColor, fontSize: 12, height: 1.1),
             ),
           ],
         ),

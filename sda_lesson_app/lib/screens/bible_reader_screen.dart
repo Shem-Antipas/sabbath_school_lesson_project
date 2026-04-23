@@ -9,6 +9,7 @@ import '../providers/bible_provider.dart';
 import '../services/tts_voice_service.dart';
 import '../widgets/vertical_reading_progress_bar.dart';
 import '../widgets/app_ui.dart';
+import '../widgets/skeleton_loader.dart';
 import '../theme/app_theme.dart';
 
 class BibleReaderScreen extends ConsumerStatefulWidget {
@@ -571,6 +572,9 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final backgroundColor = isDark ? const Color(0xFF121212) : Colors.white;
     final textColor = isDark ? Colors.white : Colors.black;
+    final verseNumberColor = isDark
+        ? const Color(0xFF86D3FF)
+        : AppTokens.brandBlue;
     final selectionColor = isDark
         ? Colors.orange.withValues(alpha: 0.3)
         : const Color(0xFFFFE0B2);
@@ -684,7 +688,10 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
         future: _versesFuture,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+            return const AppSkeletonLoader(
+              layout: SkeletonLayout.reader,
+              itemCount: 12,
+            );
           }
           if (snapshot.hasError || !snapshot.hasData) {
             return Center(
@@ -788,7 +795,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
                                   "$verseNum ",
                                   style: TextStyle(
                                     fontSize: _fontSize * 0.6,
-                                    color: AppTokens.brandBlue,
+                                    color: verseNumberColor,
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
@@ -905,7 +912,7 @@ class _QuickNavContentState extends State<_QuickNavContent> {
           ),
         ),
         if (_isLoadingVerses)
-          LinearProgressIndicator(color: AppTokens.brandBlue),
+          const LinearProgressIndicator(color: AppTokens.brandBlue),
         const Divider(height: 1),
         Expanded(child: _buildBody(isDark)),
       ],
@@ -929,7 +936,10 @@ class _QuickNavContentState extends State<_QuickNavContent> {
       future: _booksFuture,
       builder: (context, snapshot) {
         if (!snapshot.hasData) {
-          return const Center(child: CircularProgressIndicator());
+          return const AppSkeletonLoader(
+            layout: SkeletonLayout.reader,
+            itemCount: 10,
+          );
         }
         final books = snapshot.data!;
         return ListView.builder(

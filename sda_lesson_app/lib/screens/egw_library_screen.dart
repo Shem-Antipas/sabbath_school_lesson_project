@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../providers/favorites_provider.dart';
-import '../providers/theme_provider.dart';
 import '../models/book_meta.dart';
 import '../services/egw_api_service.dart'; // ✅ Uses the new API Service
 import '../services/highlight_sync_service.dart';
@@ -13,6 +12,7 @@ import '../services/analytics_service.dart';
 import 'egw_book_detail_screen.dart';
 import 'egw_toc_screen.dart';
 import '../widgets/app_ui.dart';
+import '../widgets/skeleton_loader.dart';
 
 // --- PROVIDER FOR FILTERING ---
 final showFavoritesOnlyProvider = StateProvider<bool>((ref) => false);
@@ -159,7 +159,9 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
         if (decoded is! List) continue;
         for (final item in decoded) {
           if (item is! Map) continue;
-          final highlight = UserHighlight.fromJson(Map<String, dynamic>.from(item));
+          final highlight = UserHighlight.fromJson(
+            Map<String, dynamic>.from(item),
+          );
           entries.add(_LibraryHighlightEntry(book: book, highlight: highlight));
         }
       } catch (_) {
@@ -169,7 +171,9 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
     entries.sort((a, b) {
       final bookCmp = a.book.title.compareTo(b.book.title);
       if (bookCmp != 0) return bookCmp;
-      final chapterCmp = a.highlight.chapterIndex.compareTo(b.highlight.chapterIndex);
+      final chapterCmp = a.highlight.chapterIndex.compareTo(
+        b.highlight.chapterIndex,
+      );
       if (chapterCmp != 0) return chapterCmp;
       return a.highlight.itemIndex.compareTo(b.highlight.itemIndex);
     });
@@ -200,7 +204,10 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
             if (snapshot.connectionState == ConnectionState.waiting) {
               return const SizedBox(
                 height: 280,
-                child: Center(child: CircularProgressIndicator()),
+                child: AppSkeletonLoader(
+                  layout: SkeletonLayout.list,
+                  itemCount: 4,
+                ),
               );
             }
 
@@ -235,8 +242,10 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
                     const SizedBox(height: 12),
                     const Text(
                       "EGW Highlights",
-                      style:
-                          TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                      ),
                     ),
                     const Divider(height: 20),
                     Expanded(
@@ -802,11 +811,7 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final themeMode = ref.watch(themeProvider);
-    final isDark =
-        themeMode == ThemeMode.dark ||
-        (themeMode == ThemeMode.system &&
-            MediaQuery.of(context).platformBrightness == Brightness.dark);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final favorites = ref.watch(favoritesProvider);
     final showOnlyFavorites = ref.watch(showFavoritesOnlyProvider);
@@ -848,15 +853,15 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
               : null,
 
           actions: [
-          IconButton(
-            icon: const Icon(Icons.highlight_outlined),
-            tooltip: "Highlights",
-            onPressed: _showHighlightsSheet,
-          ),
-          IconButton(
-            icon: const Icon(Icons.delete_sweep_outlined),
-            tooltip: "Delete All Downloads",
-            onPressed: _deleteAllEgwDownloads,
+            IconButton(
+              icon: const Icon(Icons.highlight_outlined),
+              tooltip: "Highlights",
+              onPressed: _showHighlightsSheet,
+            ),
+            IconButton(
+              icon: const Icon(Icons.delete_sweep_outlined),
+              tooltip: "Delete All Downloads",
+              onPressed: _deleteAllEgwDownloads,
             ),
             IconButton(
               icon: Icon(
@@ -868,14 +873,6 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
                       !showOnlyFavorites,
             ),
             IconButton(
-              icon: Icon(isDark ? Icons.light_mode : Icons.dark_mode),
-              tooltip: "Toggle Theme",
-              onPressed: () {
-                final newTheme = isDark ? ThemeMode.light : ThemeMode.dark;
-                ref.read(themeProvider.notifier).setTheme(newTheme);
-              },
-            ),
-            IconButton(
               icon: const Icon(Icons.search),
               onPressed: () => showSearch(
                 context: context,
@@ -885,7 +882,10 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
           ],
         ),
         body: _isLoading
-            ? const Center(child: CircularProgressIndicator())
+            ? const AppSkeletonLoader(
+                layout: SkeletonLayout.cards,
+                itemCount: 6,
+              )
             : Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 1200),
@@ -1181,7 +1181,10 @@ class EGWSearchDelegate extends SearchDelegate {
       future: _searchAllBooks(query),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(child: CircularProgressIndicator());
+          return const AppSkeletonLoader(
+            layout: SkeletonLayout.list,
+            itemCount: 8,
+          );
         }
 
         if (!snapshot.hasData || snapshot.data!.isEmpty) {

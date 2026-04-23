@@ -6,6 +6,7 @@ import '../utils/bible_sort_helper.dart'; // ✅ 1. Import the Helper
 import 'bible_reader_screen.dart';
 import 'bible_chapter_screen.dart';
 import '../widgets/app_ui.dart';
+import '../widgets/skeleton_loader.dart';
 import '../theme/app_theme.dart';
 
 class BibleScreen extends ConsumerStatefulWidget {
@@ -129,7 +130,7 @@ class _BibleScreenState extends ConsumerState<BibleScreen> {
     final backgroundColor = isDark
         ? const Color(0xFF121212)
         : const Color(0xFFF7F4F2);
-    final activeColor = AppTokens.brandBlue;
+    const activeColor = AppTokens.brandBlue;
     final Color inactiveColor = isDark
         ? (Colors.grey[800] ?? Colors.grey)
         : (Colors.grey[300] ?? Colors.grey);
@@ -213,7 +214,10 @@ class _BibleScreenState extends ConsumerState<BibleScreen> {
               future: _booksFuture,
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const Center(child: CircularProgressIndicator());
+                  return const AppSkeletonLoader(
+                    layout: SkeletonLayout.list,
+                    itemCount: 10,
+                  );
                 }
                 if (snapshot.hasError) {
                   return Center(child: Text("Error: ${snapshot.error}"));
@@ -468,7 +472,7 @@ class _SearchResultsViewState extends State<_SearchResultsView> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final activeColor = AppTokens.brandBlue;
+    const activeColor = AppTokens.brandBlue;
     final inactiveColor = isDark ? Colors.grey[800] : Colors.grey[200];
     final textColor = isDark ? Colors.white : Colors.black;
 
@@ -519,7 +523,10 @@ class _SearchResultsViewState extends State<_SearchResultsView> {
             ),
             builder: (context, snapshot) {
               if (snapshot.connectionState == ConnectionState.waiting) {
-                return const Center(child: CircularProgressIndicator());
+                return const AppSkeletonLoader(
+                  layout: SkeletonLayout.list,
+                  itemCount: 8,
+                );
               }
               if (!snapshot.hasData || snapshot.data!.isEmpty) {
                 return Center(

@@ -219,6 +219,7 @@ class AppNetworkCoverImage extends StatelessWidget {
   final String imageUrl;
   final BorderRadius borderRadius;
   final BoxFit fit;
+  final Alignment alignment;
   final Widget? fallback;
 
   const AppNetworkCoverImage({
@@ -228,6 +229,7 @@ class AppNetworkCoverImage extends StatelessWidget {
       Radius.circular(AppTokens.radiusMd),
     ),
     this.fit = BoxFit.cover,
+    this.alignment = Alignment.center,
     this.fallback,
   });
 
@@ -248,6 +250,7 @@ class AppNetworkCoverImage extends StatelessWidget {
       child: CachedNetworkImage(
         imageUrl: imageUrl,
         fit: fit,
+        alignment: alignment,
         memCacheHeight: 1400,
         fadeInDuration: const Duration(milliseconds: 220),
         placeholderFadeInDuration: const Duration(milliseconds: 120),
