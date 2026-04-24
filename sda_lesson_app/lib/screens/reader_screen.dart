@@ -101,11 +101,13 @@ final specificDayContentProvider =
 class ReaderScreen extends ConsumerStatefulWidget {
   final String lessonIndex;
   final String lessonTitle;
+  final String? initialHighlightedText;
 
   const ReaderScreen({
     super.key,
     required this.lessonIndex,
     required this.lessonTitle,
+    this.initialHighlightedText,
   });
 
   @override
@@ -118,6 +120,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   final ValueNotifier<double> _readingProgressNotifier = ValueNotifier(0.0);
   String? _lastProgressKey;
   String? _selectedLessonText;
+  String? _focusedLessonHighlightText;
   List<String> _lessonHighlights = <String>[];
   int? _highlightedDayIndex;
 
@@ -137,6 +140,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   @override
   void initState() {
     super.initState();
+    _focusedLessonHighlightText = widget.initialHighlightedText?.trim();
     _initTts();
     _loadLessonHighlights();
     _loadHighlightedDay();
@@ -322,6 +326,14 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     await _saveLessonHighlights();
   }
 
+  void _focusLessonHighlight(String text) {
+    final cleaned = text.trim();
+    if (cleaned.isEmpty) return;
+    setState(() {
+      _focusedLessonHighlightText = cleaned;
+    });
+  }
+
   void _showLessonHighlightManager() {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     showAppBottomSheet(
@@ -369,6 +381,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                     itemBuilder: (context, index) {
                       final text = _lessonHighlights[index];
                       return ListTile(
+                        onTap: () {
+                          Navigator.pop(context);
+                          _focusLessonHighlight(text);
+                        },
                         leading: Icon(
                           Icons.highlight,
                           color: isDark
@@ -465,6 +481,71 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       });
     }
     return result;
+  }
+
+  Widget _buildFocusedLessonHighlightBanner(bool isDark) {
+    final text = _focusedLessonHighlightText?.trim();
+    if (text == null || text.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    final backgroundColor = isDark
+        ? const Color(0xFFFDE68A).withValues(alpha: 0.22)
+        : const Color(0xFFFFF3B0);
+    final borderColor = isDark
+        ? const Color(0xFFFDE68A).withValues(alpha: 0.55)
+        : const Color(0xFFE0B84A);
+    final foregroundColor = isDark ? Colors.white : const Color(0xFF5E4700);
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: borderColor),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.highlight_rounded, color: foregroundColor, size: 18),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Saved highlight',
+                  style: TextStyle(
+                    color: foregroundColor,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 12,
+                    letterSpacing: 0.3,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  text,
+                  style: TextStyle(
+                    color: foregroundColor,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            icon: Icon(Icons.close_rounded, color: foregroundColor, size: 18),
+            onPressed: () {
+              setState(() {
+                _focusedLessonHighlightText = null;
+              });
+            },
+          ),
+        ],
+      ),
+    );
   }
 
   void _showHighlightDaySheet(
@@ -1550,6 +1631,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                               ),
                             ),
                           const SizedBox(height: 20),
+                          _buildFocusedLessonHighlightBanner(isDark),
                           // The actual lesson text rendered from HTML
                           HtmlWidget(
                             content.isEmpty

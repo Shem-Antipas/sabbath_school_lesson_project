@@ -11,27 +11,28 @@ class RegisterScreen extends StatefulWidget {
 }
 
 class _RegisterScreenState extends State<RegisterScreen> {
-  final _formKey = GlobalKey<FormState>(); 
+  final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
-  
+
   bool _isPasswordVisible = false;
-  bool _isLoading = false; 
+  bool _isLoading = false;
 
   // --- GOOGLE SIGN IN LOGIC ---
   Future<void> _signInWithGoogle() async {
     setState(() => _isLoading = true);
-    
+
     try {
       final GoogleSignInAccount? googleUser = await GoogleSignIn().signIn();
-      
+
       if (googleUser == null) {
         setState(() => _isLoading = false);
         return;
       }
 
-      final GoogleSignInAuthentication googleAuth = await googleUser.authentication;
+      final GoogleSignInAuthentication googleAuth =
+          await googleUser.authentication;
       final AuthCredential credential = GoogleAuthProvider.credential(
         accessToken: googleAuth.accessToken,
         idToken: googleAuth.idToken,
@@ -43,19 +44,20 @@ class _RegisterScreenState extends State<RegisterScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text("Signed in with Google successfully!")),
         );
-        Navigator.of(context).popUntil((route) => route.isFirst); 
+        Navigator.of(context).pop(true);
       }
     } catch (e) {
       // ✅ FIX: Suppress "PigeonUserDetails" error on success
-      if (e.toString().contains("PigeonUserDetails") || e.toString().contains("List<Object?>")) {
-         if (mounted) Navigator.of(context).popUntil((route) => route.isFirst);
-         return;
+      if (e.toString().contains("PigeonUserDetails") ||
+          e.toString().contains("List<Object?>")) {
+        if (mounted) Navigator.of(context).pop(true);
+        return;
       }
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text("Google Sign-In Failed: $e")),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text("Google Sign-In Failed: $e")));
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -69,15 +71,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
       try {
         // 1. Create User in Firebase
-        final credential = await FirebaseAuth.instance.createUserWithEmailAndPassword(
-          email: _emailController.text.trim(),
-          password: _passwordController.text.trim(),
-        );
+        final credential = await FirebaseAuth.instance
+            .createUserWithEmailAndPassword(
+              email: _emailController.text.trim(),
+              password: _passwordController.text.trim(),
+            );
 
         // 2. Update Display Name & Send Verification
         if (credential.user != null) {
           await credential.user!.updateDisplayName(_nameController.text.trim());
-          
+
           // ✅ NEW: Send Email Verification automatically
           if (!credential.user!.emailVerified) {
             await credential.user!.sendEmailVerification();
@@ -90,12 +93,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
               // ✅ Updated Message
-              content: Text("Account created! Please check your email to verify."),
+              content: Text(
+                "Account created! Please check your email to verify.",
+              ),
               backgroundColor: Colors.green,
               duration: Duration(seconds: 5),
             ),
           );
-          Navigator.pop(context);
+          Navigator.pop(context, true);
         }
       } on FirebaseAuthException catch (e) {
         String message = "Registration failed";
@@ -109,24 +114,22 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(message),
-              backgroundColor: Colors.redAccent,
-            ),
+            SnackBar(content: Text(message), backgroundColor: Colors.redAccent),
           );
         }
       } catch (e) {
         // ✅ FIX: Check for the specific Pigeon error and treat it as success if backend worked
-        if (e.toString().contains("List<Object?>") || e.toString().contains("PigeonUserDetails")) {
-           if (mounted) {
-             ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text("Account created! Please verify your email."), 
-                  backgroundColor: Colors.green
-                ),
-             );
-             Navigator.pop(context);
-           }
+        if (e.toString().contains("List<Object?>") ||
+            e.toString().contains("PigeonUserDetails")) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text("Account created! Please verify your email."),
+                backgroundColor: Colors.green,
+              ),
+            );
+            Navigator.pop(context, true);
+          }
         } else {
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
@@ -191,7 +194,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   label: "Sign up with Google",
                   color: Colors.red,
                   borderColor: Colors.grey[300]!,
-                  onTap: _signInWithGoogle, 
+                  onTap: _signInWithGoogle,
                 ),
                 const SizedBox(height: 16),
                 _buildSocialButton(
@@ -210,7 +213,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     const Expanded(child: Divider()),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: Text("OR", style: TextStyle(color: Colors.grey[500])),
+                      child: Text(
+                        "OR",
+                        style: TextStyle(color: Colors.grey[500]),
+                      ),
                     ),
                     const Expanded(child: Divider()),
                   ],
@@ -222,20 +228,29 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 TextFormField(
                   controller: _nameController,
                   style: TextStyle(color: textColor),
-                  validator: (value) => (value == null || value.length < 2) ? 'Please enter a valid name' : null,
-                  decoration: _inputDecoration("Full Name", Icons.person_outline),
+                  validator: (value) => (value == null || value.length < 2)
+                      ? 'Please enter a valid name'
+                      : null,
+                  decoration: _inputDecoration(
+                    "Full Name",
+                    Icons.person_outline,
+                  ),
                 ),
                 const SizedBox(height: 16),
-                
+
                 // Email Field with Strict Regex
                 TextFormField(
                   controller: _emailController,
                   style: TextStyle(color: textColor),
                   keyboardType: TextInputType.emailAddress,
                   validator: (value) {
-                    if (value == null || value.isEmpty) return 'Please enter an email';
+                    if (value == null || value.isEmpty) {
+                      return 'Please enter an email';
+                    }
                     // Strict Regex for Email
-                    final emailRegex = RegExp(r"^[a-zA-Z0-9.a-zA-Z0-9.!#$%&'*+-/=?^_`{|}~]+@[a-zA-Z0-9]+\.[a-zA-Z]+");
+                    final emailRegex = RegExp(
+                      r"^[a-zA-Z0-9.a-zA-Z0-9.!#$%&'*+-/=?^_`{|}~]+@[a-zA-Z0-9]+\.[a-zA-Z]+",
+                    );
                     if (!emailRegex.hasMatch(value)) {
                       return 'Enter a valid email address';
                     }
@@ -244,22 +259,36 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   decoration: _inputDecoration("Email", Icons.email_outlined),
                 ),
                 const SizedBox(height: 16),
-                
+
                 // Password Field
                 TextFormField(
                   controller: _passwordController,
                   obscureText: !_isPasswordVisible,
                   style: TextStyle(color: textColor),
-                  validator: (value) => (value == null || value.length < 6) ? 'Password must be at least 6 chars' : null,
+                  validator: (value) => (value == null || value.length < 6)
+                      ? 'Password must be at least 6 chars'
+                      : null,
                   decoration: InputDecoration(
                     labelText: "Password",
                     labelStyle: TextStyle(color: Colors.grey[600]),
-                    prefixIcon: Icon(Icons.lock_outline, color: Colors.grey[600]),
-                    suffixIcon: IconButton(
-                      icon: Icon(_isPasswordVisible ? Icons.visibility : Icons.visibility_off, color: Colors.grey[600]),
-                      onPressed: () => setState(() => _isPasswordVisible = !_isPasswordVisible),
+                    prefixIcon: Icon(
+                      Icons.lock_outline,
+                      color: Colors.grey[600],
                     ),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        _isPasswordVisible
+                            ? Icons.visibility
+                            : Icons.visibility_off,
+                        color: Colors.grey[600],
+                      ),
+                      onPressed: () => setState(
+                        () => _isPasswordVisible = !_isPasswordVisible,
+                      ),
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                       borderSide: BorderSide(color: Colors.grey[400]!),
@@ -277,16 +306,31 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF06275C),
                       foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
-                    child: _isLoading 
-                      ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                      : const Text("Sign Up", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                    child: _isLoading
+                        ? const SizedBox(
+                            height: 20,
+                            width: 20,
+                            child: CircularProgressIndicator(
+                              color: Colors.white,
+                              strokeWidth: 2,
+                            ),
+                          )
+                        : const Text(
+                            "Sign Up",
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
                   ),
                 ),
-                
+
                 const SizedBox(height: 20),
-                
+
                 // --- BACK TO LOGIN ---
                 Center(
                   child: TextButton(
@@ -298,7 +342,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         children: [
                           TextSpan(
                             text: "Log In",
-                            style: TextStyle(color: textColor, fontWeight: FontWeight.bold),
+                            style: TextStyle(
+                              color: textColor,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ],
                       ),
@@ -350,9 +397,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
             Text(
               label,
               style: TextStyle(
-                fontWeight: FontWeight.w600, 
+                fontWeight: FontWeight.w600,
                 fontSize: 16,
-                color: Theme.of(context).brightness == Brightness.dark ? Colors.white : Colors.black87,
+                color: Theme.of(context).brightness == Brightness.dark
+                    ? Colors.white
+                    : Colors.black87,
               ),
             ),
           ],

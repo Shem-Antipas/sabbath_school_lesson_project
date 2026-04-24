@@ -1606,6 +1606,18 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
                   Colors.blue.shade300,
                   editableTextState,
                 ),
+                _buildColorButton(
+                  index,
+                  "0xFF9575CD",
+                  Colors.deepPurple.shade300,
+                  editableTextState,
+                ),
+                _buildColorButton(
+                  index,
+                  "0xFF4DB6AC",
+                  Colors.teal.shade300,
+                  editableTextState,
+                ),
                 TextSelectionToolbarTextButton(
                   padding: const EdgeInsets.all(12.0),
                   onPressed: () {

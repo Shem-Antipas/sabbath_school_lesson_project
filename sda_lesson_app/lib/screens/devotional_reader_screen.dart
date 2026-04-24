@@ -1543,6 +1543,20 @@ class _DevotionalReaderScreenState
                                                   editableTextState,
                                                   paraText,
                                                 ),
+                                                _buildColorButton(
+                                                  paraIndex,
+                                                  "0xFF9575CD",
+                                                  Colors.deepPurple,
+                                                  editableTextState,
+                                                  paraText,
+                                                ),
+                                                _buildColorButton(
+                                                  paraIndex,
+                                                  "0xFF4DB6AC",
+                                                  Colors.teal,
+                                                  editableTextState,
+                                                  paraText,
+                                                ),
                                                 TextSelectionToolbarTextButton(
                                                   padding: const EdgeInsets.all(
                                                     12.0,

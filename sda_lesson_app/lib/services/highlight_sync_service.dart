@@ -14,6 +14,36 @@ class HighlightSyncService {
     return 'users/$uid/highlights/$safeType/$safeId.json';
   }
 
+  static String _cloudDirectory(String resourceType) {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || uid.isEmpty) return '';
+
+    final safeType = Uri.encodeComponent(resourceType);
+    return 'users/$uid/highlights/$safeType';
+  }
+
+  static Future<List<String>> listCloudResourceIds(String resourceType) async {
+    final path = _cloudDirectory(resourceType);
+    if (path.isEmpty) return <String>[];
+
+    try {
+      final result = await FirebaseStorage.instance.ref(path).listAll();
+      return result.items
+          .map((item) {
+            final name = item.name;
+            final withoutJson = name.endsWith('.json')
+                ? name.substring(0, name.length - 5)
+                : name;
+            return Uri.decodeComponent(withoutJson);
+          })
+          .where((id) => id.trim().isNotEmpty)
+          .toSet()
+          .toList();
+    } catch (_) {
+      return <String>[];
+    }
+  }
+
   static Future<String?> loadJson({
     required String resourceType,
     required String resourceId,

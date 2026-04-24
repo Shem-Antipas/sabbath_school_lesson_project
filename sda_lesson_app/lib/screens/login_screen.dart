@@ -3,7 +3,6 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'register_screen.dart';
-import 'main_navigation.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -25,66 +24,173 @@ class _LoginScreenState extends State<LoginScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message), backgroundColor: Colors.green),
     );
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const MainNavigation(initialIndex: 0)),
-      (route) => false,
-    );
+    Navigator.of(context).pop(true);
   }
 
   // --- RESET PASSWORD LOGIC ---
   void _showResetPasswordDialog() {
     final resetEmailController = TextEditingController();
+    resetEmailController.text = _emailController.text.trim();
+    String? emailError;
+    bool sending = false;
+
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text("Reset Password"),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text("Enter your email to receive a password reset link."),
-            const SizedBox(height: 10),
-            TextField(
-              controller: resetEmailController,
-              decoration: const InputDecoration(
-                labelText: "Email",
-                border: OutlineInputBorder(),
+      builder: (dialogContext) {
+        final theme = Theme.of(dialogContext);
+        final colorScheme = theme.colorScheme;
+
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(24),
               ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text("Cancel"),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              final email = resetEmailController.text.trim();
-              if (email.isNotEmpty) {
-                try {
-                  await FirebaseAuth.instance.sendPasswordResetEmail(
-                    email: email,
-                  );
-                  if (mounted) {
-                    Navigator.pop(context);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text("Reset link sent! Check your email."),
+              titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+              contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+              actionsPadding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
+              title: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: colorScheme.primary.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Icon(
+                      Icons.lock_reset_rounded,
+                      color: colorScheme.primary,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(child: Text("Reset Password")),
+                ],
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    "Enter your account email and we’ll send you a secure reset link.",
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.textTheme.bodyMedium?.color?.withValues(
+                        alpha: 0.72,
                       ),
-                    );
-                  }
-                } catch (e) {
-                  ScaffoldMessenger.of(
-                    context,
-                  ).showSnackBar(SnackBar(content: Text("Error: $e")));
-                }
-              }
-            },
-            child: const Text("Send Link"),
-          ),
-        ],
-      ),
-    );
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  TextField(
+                    controller: resetEmailController,
+                    keyboardType: TextInputType.emailAddress,
+                    textInputAction: TextInputAction.done,
+                    decoration: InputDecoration(
+                      labelText: "Email address",
+                      hintText: "you@example.com",
+                      prefixIcon: const Icon(Icons.mail_outline_rounded),
+                      errorText: emailError,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: sending ? null : () => Navigator.pop(context),
+                  child: const Text("Cancel"),
+                ),
+                FilledButton.icon(
+                  onPressed: sending
+                      ? null
+                      : () async {
+                          final email = resetEmailController.text.trim();
+                          final isValid = RegExp(
+                            r"^[^\s@]+@[^\s@]+\.[^\s@]+$",
+                          ).hasMatch(email);
+                          if (!isValid) {
+                            setDialogState(
+                              () => emailError = "Enter a valid email address",
+                            );
+                            return;
+                          }
+
+                          setDialogState(() {
+                            sending = true;
+                            emailError = null;
+                          });
+
+                          try {
+                            final dialogNavigator = Navigator.of(context);
+                            final messenger = ScaffoldMessenger.of(
+                              this.context,
+                            );
+                            await FirebaseAuth.instance.sendPasswordResetEmail(
+                              email: email,
+                            );
+                            if (!mounted || !context.mounted) return;
+                            dialogNavigator.pop();
+                            messenger.showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  "Reset link sent. Check your email inbox.",
+                                ),
+                                backgroundColor: Colors.green,
+                              ),
+                            );
+                          } on FirebaseAuthException catch (e) {
+                            setDialogState(() {
+                              sending = false;
+                              emailError = _friendlyAuthMessage(e);
+                            });
+                          } catch (e) {
+                            setDialogState(() {
+                              sending = false;
+                              emailError = "Could not send reset link.";
+                            });
+                          }
+                        },
+                  icon: sending
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.send_rounded),
+                  label: const Text("Send Link"),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    ).then((_) => resetEmailController.dispose());
+  }
+
+  String _friendlyAuthMessage(FirebaseAuthException e) {
+    switch (e.code) {
+      case 'user-not-found':
+        return 'No account exists for this email.';
+      case 'invalid-email':
+        return 'The email address is invalid.';
+      case 'network-request-failed':
+        return 'Check your internet connection and try again.';
+      default:
+        return e.message ?? 'Something went wrong. Please try again.';
+    }
+  }
+
+  String _friendlyGoogleError(Object error) {
+    final err = error.toString();
+    if (err.contains('ApiException: 10') ||
+        err.contains('com.google.android.gms.common.api: 10') ||
+        err.contains('DEVELOPER_ERROR')) {
+      return 'Google Sign-In is not configured for this app build. Add the app SHA fingerprints in Firebase and download a fresh google-services.json.';
+    }
+    if (err.contains('network_error') || err.contains('network')) {
+      return 'Network error. Check your connection and try again.';
+    }
+    return 'Google Sign-In failed. Please try again.';
   }
 
   // --- GOOGLE SIGN IN ---
@@ -92,7 +198,9 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() => _isLoading = true);
 
     try {
-      final GoogleSignInAccount? googleUser = await GoogleSignIn().signIn();
+      final googleSignIn = GoogleSignIn();
+      await googleSignIn.signOut();
+      final GoogleSignInAccount? googleUser = await googleSignIn.signIn();
 
       if (googleUser == null) {
         setState(() => _isLoading = false);
@@ -117,9 +225,13 @@ class _LoginScreenState extends State<LoginScreen> {
         return;
       }
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text("Google Sign-In Failed: $err")));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(_friendlyGoogleError(e)),
+            backgroundColor: Colors.redAccent,
+            duration: const Duration(seconds: 6),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -165,14 +277,15 @@ class _LoginScreenState extends State<LoginScreen> {
         String message = "Login failed. Please try again.";
         if (e.code == 'user-not-found') {
           message = 'No user found for that email.';
-        } else if (e.code == 'wrong-password')
+        } else if (e.code == 'wrong-password') {
           message = 'Wrong password provided.';
-        else if (e.code == 'invalid-email')
+        } else if (e.code == 'invalid-email') {
           message = 'The email address is invalid.';
-        else if (e.code == 'user-disabled')
+        } else if (e.code == 'user-disabled') {
           message = 'This user account has been disabled.';
-        else if (e.code == 'invalid-credential')
+        } else if (e.code == 'invalid-credential') {
           message = 'Invalid email or password.';
+        }
 
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -393,13 +506,16 @@ class _LoginScreenState extends State<LoginScreen> {
                 // --- NAVIGATE TO REGISTER ---
                 Center(
                   child: TextButton(
-                    onPressed: () {
-                      Navigator.push(
+                    onPressed: () async {
+                      final registered = await Navigator.push<bool>(
                         context,
                         MaterialPageRoute(
                           builder: (context) => const RegisterScreen(),
                         ),
                       );
+                      if (registered == true && context.mounted) {
+                        Navigator.of(context).pop(true);
+                      }
                     },
                     child: RichText(
                       text: TextSpan(

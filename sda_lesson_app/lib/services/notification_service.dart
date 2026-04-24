@@ -29,6 +29,8 @@ class NotificationService {
   static const int dailyReminderWindowDays = 21;
   static const String _openLessonPayloadPrefix = 'open_lesson|';
   static const String _openBiblePayloadPrefix = 'open_bible_verse|';
+  static const String _notificationSmallIcon = 'launcher_icon';
+  static const Color _notificationAccentColor = Color(0xFF0B2E63);
 
   Stream<String?> get notificationTapStream =>
       _notificationTapController.stream;
@@ -109,7 +111,7 @@ class NotificationService {
     await _configureLocalTimezone();
 
     const fln.AndroidInitializationSettings initializationSettingsAndroid =
-        fln.AndroidInitializationSettings('@mipmap/launcher_icon');
+        fln.AndroidInitializationSettings(_notificationSmallIcon);
 
     const fln.DarwinInitializationSettings initializationSettingsDarwin =
         fln.DarwinInitializationSettings(
@@ -194,12 +196,18 @@ class NotificationService {
     }
 
     try {
-      final dynamic locationName = await FlutterTimezone.getLocalTimezone();
-      final name = locationName.toString().trim();
-      if (name.isNotEmpty) {
-        candidates.add(name);
-        candidates.add(name.replaceAll(' ', '_'));
-        addOffsetCandidates(name);
+      final timezoneInfo = await FlutterTimezone.getLocalTimezone();
+      final identifier = timezoneInfo.identifier.trim();
+      final localizedName = timezoneInfo.localizedName?.name.trim();
+      if (identifier.isNotEmpty) {
+        candidates.add(identifier);
+        candidates.add(identifier.replaceAll(' ', '_'));
+        addOffsetCandidates(identifier);
+      }
+      if (localizedName != null && localizedName.isNotEmpty) {
+        candidates.add(localizedName);
+        candidates.add(localizedName.replaceAll(' ', '_'));
+        addOffsetCandidates(localizedName);
       }
     } catch (e) {
       debugPrint("Could not get plugin timezone name: $e");
@@ -308,6 +316,41 @@ class NotificationService {
     return androidGranted && iosGranted;
   }
 
+  Future<bool> requestNotificationPermissionOnly() async {
+    bool androidGranted = true;
+    bool iosGranted = true;
+
+    final androidImplementation = flutterLocalNotificationsPlugin
+        .resolvePlatformSpecificImplementation<
+          fln.AndroidFlutterLocalNotificationsPlugin
+        >();
+
+    if (androidImplementation != null) {
+      final enabled = await androidImplementation.areNotificationsEnabled();
+      androidGranted =
+          enabled == true ||
+          (await androidImplementation.requestNotificationsPermission() ??
+              false);
+    }
+
+    final iosImplementation = flutterLocalNotificationsPlugin
+        .resolvePlatformSpecificImplementation<
+          fln.IOSFlutterLocalNotificationsPlugin
+        >();
+
+    if (iosImplementation != null) {
+      iosGranted =
+          await iosImplementation.requestPermissions(
+            alert: true,
+            badge: true,
+            sound: true,
+          ) ??
+          false;
+    }
+
+    return androidGranted && iosGranted;
+  }
+
   Future<void> scheduleDailyNotification({
     required int id,
     required String title,
@@ -327,7 +370,8 @@ class NotificationService {
         channelDescription: 'Reminds you to study the lesson daily',
         importance: fln.Importance.max,
         priority: fln.Priority.high,
-        icon: '@mipmap/launcher_icon',
+        icon: _notificationSmallIcon,
+        color: _notificationAccentColor,
         actions: _androidActions,
       ),
       iOS: fln.DarwinNotificationDetails(
@@ -440,7 +484,8 @@ class NotificationService {
         channelDescription: 'Reminds you to study the lesson daily',
         importance: fln.Importance.max,
         priority: fln.Priority.high,
-        icon: '@mipmap/launcher_icon',
+        icon: _notificationSmallIcon,
+        color: _notificationAccentColor,
         actions: _androidActions,
       ),
       iOS: fln.DarwinNotificationDetails(
@@ -512,7 +557,8 @@ class NotificationService {
         importance: fln.Importance.max,
         priority: fln.Priority.high,
         styleInformation: fln.BigTextStyleInformation(verse),
-        icon: '@mipmap/launcher_icon',
+        icon: _notificationSmallIcon,
+        color: _notificationAccentColor,
         actions: _androidActions,
       ),
       iOS: const fln.DarwinNotificationDetails(
@@ -584,7 +630,8 @@ class NotificationService {
           channelDescription: 'Reminds you to study the lesson daily',
           importance: fln.Importance.max,
           priority: fln.Priority.high,
-          icon: '@mipmap/launcher_icon',
+          icon: _notificationSmallIcon,
+          color: _notificationAccentColor,
           actions: _androidActions,
         ),
         iOS: fln.DarwinNotificationDetails(
@@ -611,7 +658,8 @@ class NotificationService {
           channelDescription: 'Sabbath start reminder with Bible verse',
           importance: fln.Importance.max,
           priority: fln.Priority.high,
-          icon: '@mipmap/launcher_icon',
+          icon: _notificationSmallIcon,
+          color: _notificationAccentColor,
           styleInformation: fln.BigTextStyleInformation(verse),
           actions: _androidActions,
         ),

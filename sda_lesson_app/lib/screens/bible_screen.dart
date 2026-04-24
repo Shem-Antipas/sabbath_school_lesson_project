@@ -5,6 +5,7 @@ import '../providers/bible_provider.dart';
 import '../utils/bible_sort_helper.dart'; // ✅ 1. Import the Helper
 import 'bible_reader_screen.dart';
 import 'bible_chapter_screen.dart';
+import 'all_highlights_screen.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/skeleton_loader.dart';
 import '../theme/app_theme.dart';
@@ -163,6 +164,19 @@ class _BibleScreenState extends ConsumerState<BibleScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.highlight_outlined, color: Colors.white),
+            tooltip: "Bible Highlights",
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) =>
+                      const AllHighlightsScreen(initialFilter: 'bible'),
+                ),
+              );
+            },
+          ),
           IconButton(
             icon: const Icon(Icons.search, color: Colors.white),
             tooltip: "Search Bible",

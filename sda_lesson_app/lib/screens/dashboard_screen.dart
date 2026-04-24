@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 // --- SERVICES & PROVIDERS ---
 import '../services/daily_verse_service.dart';
 import '../services/greeting_service.dart';
+import '../services/notification_service.dart';
 import '../providers/data_providers.dart';
 
 // --- SCREENS ---
@@ -63,6 +64,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
     // 2. FETCH DATA AFTER FRAME LOADS
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await _ensureDefaultReminderPermission();
       if (mounted) await _checkAndShowSabbathPopup();
       _refreshUser();
 
@@ -75,6 +77,25 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         });
       }
     });
+  }
+
+  Future<void> _ensureDefaultReminderPermission() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final hasAsked =
+          prefs.getBool('notification_permission_prompted') ?? false;
+      if (!hasAsked) {
+        final granted = await NotificationService()
+            .requestNotificationPermissionOnly();
+        await prefs.setBool('notification_permission_prompted', true);
+        if (granted) {
+          await NotificationService().resyncSabbathReminderFromStorage();
+          await NotificationService().resyncReminderFromStorage();
+        }
+      }
+    } catch (e) {
+      debugPrint("Notification permission bootstrap error: $e");
+    }
   }
 
   @override

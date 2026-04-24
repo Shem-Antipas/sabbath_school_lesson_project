@@ -3,8 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 import 'package:flutter_tts/flutter_tts.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../services/bible_api_service.dart';
+import '../services/highlight_sync_service.dart';
 import '../providers/bible_provider.dart';
 import '../services/tts_voice_service.dart';
 import '../widgets/vertical_reading_progress_bar.dart';
@@ -143,10 +143,17 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
     return "bible_highlights_${version.name}_$_currentChapterId";
   }
 
+  String _highlightResourceId(BibleVersion version) {
+    return "${version.name}_$_currentChapterId";
+  }
+
   Future<void> _loadPersistedHighlights(BibleVersion version) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final stored = prefs.getStringList(_highlightsKey(version)) ?? const [];
+      final stored = await HighlightSyncService.loadStringList(
+        resourceType: 'bible',
+        resourceId: _highlightResourceId(version),
+        localKey: _highlightsKey(version),
+      );
       final indices = stored.map(int.parse).toSet();
       if (!mounted) return;
       setState(() {
@@ -161,9 +168,13 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
 
   Future<void> _savePersistedHighlights(BibleVersion version) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
       final values = _persistedHighlights.map((i) => i.toString()).toList();
-      await prefs.setStringList(_highlightsKey(version), values);
+      await HighlightSyncService.saveStringList(
+        resourceType: 'bible',
+        resourceId: _highlightResourceId(version),
+        values: values,
+        localKey: _highlightsKey(version),
+      );
     } catch (e) {
       debugPrint("Bible highlight save error: $e");
     }
