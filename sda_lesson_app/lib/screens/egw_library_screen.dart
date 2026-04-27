@@ -1568,6 +1568,23 @@ class EGWSearchDelegate extends SearchDelegate {
     return _flattenTocEntries(toc);
   }
 
+  Future<bool> _hasNetworkConnection() async {
+    final List<ConnectivityResult> results = await Connectivity()
+        .checkConnectivity();
+    return !results.contains(ConnectivityResult.none);
+  }
+
+  Future<bool> _hasOfflineDataForBook(String bookId) async {
+    final Box cacheBox = await Hive.openBox('devotionals_cache');
+    if (cacheBox.containsKey('egw_toc_list_$bookId')) return true;
+    final chapterPrefix = 'egw_${bookId}_chap_';
+    for (final dynamic key in cacheBox.keys) {
+      if (key is! String) continue;
+      if (key.startsWith(chapterPrefix)) return true;
+    }
+    return false;
+  }
+
   // --- UPDATED SEARCH LOGIC ---
   Future<List<Map<String, dynamic>>> _searchAllBooks(String query) async {
     final String rawQuery = query.trim();
@@ -1575,6 +1592,7 @@ class EGWSearchDelegate extends SearchDelegate {
     if (normalizedQuery.isEmpty) return <Map<String, dynamic>>[];
 
     List<Map<String, dynamic>> searchResults = <Map<String, dynamic>>[];
+    final bool online = await _hasNetworkConnection();
 
     // 1. First, add Title Matches
     for (var book in books) {
@@ -1594,9 +1612,14 @@ class EGWSearchDelegate extends SearchDelegate {
 
     final Box cacheBox = await Hive.openBox('devotionals_cache');
 
-    // 2. Deep search content in both local and API books
+    // 2. Deep search stays local-first so results remain fast and useful offline.
     for (var book in books) {
       try {
+        final bool hasOfflineData = await _hasOfflineDataForBook(book.id);
+        if (!hasOfflineData && !online) {
+          continue;
+        }
+
         List<dynamic> chapters = <dynamic>[];
         if (book.filePath.isNotEmpty) {
           final String response = await rootBundle.loadString(book.filePath);
@@ -1644,7 +1667,7 @@ class EGWSearchDelegate extends SearchDelegate {
             if (cachedChapter is Map) {
               rawContent = (cachedChapter['content'] ?? '').toString();
             }
-            if (rawContent.trim().isEmpty) {
+            if (rawContent.trim().isEmpty && hasOfflineData) {
               try {
                 rawContent = await _apiService
                     .fetchChapterContent(book.id, chapterId)
@@ -1659,9 +1682,8 @@ class EGWSearchDelegate extends SearchDelegate {
                 continue;
               }
             }
+            if (rawContent.trim().isEmpty) continue;
           }
-
-          if (rawContent.trim().isEmpty) continue;
 
           // Reset Local Index for every chapter (matches Detail Screen logic)
           int localItemIndex = 0;

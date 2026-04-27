@@ -1101,40 +1101,51 @@ class ApiService {
     // 2. LOG IT SO WE CAN SEE THE ATTACK
     debugPrint("🎯 FORCE OVERRIDE: Original [$index] -> Target [$fixedIndex]");
 
-    // 3. CONSTRUCT THE URL USING THE FIXED INDEX
-    // We use your original working logic: split it and build the path
+    // 3. CONSTRUCT THE URL USING THE FIXED INDEX.
+    // Try v2 first because Adventech exposes the selected EGW quotes and
+    // lesson-level PDF metadata there, then fall back to v1 for older feeds.
     List<String> parts = fixedIndex.split('/');
-    String url = "";
-    const baseUrl = "https://sabbath-school.adventech.io/api/v1";
-
-    if (parts.length >= 4) {
-      // Language / Quarterly / Lesson / Day
-      url =
-          "$baseUrl/${parts[0]}/quarterlies/${parts[1]}/lessons/${parts[2]}/days/${parts[3]}/read/index.json";
-    } else if (parts.length == 3) {
-      // Language / Quarterly / Lesson
-      url =
-          "$baseUrl/${parts[0]}/quarterlies/${parts[1]}/lessons/${parts[2]}/index.json";
-    }
-
-    debugPrint("🚀 [ATTEMPTING URL] $url");
-
-    try {
-      var response = await http.get(Uri.parse(url));
-
-      if (response.statusCode != 200 || response.body.trim().startsWith('<')) {
-        if (language != 'en') {
-          debugPrint(
-            "🔄 Swahili missing at this path, falling back to English...",
-          );
-          return fetchLessonContent(index, language: 'en');
-        }
-        return LessonContent(days: [], title: "Content Unavailable");
+    final candidateUrls = <String>[];
+    for (final apiVersion in const ['v2', 'v1']) {
+      final baseUrl = "https://sabbath-school.adventech.io/api/$apiVersion";
+      if (parts.length >= 4) {
+        candidateUrls.add(
+          "$baseUrl/${parts[0]}/quarterlies/${parts[1]}/lessons/${parts[2]}/days/${parts[3]}/read/index.json",
+        );
+      } else if (parts.length == 3) {
+        candidateUrls.add(
+          "$baseUrl/${parts[0]}/quarterlies/${parts[1]}/lessons/${parts[2]}/index.json",
+        );
       }
-
-      return LessonContent.fromJson(json.decode(response.body));
-    } catch (e) {
-      return LessonContent(days: [], title: "Connection Error");
     }
+
+    for (final url in candidateUrls) {
+      try {
+        debugPrint("🚀 [ATTEMPTING URL] $url");
+        final response = await http
+            .get(Uri.parse(url))
+            .timeout(const Duration(seconds: 18));
+
+        final body = response.body.trim();
+        if (response.statusCode != 200 ||
+            body.isEmpty ||
+            body.startsWith('<')) {
+          continue;
+        }
+
+        return LessonContent.fromJson(json.decode(response.body));
+      } catch (e) {
+        debugPrint("⚠️ Lesson content request failed for $url: $e");
+        continue;
+      }
+    }
+
+    if (language != 'en') {
+      debugPrint(
+        "🔄 $language missing at this path, falling back to English...",
+      );
+      return fetchLessonContent(index, language: 'en');
+    }
+    return LessonContent(days: [], title: "Content Unavailable");
   }
 }

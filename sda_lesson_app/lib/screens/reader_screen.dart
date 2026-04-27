@@ -11,6 +11,7 @@ import 'dart:io';
 import 'dart:convert';
 import 'lesson_list_screen.dart';
 import 'bible_reader_screen.dart';
+import 'original_lesson_layout_screen.dart';
 import '../services/bible_api_service.dart';
 import 'package:flutter/services.dart';
 import 'package:sda_lesson_app/utils/bible_reference_parser.dart';
@@ -67,7 +68,7 @@ final specificDayContentProvider =
       try {
         final directory = await getApplicationDocumentsDirectory();
         final safeId = lessonIndex.replaceAll('/', '_');
-        final fileName = "${lang}_$safeId.json";
+        final fileName = "lesson_v2_${lang}_$safeId.json";
         final file = File('${directory.path}/$fileName');
 
         if (await file.exists()) {
@@ -78,17 +79,36 @@ final specificDayContentProvider =
         debugPrint("Cache read error: $e");
       }
 
+      reader.LessonContent? legacyCachedContent;
+      try {
+        final directory = await getApplicationDocumentsDirectory();
+        final safeId = lessonIndex.replaceAll('/', '_');
+        final legacyFile = File('${directory.path}/${lang}_$safeId.json');
+        if (await legacyFile.exists()) {
+          final jsonString = await legacyFile.readAsString();
+          legacyCachedContent = reader.LessonContent.fromJson(
+            json.decode(jsonString),
+          );
+        }
+      } catch (_) {}
+
       // ✅ 2. Pass the language to the fetcher
-      final reader.LessonContent content = isSpecialType(lessonIndex)
-          ? await ref.read(youthApiProvider).fetchLessonContent(lessonIndex)
-          : await ref
-                .read(apiProvider)
-                .fetchLessonContent(lessonIndex, language: lang);
+      late final reader.LessonContent content;
+      try {
+        content = isSpecialType(lessonIndex)
+            ? await ref.read(youthApiProvider).fetchLessonContent(lessonIndex)
+            : await ref
+                  .read(apiProvider)
+                  .fetchLessonContent(lessonIndex, language: lang);
+      } catch (e) {
+        if (legacyCachedContent != null) return legacyCachedContent;
+        rethrow;
+      }
 
       try {
         final directory = await getApplicationDocumentsDirectory();
         final safeId = lessonIndex.replaceAll('/', '_');
-        final fileName = "${lang}_$safeId.json";
+        final fileName = "lesson_v2_${lang}_$safeId.json";
         final file = File('${directory.path}/$fileName');
         await file.writeAsString(jsonEncode(content.toJson()));
       } catch (e) {
@@ -1099,11 +1119,45 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     return isDark ? const Color(0xFF8FD0FF) : const Color(0xFF355C9A);
   }
 
+  int _supplementaryResourcePriority(String title) {
+    final t = title.trim().toLowerCase();
+    if (t.contains('hope sabbath school outline')) return 0;
+    if (t.contains('talking points')) return 1;
+    if (t.contains('inside story')) return 2;
+    return 99;
+  }
+
   bool _isSupplementaryResourceTitle(String title) {
     final t = title.trim().toLowerCase();
     if (t.isEmpty) return false;
     return t.contains('hope sabbath school outline') ||
+        t.contains('talking points') ||
         t.contains('inside story');
+  }
+
+  List<reader.Day> _sortLessonDays(List<reader.Day> rawDays) {
+    if (rawDays.length <= 1) return rawDays;
+
+    final mainDays = <reader.Day>[];
+    final supplementaryDays = <reader.Day>[];
+
+    for (final day in rawDays) {
+      if (_isSupplementaryResourceTitle(day.title)) {
+        supplementaryDays.add(day);
+      } else {
+        mainDays.add(day);
+      }
+    }
+
+    supplementaryDays.sort((a, b) {
+      final byPriority = _supplementaryResourcePriority(
+        a.title,
+      ).compareTo(_supplementaryResourcePriority(b.title));
+      if (byPriority != 0) return byPriority;
+      return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+    });
+
+    return <reader.Day>[...mainDays, ...supplementaryDays];
   }
 
   bool _matchesDayToken(String left, String right) {
@@ -1186,7 +1240,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     return asyncParentContent.when(
       data: (rawData) {
         final reader.LessonContent content = rawData;
-        final List<reader.Day> daysList = content.days ?? [];
+        final List<reader.Day> daysList = _sortLessonDays(content.days ?? []);
 
         if (daysList.isEmpty) {
           return _buildErrorBody(backgroundColor, "No days found.");
@@ -1218,6 +1272,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                   context,
                   daysList,
                   safeIndex,
+                  parentLessonIndex: parentIndex,
                   isDrawer: true,
                   isDark: isDark,
                 )
@@ -1229,6 +1284,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
             activeDay,
             safeIndex,
             daysList.length,
+            parentIndex,
             quarterlyId,
             isDesktop,
             asyncDayContent.value?.content,
@@ -1260,6 +1316,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                   context,
                   daysList,
                   safeIndex,
+                  parentLessonIndex: parentIndex,
                   isDrawer: false,
                   isDark: isDark,
                 ),
@@ -1391,6 +1448,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     reader.Day activeDay,
     int safeIndex,
     int totalDays,
+    String parentLessonIndex,
     String quarterlyId,
     bool isDesktop,
     String? contentToRead,
@@ -1448,6 +1506,21 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
           icon: const Icon(Icons.text_fields, color: Colors.white),
           tooltip: "Adjust Text Size",
           onPressed: () => _showTextSettings(context),
+        ),
+        IconButton(
+          icon: const Icon(Icons.open_in_new_rounded, color: Colors.white),
+          tooltip: "Open Original Layout",
+          onPressed: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (context) => OriginalLessonLayoutScreen(
+                  parentLessonIndex: parentLessonIndex,
+                  lessonTitle: widget.lessonTitle,
+                ),
+              ),
+            );
+          },
         ),
         PopupMenuButton<String>(
           icon: const Icon(Icons.more_vert, color: Colors.white),
@@ -1566,7 +1639,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     final textSize = ref.watch(textSizeProvider);
 
     // This is the internal builder that actually renders the HTML
-    Widget contentBuilder(String content, String date) {
+    Widget contentBuilder(
+      String content,
+      String date, {
+      String? additionalReading,
+    }) {
       final htmlTextColor = isDark
           ? const Color(0xFFE0E0E0)
           : const Color(0xFF2C3E50);
@@ -1690,6 +1767,15 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                               return false;
                             },
                           ),
+                          _buildAdditionalReadingAccordion(
+                            additionalReading,
+                            isDark,
+                            textSize,
+                          ),
+                          const AppContentAttribution(
+                            text:
+                                'Lesson content © General Conference of Seventh-day Adventists / Adventech. Additional reading quotes © Ellen G. White Estate.',
+                          ),
                         ],
                       ),
                     ),
@@ -1708,6 +1794,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       return contentBuilder(
         _applyLessonHighlightsToHtml(forcedContent, isDark),
         activeDay.date,
+        additionalReading: activeDay.additionalReading,
       );
     }
 
@@ -1730,6 +1817,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
           return contentBuilder(
             _applyLessonHighlightsToHtml(linkedFallback, isDark),
             activeDay.date,
+            additionalReading: activeDay.additionalReading,
           );
         }
         return _buildErrorCard(context, ref, isDark);
@@ -1759,8 +1847,100 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         return contentBuilder(
           highlightedContent,
           displayData.date ?? activeDay.date,
+          additionalReading:
+              displayData.additionalReading ?? activeDay.additionalReading,
         );
       },
+    );
+  }
+
+  Widget _buildAdditionalReadingAccordion(
+    String? additionalReading,
+    bool isDark,
+    double textSize,
+  ) {
+    final html = additionalReading?.trim() ?? '';
+    if (html.isEmpty) return const SizedBox.shrink();
+
+    final colorScheme = Theme.of(context).colorScheme;
+    final surfaceColor = isDark
+        ? colorScheme.surfaceContainerHighest.withValues(alpha: 0.32)
+        : colorScheme.primaryContainer.withValues(alpha: 0.22);
+    final borderColor = isDark
+        ? colorScheme.primary.withValues(alpha: 0.38)
+        : colorScheme.primary.withValues(alpha: 0.22);
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 28),
+      child: Container(
+        decoration: BoxDecoration(
+          color: surfaceColor,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: borderColor),
+        ),
+        child: Theme(
+          data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+          child: ExpansionTile(
+            tilePadding: const EdgeInsets.symmetric(
+              horizontal: 18,
+              vertical: 8,
+            ),
+            childrenPadding: const EdgeInsets.fromLTRB(18, 0, 18, 20),
+            iconColor: colorScheme.primary,
+            collapsedIconColor: colorScheme.primary,
+            leading: Icon(
+              Icons.auto_stories_outlined,
+              color: colorScheme.primary,
+            ),
+            title: Text(
+              'Additional Reading: Selected Quotes from Ellen G. White',
+              style: TextStyle(
+                color: isDark ? Colors.white : const Color(0xFF1F2937),
+                fontWeight: FontWeight.w800,
+                fontSize: 16,
+              ),
+            ),
+            subtitle: Text(
+              'Tap to read the companion quote for this day',
+              style: TextStyle(
+                color: isDark ? Colors.white70 : Colors.black54,
+                fontSize: 13,
+              ),
+            ),
+            children: [
+              HtmlWidget(
+                html,
+                textStyle: TextStyle(
+                  fontSize: textSize * 0.92,
+                  height: 1.65,
+                  fontFamily: 'Georgia',
+                  color: isDark
+                      ? const Color(0xFFE7E7E7)
+                      : const Color(0xFF2C3E50),
+                ),
+                customStylesBuilder: (element) {
+                  if (element.localName == 'a') {
+                    return {
+                      'color': isDark ? '#64B5F6' : '#1A73E8',
+                      'text-decoration': 'none',
+                      'font-weight': 'bold',
+                    };
+                  }
+                  return null;
+                },
+                onTapUrl: (url) async {
+                  final uri = Uri.tryParse(url);
+                  if (uri != null && await canLaunchUrl(uri)) {
+                    await launchUrl(uri, mode: LaunchMode.externalApplication);
+                    return true;
+                  }
+                  return false;
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -1908,7 +2088,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         specificDayContentProvider(widget.lessonIndex).future,
       );
       final directory = await getApplicationDocumentsDirectory();
-      final fileName = "${widget.lessonIndex.replaceAll('/', '_')}.json";
+      final lang = ref.read(languageProvider);
+      final fileName =
+          "lesson_v2_${lang}_${widget.lessonIndex.replaceAll('/', '_')}.json";
       final file = File('${directory.path}/$fileName');
       final String jsonString = jsonEncode(content.toJson());
       await file.writeAsString(jsonString);
@@ -2191,6 +2373,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     BuildContext context,
     List<reader.Day> daysList,
     int activeIndex, {
+    required String parentLessonIndex,
     required bool isDrawer,
     required bool isDark,
   }) {
@@ -2223,57 +2406,145 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
           ),
           const Divider(height: 1),
           Expanded(
-            child: ListView.separated(
-              padding: EdgeInsets.zero,
-              itemCount: daysList.length,
-              separatorBuilder: (_, __) =>
-                  const Divider(height: 1, indent: 16, endIndent: 16),
-              itemBuilder: (context, index) {
-                final reader.Day day = daysList[index];
-                final bool isSelected = index == activeIndex;
-                final bool isHighlighted = highlightedIndex == index;
+            child: Builder(
+              builder: (context) {
                 final metaColor = _quarterlyMetaColor(context);
-                return ListTile(
-                  selected: isSelected || isHighlighted,
-                  selectedTileColor: isHighlighted ? selectedColor : null,
-                  leading: Text(
-                    "${index + 1}",
-                    style: TextStyle(
-                      color: isSelected || isHighlighted
-                          ? metaColor
-                          : Colors.grey,
-                      fontWeight: FontWeight.bold,
+                final hasTalkingPoints = daysList.any(
+                  (day) => day.title.toLowerCase().contains('talking points'),
+                );
+                final insideStoryIndex = daysList.indexWhere(
+                  (day) => day.title.toLowerCase().contains('inside story'),
+                );
+
+                final children = <Widget>[];
+                int displayNumber = 1;
+
+                for (int index = 0; index < daysList.length; index++) {
+                  final reader.Day day = daysList[index];
+                  final bool isSelected = index == activeIndex;
+                  final bool isHighlighted = highlightedIndex == index;
+                  final currentDisplayNumber = displayNumber;
+                  displayNumber++;
+
+                  children.add(
+                    ListTile(
+                      selected: isSelected || isHighlighted,
+                      selectedTileColor: isHighlighted ? selectedColor : null,
+                      leading: Text(
+                        "$currentDisplayNumber",
+                        style: TextStyle(
+                          color: isSelected || isHighlighted
+                              ? metaColor
+                              : Colors.grey,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      title: Text(
+                        day.title,
+                        style: TextStyle(
+                          fontWeight: (isSelected || isHighlighted)
+                              ? FontWeight.bold
+                              : FontWeight.normal,
+                          color: (isSelected || isHighlighted)
+                              ? metaColor
+                              : textColor,
+                        ),
+                      ),
+                      subtitle:
+                          _buildDayMetaText(day, index, daysList.length).isEmpty
+                          ? null
+                          : Text(
+                              _buildDayMetaText(day, index, daysList.length),
+                              style: TextStyle(
+                                color: metaColor.withValues(alpha: 0.9),
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                      trailing: isHighlighted
+                          ? Icon(Icons.star, color: metaColor)
+                          : null,
+                      onTap: () {
+                        if (isDrawer) Navigator.pop(context);
+                        _navigateToDay(context, daysList, index);
+                      },
                     ),
-                  ),
-                  title: Text(
-                    day.title,
-                    style: TextStyle(
-                      fontWeight: (isSelected || isHighlighted)
-                          ? FontWeight.bold
-                          : FontWeight.normal,
-                      color: (isSelected || isHighlighted)
-                          ? metaColor
-                          : textColor,
-                    ),
-                  ),
-                  subtitle:
-                      _buildDayMetaText(day, index, daysList.length).isEmpty
-                      ? null
-                      : Text(
-                          _buildDayMetaText(day, index, daysList.length),
-                          style: TextStyle(
-                            color: metaColor.withValues(alpha: 0.9),
-                            fontWeight: FontWeight.w500,
+                  );
+
+                  children.add(
+                    const Divider(height: 1, indent: 16, endIndent: 16),
+                  );
+
+                  if (!hasTalkingPoints && insideStoryIndex == index) {
+                    final talkingDisplayNumber = displayNumber;
+                    displayNumber++;
+                    children.insert(
+                      children.length - 1,
+                      ListTile(
+                        leading: Text(
+                          "$talkingDisplayNumber",
+                          style: const TextStyle(
+                            color: Colors.grey,
+                            fontWeight: FontWeight.bold,
                           ),
                         ),
-                  trailing: isHighlighted
-                      ? Icon(Icons.star, color: metaColor)
-                      : null,
-                  onTap: () {
-                    if (isDrawer) Navigator.pop(context);
-                    _navigateToDay(context, daysList, index);
-                  },
-                );
+                        title: Text(
+                          'Talking Points Outline',
+                          style: TextStyle(color: textColor),
+                        ),
+                        onTap: () {
+                          if (isDrawer) Navigator.pop(context);
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (context) => OriginalLessonLayoutScreen(
+                                parentLessonIndex: parentLessonIndex,
+                                lessonTitle: widget.lessonTitle,
+                                initialTabTitle: 'Talking Points Outline',
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    );
+                    children.insert(
+                      children.length - 1,
+                      const Divider(height: 1, indent: 16, endIndent: 16),
+                    );
+                  }
+                }
+
+                if (!hasTalkingPoints && insideStoryIndex == -1) {
+                  children.add(
+                    ListTile(
+                      leading: Text(
+                        "$displayNumber",
+                        style: const TextStyle(
+                          color: Colors.grey,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      title: Text(
+                        'Talking Points Outline',
+                        style: TextStyle(color: textColor),
+                      ),
+                      onTap: () {
+                        if (isDrawer) Navigator.pop(context);
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => OriginalLessonLayoutScreen(
+                              parentLessonIndex: parentLessonIndex,
+                              lessonTitle: widget.lessonTitle,
+                              initialTabTitle: 'Talking Points Outline',
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  );
+                }
+
+                return ListView(padding: EdgeInsets.zero, children: children);
               },
             ),
           ),

@@ -1145,6 +1145,16 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     }
   }
 
+  String _highlightPreview(UserHighlight highlight) {
+    final preview = highlight.previewText
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (preview.isNotEmpty) {
+      return preview.split('\n').first.trim();
+    }
+    return "Item ${highlight.itemIndex + 1}";
+  }
+
   Future<void> _clearHighlightsForItem(int itemIndex) async {
     setState(
       () => _userHighlights.removeWhere(
@@ -1270,7 +1280,7 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
                               : Colors.orange.shade700,
                         ),
                         title: Text(
-                          "Item ${highlight.itemIndex + 1}",
+                          _highlightPreview(highlight),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),

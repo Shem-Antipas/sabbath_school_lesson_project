@@ -5,6 +5,46 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class HighlightSyncService {
+  static Future<void> _refreshLocalJsonFromCloud({
+    required SharedPreferences prefs,
+    required String path,
+    String? localKey,
+  }) async {
+    if (localKey == null) return;
+    try {
+      final data = await FirebaseStorage.instance
+          .ref(path)
+          .getData(1024 * 1024);
+      if (data == null || data.isEmpty) return;
+      final cloudValue = utf8.decode(data);
+      if (cloudValue.trim().isEmpty) return;
+      await prefs.setString(localKey, cloudValue);
+    } catch (_) {
+      // Best-effort background refresh only.
+    }
+  }
+
+  static Future<void> _refreshLocalListFromCloud({
+    required SharedPreferences prefs,
+    required String path,
+    String? localKey,
+  }) async {
+    if (localKey == null) return;
+    try {
+      final data = await FirebaseStorage.instance
+          .ref(path)
+          .getData(1024 * 1024);
+      if (data == null || data.isEmpty) return;
+      final decoded = json.decode(utf8.decode(data));
+      if (decoded is! List) return;
+      final cloudList = decoded.map((e) => e.toString()).toList();
+      if (cloudList.isEmpty) return;
+      await prefs.setStringList(localKey, cloudList);
+    } catch (_) {
+      // Best-effort background refresh only.
+    }
+  }
+
   static String _cloudPath(String resourceType, String resourceId) {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null || uid.isEmpty) return '';
@@ -55,6 +95,11 @@ class HighlightSyncService {
     final path = _cloudPath(resourceType, resourceId);
     if (path.isEmpty) return localValue;
 
+    if (localValue != null && localValue.trim().isNotEmpty) {
+      _refreshLocalJsonFromCloud(prefs: prefs, path: path, localKey: localKey);
+      return localValue;
+    }
+
     try {
       final data = await FirebaseStorage.instance
           .ref(path)
@@ -83,6 +128,11 @@ class HighlightSyncService {
 
     final path = _cloudPath(resourceType, resourceId);
     if (path.isEmpty) return localList;
+
+    if (localList.isNotEmpty) {
+      _refreshLocalListFromCloud(prefs: prefs, path: path, localKey: localKey);
+      return localList;
+    }
 
     try {
       final data = await FirebaseStorage.instance

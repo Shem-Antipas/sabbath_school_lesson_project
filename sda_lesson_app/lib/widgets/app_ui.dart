@@ -143,6 +143,64 @@ class AppEmptyState extends StatelessWidget {
   }
 }
 
+class AppContentAttribution extends StatelessWidget {
+  final String text;
+  final EdgeInsetsGeometry padding;
+  final bool compact;
+
+  const AppContentAttribution({
+    super.key,
+    this.text =
+        'Content © General Conference of Seventh-day Adventists, Adventech, and Ellen G. White Estate. Used with attribution to the respective rights holders.',
+    this.padding = const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+    this.compact = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: padding,
+      child: Container(
+        width: double.infinity,
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 12 : 14,
+          vertical: compact ? 9 : 11,
+        ),
+        decoration: BoxDecoration(
+          color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.55),
+          borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+          border: Border.all(
+            color: colorScheme.outlineVariant.withValues(alpha: 0.65),
+          ),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              Icons.copyright_rounded,
+              size: compact ? 14 : 16,
+              color: colorScheme.onSurfaceVariant,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                text,
+                style: TextStyle(
+                  fontSize: compact ? 11 : 12,
+                  height: 1.35,
+                  color: colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 AppBar buildStandardAppBar({
   required BuildContext context,
   required Widget title,

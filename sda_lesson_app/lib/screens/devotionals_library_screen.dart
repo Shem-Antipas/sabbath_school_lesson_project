@@ -1212,7 +1212,10 @@ class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
             icon: const Icon(Icons.search, color: Colors.white),
             onPressed: () => showSearch(
               context: context,
-              delegate: GlobalDevotionalSearchDelegate(_books),
+              delegate: GlobalDevotionalSearchDelegate(
+                _books,
+                downloadedBookIds: _downloadedBooks,
+              ),
             ),
           ),
         ],

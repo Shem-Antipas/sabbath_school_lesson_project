@@ -29,7 +29,9 @@ class NotificationService {
   static const int dailyReminderWindowDays = 21;
   static const String _openLessonPayloadPrefix = 'open_lesson|';
   static const String _openBiblePayloadPrefix = 'open_bible_verse|';
-  static const String _notificationSmallIcon = 'launcher_icon';
+  static const String _notificationSmallIcon = 'ic_notification';
+  static const String _dailyReminderChannelId = 'daily_study_reminders_v2';
+  static const String _sabbathReminderChannelId = 'sabbath_start_reminders_v2';
   static const Color _notificationAccentColor = Color(0xFF0B2E63);
 
   Stream<String?> get notificationTapStream =>
@@ -138,6 +140,8 @@ class NotificationService {
       },
     );
 
+    await _createAndroidReminderChannels();
+
     final launchDetails = await flutterLocalNotificationsPlugin
         .getNotificationAppLaunchDetails();
     if ((launchDetails?.didNotificationLaunchApp ?? false) &&
@@ -149,6 +153,31 @@ class NotificationService {
         _notificationTapController.add(payload);
       });
     }
+  }
+
+  Future<void> _createAndroidReminderChannels() async {
+    final androidImplementation = flutterLocalNotificationsPlugin
+        .resolvePlatformSpecificImplementation<
+          fln.AndroidFlutterLocalNotificationsPlugin
+        >();
+    if (androidImplementation == null) return;
+
+    await androidImplementation.createNotificationChannel(
+      const fln.AndroidNotificationChannel(
+        _dailyReminderChannelId,
+        'Daily Study Reminders',
+        description: 'Reminds you to study the lesson daily',
+        importance: fln.Importance.max,
+      ),
+    );
+    await androidImplementation.createNotificationChannel(
+      const fln.AndroidNotificationChannel(
+        _sabbathReminderChannelId,
+        'Sabbath Reminders',
+        description: 'Sabbath start reminder with Bible verse',
+        importance: fln.Importance.max,
+      ),
+    );
   }
 
   Future<void> _configureLocalTimezone() async {
@@ -351,6 +380,40 @@ class NotificationService {
     return androidGranted && iosGranted;
   }
 
+  Future<bool> areNotificationsAllowed() async {
+    final androidImplementation = flutterLocalNotificationsPlugin
+        .resolvePlatformSpecificImplementation<
+          fln.AndroidFlutterLocalNotificationsPlugin
+        >();
+
+    if (androidImplementation != null) {
+      try {
+        return await androidImplementation.areNotificationsEnabled() ?? false;
+      } catch (e) {
+        debugPrint("Notification permission status check failed: $e");
+        return false;
+      }
+    }
+
+    // iOS permission state is not exposed the same way here. Treat as allowed
+    // after init so scheduling can proceed and iOS decides presentation.
+    return true;
+  }
+
+  Future<void> resyncAllRemindersIfNotificationsAllowed() async {
+    final allowed = await areNotificationsAllowed();
+    if (!allowed) {
+      debugPrint(
+        'Notifications are disabled at OS level. Reminders cannot display.',
+      );
+      return;
+    }
+
+    await resyncSabbathReminderFromStorage();
+    await resyncReminderFromStorage();
+    await debugDumpPendingReminders();
+  }
+
   Future<void> scheduleDailyNotification({
     required int id,
     required String title,
@@ -365,7 +428,7 @@ class NotificationService {
     );
     const notificationDetails = fln.NotificationDetails(
       android: fln.AndroidNotificationDetails(
-        'daily_reminder_channel',
+        _dailyReminderChannelId,
         'Daily Study Reminders',
         channelDescription: 'Reminds you to study the lesson daily',
         importance: fln.Importance.max,
@@ -479,7 +542,7 @@ class NotificationService {
 
     const notificationDetails = fln.NotificationDetails(
       android: fln.AndroidNotificationDetails(
-        'daily_reminder_channel',
+        _dailyReminderChannelId,
         'Daily Study Reminders',
         channelDescription: 'Reminds you to study the lesson daily',
         importance: fln.Importance.max,
@@ -551,7 +614,7 @@ class NotificationService {
     final reference = _extractReferenceFromSabbathVerse(verse);
     final details = fln.NotificationDetails(
       android: fln.AndroidNotificationDetails(
-        'sabbath_reminder_channel',
+        _sabbathReminderChannelId,
         'Sabbath Reminders',
         channelDescription: 'Sabbath start reminder with Bible verse',
         importance: fln.Importance.max,
@@ -625,7 +688,7 @@ class NotificationService {
       payload: 'open_today_lesson',
       notificationDetails: const fln.NotificationDetails(
         android: fln.AndroidNotificationDetails(
-          'daily_reminder_channel',
+          _dailyReminderChannelId,
           'Daily Study Reminders',
           channelDescription: 'Reminds you to study the lesson daily',
           importance: fln.Importance.max,
@@ -653,7 +716,7 @@ class NotificationService {
       payload: buildBiblePayload(reference),
       notificationDetails: fln.NotificationDetails(
         android: fln.AndroidNotificationDetails(
-          'sabbath_reminder_channel',
+          _sabbathReminderChannelId,
           'Sabbath Reminders',
           channelDescription: 'Sabbath start reminder with Bible verse',
           importance: fln.Importance.max,

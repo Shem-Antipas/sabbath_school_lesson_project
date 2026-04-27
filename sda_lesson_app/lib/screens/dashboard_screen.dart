@@ -82,16 +82,27 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   Future<void> _ensureDefaultReminderPermission() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      final notificationService = NotificationService();
       final hasAsked =
           prefs.getBool('notification_permission_prompted') ?? false;
+
+      if (await notificationService.areNotificationsAllowed()) {
+        await notificationService.resyncAllRemindersIfNotificationsAllowed();
+        return;
+      }
+
       if (!hasAsked) {
-        final granted = await NotificationService()
+        final granted = await notificationService
             .requestNotificationPermissionOnly();
         await prefs.setBool('notification_permission_prompted', true);
         if (granted) {
-          await NotificationService().resyncSabbathReminderFromStorage();
-          await NotificationService().resyncReminderFromStorage();
+          await notificationService.resyncAllRemindersIfNotificationsAllowed();
         }
+      } else {
+        debugPrint(
+          'Notifications are not allowed. Enable them in Android app settings '
+          'to receive Daily Lesson and Sabbath reminders.',
+        );
       }
     } catch (e) {
       debugPrint("Notification permission bootstrap error: $e");
