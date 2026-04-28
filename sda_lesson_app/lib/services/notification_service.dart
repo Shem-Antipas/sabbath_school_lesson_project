@@ -522,11 +522,30 @@ class NotificationService {
   }) async {
     await cancelDailyLessonReminderQueue();
 
-    final plans = await _buildDailyReminderPlans(
-      language: language,
-      time: time,
-      allowNearPastTrigger: allowNearPastTrigger,
-    );
+    List<_DailyReminderPlan> plans = const <_DailyReminderPlan>[];
+    try {
+      plans =
+          await _buildDailyReminderPlans(
+            language: language,
+            time: time,
+            allowNearPastTrigger: allowNearPastTrigger,
+          ).timeout(
+            const Duration(seconds: 8),
+            onTimeout: () {
+              debugPrint(
+                'Daily lesson reminder payload lookup timed out. '
+                'Scheduling generic reminder fallback.',
+              );
+              return const <_DailyReminderPlan>[];
+            },
+          );
+    } catch (e) {
+      debugPrint(
+        'Daily lesson reminder payload lookup failed. '
+        'Scheduling generic reminder fallback: $e',
+      );
+      plans = const <_DailyReminderPlan>[];
+    }
 
     if (plans.isEmpty) {
       await scheduleDailyNotification(
@@ -576,6 +595,7 @@ class NotificationService {
         ? fln.AndroidScheduleMode.exactAllowWhileIdle
         : fln.AndroidScheduleMode.inexactAllowWhileIdle;
 
+    var scheduledAny = false;
     for (int i = 0; i < plans.length; i++) {
       final plan = plans[i];
       final id = dailyReminderBaseId + i;
@@ -589,17 +609,39 @@ class NotificationService {
           payload: plan.payload,
           androidScheduleMode: mode,
         );
+        scheduledAny = true;
       } catch (_) {
-        await flutterLocalNotificationsPlugin.zonedSchedule(
-          id: id,
-          title: plan.title,
-          body: plan.body,
-          scheduledDate: plan.scheduledDate,
-          notificationDetails: notificationDetails,
-          payload: plan.payload,
-          androidScheduleMode: fln.AndroidScheduleMode.inexactAllowWhileIdle,
-        );
+        try {
+          await flutterLocalNotificationsPlugin.zonedSchedule(
+            id: id,
+            title: plan.title,
+            body: plan.body,
+            scheduledDate: plan.scheduledDate,
+            notificationDetails: notificationDetails,
+            payload: plan.payload,
+            androidScheduleMode: fln.AndroidScheduleMode.inexactAllowWhileIdle,
+          );
+          scheduledAny = true;
+        } catch (e) {
+          debugPrint('Failed to schedule daily reminder id=$id: $e');
+        }
       }
+    }
+
+    if (!scheduledAny) {
+      debugPrint(
+        'No lesson-specific daily reminders were scheduled. '
+        'Scheduling generic daily fallback.',
+      );
+      await scheduleDailyNotification(
+        id: dailyReminderId,
+        title: "Sabbath School",
+        body: "It's time for your daily lesson study!",
+        time: time,
+        payload: 'open_today_lesson',
+        allowNearPastTrigger: allowNearPastTrigger,
+      );
+      return;
     }
 
     await debugDumpPendingReminders();
@@ -735,6 +777,64 @@ class NotificationService {
     );
   }
 
+  Future<void> scheduleDiagnosticNotificationIn30Seconds() async {
+    final scheduledDate = tz.TZDateTime.now(
+      tz.local,
+    ).add(const Duration(seconds: 30));
+    final useExact = await canScheduleExactAlarms();
+    final mode = useExact
+        ? fln.AndroidScheduleMode.exactAllowWhileIdle
+        : fln.AndroidScheduleMode.inexactAllowWhileIdle;
+
+    const details = fln.NotificationDetails(
+      android: fln.AndroidNotificationDetails(
+        _dailyReminderChannelId,
+        'Daily Study Reminders',
+        channelDescription: 'Reminds you to study the lesson daily',
+        importance: fln.Importance.max,
+        priority: fln.Priority.high,
+        icon: _notificationSmallIcon,
+        color: _notificationAccentColor,
+        actions: _androidActions,
+      ),
+      iOS: fln.DarwinNotificationDetails(
+        presentAlert: true,
+        presentBadge: true,
+        presentSound: true,
+      ),
+    );
+
+    await flutterLocalNotificationsPlugin.cancel(id: 9903);
+    try {
+      await flutterLocalNotificationsPlugin.zonedSchedule(
+        id: 9903,
+        title: 'Scheduled reminder test',
+        body: 'This scheduled test should appear about 30 seconds later.',
+        scheduledDate: scheduledDate,
+        notificationDetails: details,
+        payload: 'open_app',
+        androidScheduleMode: mode,
+      );
+    } catch (e) {
+      debugPrint('Exact diagnostic scheduling failed, retrying inexact: $e');
+      await flutterLocalNotificationsPlugin.zonedSchedule(
+        id: 9903,
+        title: 'Scheduled reminder test',
+        body: 'This scheduled test should appear about 30 seconds later.',
+        scheduledDate: scheduledDate,
+        notificationDetails: details,
+        payload: 'open_app',
+        androidScheduleMode: fln.AndroidScheduleMode.inexactAllowWhileIdle,
+      );
+    }
+
+    await debugDumpPendingReminders();
+    debugPrint(
+      'Scheduled diagnostic notification for $scheduledDate '
+      '(exact=$useExact, mode=$mode, tz=$_resolvedTzName)',
+    );
+  }
+
   Future<bool> canScheduleExactAlarms() async {
     final androidImplementation = flutterLocalNotificationsPlugin
         .resolvePlatformSpecificImplementation<
@@ -780,6 +880,36 @@ class NotificationService {
         .map((e) => '${e.id}:${e.title ?? ''} payload=${e.payload ?? ''}')
         .join(' | ');
     debugPrint('Pending notifications count=${pending.length} => $summary');
+  }
+
+  Future<NotificationDiagnostics> getDiagnostics() async {
+    final pending = await flutterLocalNotificationsPlugin
+        .pendingNotificationRequests();
+    final notificationsAllowed = await areNotificationsAllowed();
+    final exactAlarmsAllowed = await canScheduleExactAlarms();
+    final dailyScheduled = pending.any(
+      (request) =>
+          request.id == dailyReminderId ||
+          (request.id >= dailyReminderBaseId &&
+              request.id < dailyReminderBaseId + dailyReminderWindowDays),
+    );
+    final sabbathScheduled = pending.any(
+      (request) => request.id == sabbathReminderId,
+    );
+    final diagnosticScheduled = pending.any((request) => request.id == 9903);
+
+    return NotificationDiagnostics(
+      notificationsAllowed: notificationsAllowed,
+      exactAlarmsAllowed: exactAlarmsAllowed,
+      dailyScheduled: dailyScheduled,
+      sabbathScheduled: sabbathScheduled,
+      diagnosticScheduled: diagnosticScheduled,
+      timezoneName: _resolvedTzName,
+      pendingCount: pending.length,
+      pendingSummary: pending
+          .map((e) => '${e.id}: ${e.title ?? 'Untitled'}')
+          .join('\n'),
+    );
   }
 
   tz.TZDateTime _nextInstanceOfTime(
@@ -1069,4 +1199,26 @@ class QuarterlySafe {
   final String title;
 
   const QuarterlySafe({required this.id, required this.title});
+}
+
+class NotificationDiagnostics {
+  final bool notificationsAllowed;
+  final bool exactAlarmsAllowed;
+  final bool dailyScheduled;
+  final bool sabbathScheduled;
+  final bool diagnosticScheduled;
+  final String timezoneName;
+  final int pendingCount;
+  final String pendingSummary;
+
+  const NotificationDiagnostics({
+    required this.notificationsAllowed,
+    required this.exactAlarmsAllowed,
+    required this.dailyScheduled,
+    required this.sabbathScheduled,
+    required this.diagnosticScheduled,
+    required this.timezoneName,
+    required this.pendingCount,
+    required this.pendingSummary,
+  });
 }

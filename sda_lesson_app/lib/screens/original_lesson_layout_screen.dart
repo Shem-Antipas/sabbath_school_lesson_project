@@ -1,10 +1,11 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_cached_pdfview/flutter_cached_pdfview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
-import 'package:url_launcher/url_launcher.dart';
 
 import '../models/lesson_content.dart' as reader;
 import '../providers/data_providers.dart';
@@ -79,16 +80,17 @@ class OriginalLessonLayoutScreen extends ConsumerWidget {
                   context: context,
                   title: const Text('Original Layout'),
                 ),
-                body: AppEmptyState(
-                  icon: Icons.picture_as_pdf_outlined,
-                  title: lessonTitle,
-                  subtitle:
-                      'No original-layout resources could be resolved for this lesson yet.',
-                  ctaLabel: 'Open in Browser',
-                  onPressed: () => _openInBrowser(
-                    context,
-                    _sabbathSchoolPageUri(parentLessonIndex, video: 'ssp'),
-                  ),
+                body: Column(
+                  children: [
+                    Expanded(
+                      child: AppEmptyState(
+                        icon: Icons.picture_as_pdf_outlined,
+                        title: lessonTitle,
+                        subtitle:
+                            'No scoped original-layout PDF is available for this weekly lesson yet.',
+                      ),
+                    ),
+                  ],
                 ),
               );
             }
@@ -106,21 +108,6 @@ class OriginalLessonLayoutScreen extends ConsumerWidget {
                 appBar: buildStandardAppBar(
                   context: context,
                   title: const Text('Original Layout'),
-                  actions: [
-                    Builder(
-                      builder: (context) => IconButton(
-                        tooltip: 'Open in browser',
-                        icon: const Icon(Icons.open_in_browser_outlined),
-                        onPressed: () {
-                          final index = DefaultTabController.of(context).index;
-                          _openInBrowser(
-                            context,
-                            Uri.parse(tabs[index].browserUrl),
-                          );
-                        },
-                      ),
-                    ),
-                  ],
                   bottom: TabBar(
                     isScrollable: true,
                     tabAlignment: TabAlignment.start,
@@ -134,6 +121,7 @@ class OriginalLessonLayoutScreen extends ConsumerWidget {
                   ),
                 ),
                 body: TabBarView(
+                  physics: const NeverScrollableScrollPhysics(),
                   children: tabs
                       .map((tab) => _OriginalLayoutTabView(tab: tab))
                       .toList(),
@@ -151,13 +139,26 @@ class OriginalLessonLayoutScreen extends ConsumerWidget {
     required String language,
   }) async {
     final tabs = <_OriginalLayoutTab>[];
-    final webResourceLinks = await _fetchSabbathSchoolResourceLinks(
-      parentLessonIndex,
+    final days = parentContent.days ?? <reader.Day>[];
+    final hasHope = days.any(
+      (d) => _matchesSupplementaryTitle(d.title, 'hope sabbath school'),
     );
+    final hasTalking = days.any(
+      (d) => _matchesSupplementaryTitle(d.title, 'talking points'),
+    );
+
     final adventechResourceLinks = await _fetchAdventechPdfLinks(
       parentLessonIndex,
       language,
     );
+    final needsWebFallback =
+        adventechResourceLinks.isEmpty ||
+        adventechResourceLinks['lessonPdf'] == null ||
+        (hasHope && adventechResourceLinks['hopeOutline'] == null) ||
+        (hasTalking && adventechResourceLinks['talkingPoints'] == null);
+    final webResourceLinks = needsWebFallback
+        ? await _fetchSabbathSchoolResourceLinks(parentLessonIndex)
+        : const <String, String>{};
     final resourceLinks = <String, String>{
       ...webResourceLinks,
       ...adventechResourceLinks,
@@ -166,32 +167,12 @@ class OriginalLessonLayoutScreen extends ConsumerWidget {
     final mainPdfUrl =
         resourceLinks['lessonPdf'] ?? _fallbackLessonPdfUrl(parentLessonIndex);
 
-    tabs.add(
-      _OriginalLayoutTab(
-        title: lessonTitle,
-        browserUrl: _sabbathSchoolPageUri(
-          parentLessonIndex,
-          video: 'ssp',
-        ).toString(),
-        pdfUrl: mainPdfUrl,
-      ),
-    );
+    tabs.add(_OriginalLayoutTab(title: lessonTitle, pdfUrl: mainPdfUrl));
 
-    final days = parentContent.days ?? <reader.Day>[];
-    final hasHope = days.any(
-      (d) => _matchesSupplementaryTitle(d.title, 'hope sabbath school'),
-    );
-    final hasTalking = days.any(
-      (d) => _matchesSupplementaryTitle(d.title, 'talking points'),
-    );
     if (hasHope || resourceLinks['hopeOutline'] != null) {
       tabs.add(
         _OriginalLayoutTab(
           title: 'Hope Sabbath School Outline',
-          browserUrl: _sabbathSchoolPageUri(
-            parentLessonIndex,
-            video: 'hopess',
-          ).toString(),
           pdfUrl: resourceLinks['hopeOutline'],
         ),
       );
@@ -201,10 +182,6 @@ class OriginalLessonLayoutScreen extends ConsumerWidget {
       tabs.add(
         _OriginalLayoutTab(
           title: 'Talking Points Outline',
-          browserUrl: _sabbathSchoolPageUri(
-            parentLessonIndex,
-            video: 'tpss',
-          ).toString(),
           pdfUrl:
               resourceLinks['talkingPoints'] ??
               _fallbackTalkingPointsPdfUrl(parentLessonIndex),
@@ -389,27 +366,13 @@ class OriginalLessonLayoutScreen extends ConsumerWidget {
         int.tryParse(quarterParts[1])?.toString() ?? quarterParts[1];
     return 'https://www.fustero.es/questions_${year}t$quarter$lessonId.pdf';
   }
-
-  Future<void> _openInBrowser(BuildContext context, Uri uri) async {
-    final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
-    if (!launched && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not open the original layout.')),
-      );
-    }
-  }
 }
 
 class _OriginalLayoutTab {
   final String title;
-  final String browserUrl;
   final String? pdfUrl;
 
-  const _OriginalLayoutTab({
-    required this.title,
-    required this.browserUrl,
-    required this.pdfUrl,
-  });
+  const _OriginalLayoutTab({required this.title, required this.pdfUrl});
 }
 
 class _OriginalLayoutTabView extends StatelessWidget {
@@ -417,36 +380,35 @@ class _OriginalLayoutTabView extends StatelessWidget {
 
   const _OriginalLayoutTabView({required this.tab});
 
-  Future<void> _openInBrowser(BuildContext context) async {
-    final launched = await launchUrl(
-      Uri.parse(tab.browserUrl),
-      mode: LaunchMode.externalApplication,
-    );
-    if (!launched && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not open the original layout.')),
-      );
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final pdfUrl = tab.pdfUrl?.trim() ?? '';
     if (pdfUrl.isEmpty) {
-      return AppEmptyState(
-        icon: Icons.picture_as_pdf_outlined,
-        title: tab.title,
-        subtitle: 'This section does not expose an in-app PDF yet.',
-        ctaLabel: 'Open in Browser',
-        onPressed: () => _openInBrowser(context),
+      return const Column(
+        children: [
+          Expanded(
+            child: AppEmptyState(
+              icon: Icons.picture_as_pdf_outlined,
+              title: 'Original layout unavailable',
+              subtitle:
+                  'This weekly section does not expose an in-app scoped PDF yet.',
+            ),
+          ),
+        ],
       );
     }
 
-    return const PDF(
+    return PDF(
       enableSwipe: true,
       swipeHorizontal: false,
       autoSpacing: true,
       pageFling: true,
+      pageSnap: false,
+      fitEachPage: false,
+      fitPolicy: FitPolicy.WIDTH,
+      gestureRecognizers: <Factory<OneSequenceGestureRecognizer>>{
+        Factory<OneSequenceGestureRecognizer>(() => EagerGestureRecognizer()),
+      },
     ).fromUrl(
       pdfUrl,
       placeholder: (progress) => Center(
@@ -455,9 +417,8 @@ class _OriginalLayoutTabView extends StatelessWidget {
       errorWidget: (_) => AppEmptyState(
         icon: Icons.picture_as_pdf_outlined,
         title: tab.title,
-        subtitle: 'The original layout PDF could not be rendered in-app.',
-        ctaLabel: 'Open in Browser',
-        onPressed: () => _openInBrowser(context),
+        subtitle:
+            'The scoped original-layout PDF could not be rendered in-app.',
       ),
     );
   }

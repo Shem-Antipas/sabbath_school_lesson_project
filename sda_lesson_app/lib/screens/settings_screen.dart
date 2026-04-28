@@ -45,8 +45,10 @@ class SettingsScreen extends ConsumerWidget {
               color: reminderEnabled ? Colors.redAccent : Colors.grey,
             ),
             title: const Text("Daily Reminder"),
-            subtitle: const Text(
-              "Receive a notification to study at a specific time",
+            subtitle: Text(
+              reminderEnabled
+                  ? "Next reminder: ${reminderTime.format(context)}"
+                  : "Receive a notification to study at a specific time",
             ),
             value: reminderEnabled,
             onChanged: (val) async {
@@ -60,6 +62,18 @@ class SettingsScreen extends ConsumerWidget {
                 bool granted = await notifService.requestPermissions();
 
                 if (granted) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context)
+                      ..clearSnackBars()
+                      ..showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            "Reminder time saved for ${reminderTime.format(context)}. Scheduling...",
+                          ),
+                        ),
+                      );
+                  }
+
                   // 3. Permission Granted: Schedule
                   await notifService.scheduleDailyLessonReminderQueue(
                     time: reminderTime,
@@ -87,15 +101,17 @@ class SettingsScreen extends ConsumerWidget {
                   }
 
                   if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          canExact
-                              ? "Reminder set for ${reminderTime.format(context)}"
-                              : "Reminder set for ${reminderTime.format(context)} (inexact mode on this device)",
+                    ScaffoldMessenger.of(context)
+                      ..clearSnackBars()
+                      ..showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            canExact
+                                ? "Reminder set for ${reminderTime.format(context)}"
+                                : "Reminder set for ${reminderTime.format(context)} (inexact mode on this device)",
+                          ),
                         ),
-                      ),
-                    );
+                      );
                   }
                 } else {
                   // 4. Permission Denied: Revert switch
@@ -147,6 +163,18 @@ class SettingsScreen extends ConsumerWidget {
                 final notifService = NotificationService();
                 await notifService.cancelDailyLessonReminderQueue();
 
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context)
+                    ..clearSnackBars()
+                    ..showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          "Reminder time saved for ${picked.format(context)}. Scheduling...",
+                        ),
+                      ),
+                    );
+                }
+
                 await notifService.scheduleDailyLessonReminderQueue(
                   time: picked,
                   allowNearPastTrigger: true,
@@ -155,15 +183,17 @@ class SettingsScreen extends ConsumerWidget {
                 final canExact = await notifService.canScheduleExactAlarms();
 
                 if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        canExact
-                            ? "Time updated to ${picked.format(context)}"
-                            : "Time updated to ${picked.format(context)} (inexact mode on this device)",
+                  ScaffoldMessenger.of(context)
+                    ..clearSnackBars()
+                    ..showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          canExact
+                              ? "Time updated to ${picked.format(context)}"
+                              : "Time updated to ${picked.format(context)} (inexact mode on this device)",
+                        ),
                       ),
-                    ),
-                  );
+                    );
                 }
               }
             },
@@ -178,6 +208,20 @@ class SettingsScreen extends ConsumerWidget {
             title: Text("Sabbath Start Reminder"),
             subtitle: Text(
               "Automatic every Friday at 6:30 PM (if app notifications are allowed).",
+            ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.health_and_safety_outlined),
+            title: const Text("Notification Diagnostics"),
+            subtitle: const Text(
+              "Check permissions and test scheduled reminders on this device.",
+            ),
+            trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+            onTap: () => _showNotificationDiagnostics(
+              context,
+              reminderTime: reminderTime,
+              language: currentLang,
+              dailyReminderEnabled: reminderEnabled,
             ),
           ),
           const Divider(),
@@ -314,41 +358,89 @@ class SettingsScreen extends ConsumerWidget {
 
   // ✅ CUSTOM ABOUT DIALOG
   void _showCustomAboutDialog(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
     showDialog(
       context: context,
       builder: (context) {
         return AlertDialog(
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 24,
+            vertical: 24,
+          ),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(20),
           ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.blue.withOpacity(0.1),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.menu_book_rounded,
-                  size: 40,
-                  color: Colors.blue,
-                ),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: colorScheme.primary.withValues(alpha: 0.12),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      Icons.menu_book_rounded,
+                      size: 40,
+                      color: colorScheme.primary,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    "Advent Study Hub",
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                  ),
+                  const Text("1.0.6", style: TextStyle(color: Colors.grey)),
+                  const SizedBox(height: 16),
+                  const Text(
+                    "A comprehensive study tool designed to aid spiritual growth through accessible Sabbath School lessons, Bible reading, hymns, mission stories, EGW books, and devotional materials.",
+                    textAlign: TextAlign.center,
+                    style: TextStyle(height: 1.5),
+                  ),
+                  const SizedBox(height: 20),
+                  Divider(color: colorScheme.outlineVariant),
+                  const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      "Content Attributions",
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: colorScheme.primary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  const _AttributionLine(
+                    icon: Icons.info_outline_rounded,
+                    text:
+                        "This is an independent app. All content rights belong to their respective owners.",
+                  ),
+                  const SizedBox(height: 8),
+                  const _AttributionLine(
+                    icon: Icons.school_outlined,
+                    text:
+                        "Sabbath School lesson materials are fetched from Adventech / General Conference of Seventh-day Adventists sources. Ownership remains with the respective rights holders.",
+                  ),
+                  const SizedBox(height: 8),
+                  const _AttributionLine(
+                    icon: Icons.auto_stories_outlined,
+                    text:
+                        "Ellen G. White Estate quotations and writings are attributed to the Ellen G. White Estate.",
+                  ),
+                  const SizedBox(height: 8),
+                  const _AttributionLine(
+                    icon: Icons.cloud_outlined,
+                    text:
+                        "External content is displayed for study use and remains subject to its source ownership and permissions.",
+                  ),
+                ],
               ),
-              const SizedBox(height: 16),
-              const Text(
-                "Advent Study Hub",
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-              ),
-              const Text("1.0.0", style: TextStyle(color: Colors.grey)),
-              const SizedBox(height: 16),
-              const Text(
-                "A comprehensive study tool designed to aid the spiritual growth of SDA faithfuls through accessible lesson studies, Bible reading, and devotional materials.",
-                textAlign: TextAlign.center,
-                style: TextStyle(height: 1.5),
-              ),
-            ],
+            ),
           ),
           actions: [
             TextButton(
@@ -386,6 +478,262 @@ class SettingsScreen extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+
+  void _showNotificationDiagnostics(
+    BuildContext context, {
+    required TimeOfDay reminderTime,
+    required String language,
+    required bool dailyReminderEnabled,
+  }) {
+    final notificationService = NotificationService();
+    var diagnosticsFuture = notificationService.getDiagnostics();
+
+    showModalBottomSheet(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            Future<void> refreshDiagnostics() async {
+              setSheetState(() {
+                diagnosticsFuture = notificationService.getDiagnostics();
+              });
+            }
+
+            return SafeArea(
+              child: FutureBuilder<NotificationDiagnostics>(
+                future: diagnosticsFuture,
+                builder: (context, snapshot) {
+                  final diagnostics = snapshot.data;
+                  return Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          "Notification Diagnostics",
+                          style: Theme.of(context).textTheme.titleLarge
+                              ?.copyWith(fontWeight: FontWeight.w800),
+                        ),
+                        const SizedBox(height: 14),
+                        if (snapshot.connectionState == ConnectionState.waiting)
+                          const LinearProgressIndicator()
+                        else if (diagnostics == null)
+                          const Text("Unable to load notification diagnostics.")
+                        else ...[
+                          _DiagnosticRow(
+                            label: "Notifications allowed",
+                            value: diagnostics.notificationsAllowed
+                                ? "Yes"
+                                : "No",
+                            healthy: diagnostics.notificationsAllowed,
+                          ),
+                          _DiagnosticRow(
+                            label: "Exact alarms allowed",
+                            value: diagnostics.exactAlarmsAllowed
+                                ? "Yes"
+                                : "No",
+                            healthy: diagnostics.exactAlarmsAllowed,
+                          ),
+                          _DiagnosticRow(
+                            label: "Daily reminder scheduled",
+                            value: diagnostics.dailyScheduled ? "Yes" : "No",
+                            healthy: diagnostics.dailyScheduled,
+                          ),
+                          _DiagnosticRow(
+                            label: "Sabbath reminder scheduled",
+                            value: diagnostics.sabbathScheduled ? "Yes" : "No",
+                            healthy: diagnostics.sabbathScheduled,
+                          ),
+                          _DiagnosticRow(
+                            label: "Timezone",
+                            value: diagnostics.timezoneName,
+                            healthy: true,
+                          ),
+                          _DiagnosticRow(
+                            label: "Pending reminders",
+                            value: diagnostics.pendingCount.toString(),
+                            healthy: diagnostics.pendingCount > 0,
+                          ),
+                          if (diagnostics.pendingSummary.isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            Text(
+                              diagnostics.pendingSummary,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ],
+                        ],
+                        const SizedBox(height: 18),
+                        FilledButton.icon(
+                          onPressed: () async {
+                            final allowed = await notificationService
+                                .requestPermissions();
+                            if (!allowed) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      "Notifications are blocked for this app.",
+                                    ),
+                                  ),
+                                );
+                              }
+                              return;
+                            }
+
+                            if (dailyReminderEnabled) {
+                              await notificationService
+                                  .scheduleDailyLessonReminderQueue(
+                                    time: reminderTime,
+                                    allowNearPastTrigger: true,
+                                    language: language,
+                                  );
+                            }
+                            await notificationService
+                                .scheduleWeeklySabbathNotification();
+                            await refreshDiagnostics();
+
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    "Reminder schedule repaired. Check pending reminders now.",
+                                  ),
+                                ),
+                              );
+                            }
+                          },
+                          icon: const Icon(Icons.build_circle_outlined),
+                          label: const Text("Repair reminder schedule"),
+                        ),
+                        const SizedBox(height: 10),
+                        FilledButton.icon(
+                          onPressed: () async {
+                            final allowed = await notificationService
+                                .requestPermissions();
+                            if (!allowed) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      "Notifications are blocked for this app.",
+                                    ),
+                                  ),
+                                );
+                              }
+                              return;
+                            }
+
+                            await notificationService
+                                .scheduleDiagnosticNotificationIn30Seconds();
+                            await refreshDiagnostics();
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    "Scheduled test set. Wait 30 seconds.",
+                                  ),
+                                ),
+                              );
+                            }
+                          },
+                          icon: const Icon(Icons.timer_outlined),
+                          label: const Text("Schedule 30-second test"),
+                        ),
+                        const SizedBox(height: 10),
+                        OutlinedButton.icon(
+                          onPressed: () async {
+                            await notificationService.showTestNotification();
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text("Immediate test sent."),
+                                ),
+                              );
+                            }
+                          },
+                          icon: const Icon(Icons.notifications_active_outlined),
+                          label: const Text("Send immediate test"),
+                        ),
+                        const SizedBox(height: 14),
+                        Text(
+                          "On Xiaomi/Redmi, if the immediate test works but the 30-second test does not, enable Autostart and set Battery Saver to No restrictions for this app.",
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class _DiagnosticRow extends StatelessWidget {
+  final String label;
+  final String value;
+  final bool healthy;
+
+  const _DiagnosticRow({
+    required this.label,
+    required this.value,
+    required this.healthy,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final color = healthy ? Colors.green : Colors.orange;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          Icon(
+            healthy ? Icons.check_circle : Icons.warning_amber_rounded,
+            size: 18,
+            color: color,
+          ),
+          const SizedBox(width: 10),
+          Expanded(child: Text(label)),
+          Text(value, style: const TextStyle(fontWeight: FontWeight.w700)),
+        ],
+      ),
+    );
+  }
+}
+
+class _AttributionLine extends StatelessWidget {
+  final IconData icon;
+  final String text;
+
+  const _AttributionLine({required this.icon, required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 18, color: colorScheme.primary),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            text,
+            style: TextStyle(
+              height: 1.4,
+              color: colorScheme.onSurface.withValues(alpha: 0.82),
+              fontSize: 13,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

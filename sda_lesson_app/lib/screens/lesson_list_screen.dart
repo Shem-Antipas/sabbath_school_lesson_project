@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../providers/data_providers.dart';
 import '../services/analytics_service.dart';
@@ -25,31 +23,7 @@ class LessonListScreen extends ConsumerStatefulWidget {
 }
 
 class _LessonListScreenState extends ConsumerState<LessonListScreen> {
-  static const String _originalLayoutPrefKey = 'adult_original_layout_enabled';
-
-  bool _useOriginalLayout = false;
   final Set<String> _downloadingLessonIds = <String>{};
-
-  @override
-  void initState() {
-    super.initState();
-    _loadPreferences();
-  }
-
-  Future<void> _loadPreferences() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (!mounted) return;
-    setState(() {
-      _useOriginalLayout = prefs.getBool(_originalLayoutPrefKey) ?? false;
-    });
-  }
-
-  Future<void> _setOriginalLayout(bool value) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_originalLayoutPrefKey, value);
-    if (!mounted) return;
-    setState(() => _useOriginalLayout = value);
-  }
 
   String _normalizedQuarterlyId() {
     return widget.quarterlyId.contains('/')
@@ -72,37 +46,11 @@ class _LessonListScreenState extends ConsumerState<LessonListScreen> {
     return '$lang/$cleanQuarterlyId/$lessonId/${day.toString().padLeft(2, '0')}';
   }
 
-  Uri _originalLayoutUri(dynamic lesson, int index) {
-    final lang = ref.read(languageProvider);
-    final cleanQuarterlyId = _normalizedQuarterlyId();
-    final lessonId = _normalizedLessonId(lesson, index);
-    return Uri.parse(
-      'https://sabbath-school.adventech.io/$lang/$cleanQuarterlyId/$lessonId',
-    );
-  }
-
-  Future<void> _openOriginalLayout(dynamic lesson, int index) async {
-    final uri = _originalLayoutUri(lesson, index);
-    final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
-    if (!launched && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Could not open Adventech original layout.'),
-        ),
-      );
-    }
-  }
-
   Future<void> _openLesson(dynamic lesson, int index) async {
     AnalyticsService().logReadLesson(
       lessonTitle: lesson.title ?? 'Lesson ${index + 1}',
       date: widget.quarterlyId,
     );
-
-    if (_useOriginalLayout) {
-      await _openOriginalLayout(lesson, index);
-      return;
-    }
 
     if (!mounted) return;
     Navigator.push(
@@ -171,11 +119,6 @@ class _LessonListScreenState extends ConsumerState<LessonListScreen> {
               onTap: () => Navigator.pop(context, 'read'),
             ),
             ListTile(
-              leading: const Icon(Icons.open_in_browser_outlined),
-              title: const Text('Open Original Layout'),
-              onTap: () => Navigator.pop(context, 'original'),
-            ),
-            ListTile(
               leading: const Icon(Icons.download_for_offline_outlined),
               title: const Text('Download week offline'),
               onTap: () => Navigator.pop(context, 'download'),
@@ -198,9 +141,6 @@ class _LessonListScreenState extends ConsumerState<LessonListScreen> {
           ),
         );
         break;
-      case 'original':
-        await _openOriginalLayout(lesson, index);
-        break;
       case 'download':
         await _downloadLessonWeek(lesson, index);
         break;
@@ -215,22 +155,6 @@ class _LessonListScreenState extends ConsumerState<LessonListScreen> {
       appBar: buildStandardAppBar(
         context: context,
         title: Text(widget.quarterlyTitle),
-        actions: [
-          PopupMenuButton<String>(
-            onSelected: (value) {
-              if (value == 'toggle_original') {
-                _setOriginalLayout(!_useOriginalLayout);
-              }
-            },
-            itemBuilder: (context) => [
-              CheckedPopupMenuItem<String>(
-                value: 'toggle_original',
-                checked: _useOriginalLayout,
-                child: const Text('Use Original Layout'),
-              ),
-            ],
-          ),
-        ],
       ),
       body: Center(
         child: Container(

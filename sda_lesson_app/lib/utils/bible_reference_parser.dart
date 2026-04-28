@@ -2,8 +2,19 @@ import 'package:flutter/foundation.dart';
 import '../services/bible_api_service.dart';
 
 class BibleReferenceParser {
+  static const String _rangeDashPattern =
+      r'(?:[–—-]|&ndash;|&mdash;|&#8211;|&#x2013;|&#8212;|&#x2014;)';
+
   static final RegExp referenceCandidateRegex = RegExp(
-    r'\b((?:[1-3]|I{1,3})?\s*(?:[A-Za-zÀ-ÿ]+\.?\s*){1,4}\d{1,3}(?:(?::\d{1,3}(?:\s*[–—-]\s*\d{1,3})?(?:\s*,\s*\d{1,3}(?:\s*[–—-]\s*\d{1,3})?)*)|(?:\s*[–—-]\s*\d{1,3})|(?:\s*,\s*\d{1,3}(?:\s*[–—-]\s*\d{1,3})?)+)?)',
+    r'\b((?:[1-3]|I{1,3})?\s*(?:[A-Za-zÀ-ÿ]+\.?\s*){1,4}\d{1,3}(?:(?::\d{1,3}(?:\s*' +
+        _rangeDashPattern +
+        r'\s*\d{1,3})?(?:\s*,\s*\d{1,3}(?:\s*' +
+        _rangeDashPattern +
+        r'\s*\d{1,3})?(?!\s*[A-Za-zÀ-ÿ]))*)|(?:\s*' +
+        _rangeDashPattern +
+        r'\s*\d{1,3})|(?:\s*,\s*\d{1,3}(?:\s*' +
+        _rangeDashPattern +
+        r'\s*\d{1,3})?(?!\s*[A-Za-zÀ-ÿ]))+)?)',
     caseSensitive: false,
   );
 
@@ -16,6 +27,12 @@ class BibleReferenceParser {
       if (clean.isEmpty) return {};
 
       clean = clean
+          .replaceAll('&ndash;', '-')
+          .replaceAll('&mdash;', '-')
+          .replaceAll('&#8211;', '-')
+          .replaceAll('&#x2013;', '-')
+          .replaceAll('&#8212;', '-')
+          .replaceAll('&#x2014;', '-')
           .replaceAll('–', '-')
           .replaceAll('—', '-')
           .replaceAll(RegExp(r'\s+'), ' ')
@@ -121,6 +138,12 @@ class BibleReferenceParser {
   ) {
     final normalized = input
         .replaceAll('\u00A0', ' ')
+        .replaceAll('&ndash;', '-')
+        .replaceAll('&mdash;', '-')
+        .replaceAll('&#8211;', '-')
+        .replaceAll('&#x2013;', '-')
+        .replaceAll('&#8212;', '-')
+        .replaceAll('&#x2014;', '-')
         .replaceAll('—', '-')
         .replaceAll('–', '-')
         .replaceAll(RegExp(r'\s+'), ' ')
@@ -224,9 +247,15 @@ class BibleReferenceParser {
     '2kgs': '2Kgs',
     '2wafalme': '2Kgs',
     '1chronicles': '1Chr',
+    '1chron': '1Chr',
+    '1chro': '1Chr',
+    '1ch': '1Chr',
     '1chr': '1Chr',
     '1mamboyanyakati': '1Chr',
     '2chronicles': '2Chr',
+    '2chron': '2Chr',
+    '2chro': '2Chr',
+    '2ch': '2Chr',
     '2chr': '2Chr',
     '2mamboyanyakati': '2Chr',
     'ezra': 'Ezra',
@@ -260,6 +289,7 @@ class BibleReferenceParser {
     'wim': 'Song',
     'isaiah': 'Isa',
     'isa': 'Isa',
+    'is': 'Isa',
     'isaya': 'Isa',
     'isy': 'Isa',
     'jeremiah': 'Jer',

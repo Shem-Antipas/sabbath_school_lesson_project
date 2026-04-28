@@ -1772,10 +1772,6 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                             isDark,
                             textSize,
                           ),
-                          const AppContentAttribution(
-                            text:
-                                'Lesson content © General Conference of Seventh-day Adventists / Adventech. Additional reading quotes © Ellen G. White Estate.',
-                          ),
                         ],
                       ),
                     ),
