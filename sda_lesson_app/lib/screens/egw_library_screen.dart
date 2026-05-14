@@ -12,6 +12,7 @@ import '../services/analytics_service.dart';
 import 'egw_book_detail_screen.dart';
 import 'egw_toc_screen.dart';
 import '../widgets/app_ui.dart';
+import '../widgets/connection_error_card.dart';
 import '../widgets/skeleton_loader.dart';
 
 // --- PROVIDER FOR FILTERING ---
@@ -448,21 +449,12 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
   }
 
   Future<void> _showOfflineNoDataModal(BookMeta book) async {
-    await showDialog<void>(
+    await showModernConnectionDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text("Internet Required"),
-        content: Text(
-          "You're offline and ${book.title} is not downloaded yet.\n\n"
-          "Connect to internet, then download this book for offline reading.",
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text("Close"),
-          ),
-        ],
-      ),
+      title: 'Download needed',
+      message:
+          "You're offline and ${book.title} is not downloaded yet. Connect to the internet once, then download it for offline reading.",
+      secondaryLabel: 'Close',
     );
   }
 

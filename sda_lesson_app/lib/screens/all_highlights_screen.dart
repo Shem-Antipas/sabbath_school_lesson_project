@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:hive_flutter/hive_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/book_meta.dart';
@@ -81,12 +82,16 @@ class _AllHighlightsScreenState extends State<AllHighlightsScreen> {
     final prefs = await SharedPreferences.getInstance();
     final entries = <_HighlightEntry>[];
 
-    await Future.wait([
-      _collectEgwHighlights(entries),
-      _collectDevotionalHighlights(entries),
-      _collectLessonHighlights(entries, prefs),
-      _collectBibleHighlights(entries, prefs),
-    ]);
+    if (widget.initialFilter == 'bible') {
+      await _collectBibleHighlights(entries, prefs);
+    } else {
+      await Future.wait([
+        _collectEgwHighlights(entries),
+        _collectDevotionalHighlights(entries),
+        _collectLessonHighlights(entries, prefs),
+        _collectBibleHighlights(entries, prefs),
+      ]);
+    }
 
     entries.sort((a, b) => b.sortKey.compareTo(a.sortKey));
     return entries;
@@ -94,7 +99,7 @@ class _AllHighlightsScreenState extends State<AllHighlightsScreen> {
 
   Future<void> _collectEgwHighlights(List<_HighlightEntry> entries) async {
     final api = EgwApiService();
-    final booksById = <String, BookMeta>{};
+    final booksById = await _loadCachedEgwBooks();
 
     try {
       final books = await api.fetchBooks().timeout(const Duration(seconds: 12));
@@ -118,6 +123,7 @@ class _AllHighlightsScreenState extends State<AllHighlightsScreen> {
 
     final resourceIds = <String>{
       ...booksById.keys,
+      ...await _localJsonHighlightResourceIdsFor('egw'),
       ...await HighlightSyncService.listCloudResourceIds('egw'),
     };
 
@@ -176,7 +182,7 @@ class _AllHighlightsScreenState extends State<AllHighlightsScreen> {
     List<_HighlightEntry> entries,
   ) async {
     final api = EgwApiService();
-    final booksById = <String, _DevotionalBookInfo>{};
+    final booksById = await _loadCachedDevotionalBooks();
 
     try {
       final books = await api.fetchAllDevotionals().timeout(
@@ -200,6 +206,7 @@ class _AllHighlightsScreenState extends State<AllHighlightsScreen> {
 
     final resourceIds = <String>{
       ...booksById.keys,
+      ...await _localJsonHighlightResourceIdsFor('devotional'),
       ...await HighlightSyncService.listCloudResourceIds('devotional'),
     };
 
@@ -390,6 +397,103 @@ class _AllHighlightsScreenState extends State<AllHighlightsScreen> {
         : 'assets/Images/egw/$fileName';
   }
 
+  Future<Set<String>> _localJsonHighlightResourceIdsFor(
+    String sourceType,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+    const prefix = 'highlights_';
+    final ids = <String>{};
+
+    for (final key in prefs.getKeys().where((key) => key.startsWith(prefix))) {
+      final id = key.substring(prefix.length);
+      if (id.trim().isEmpty) continue;
+      final raw = prefs.getString(key);
+      if (raw == null || raw.trim().isEmpty) continue;
+
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is! List || decoded.isEmpty || decoded.first is! Map) {
+          continue;
+        }
+        final first = Map<String, dynamic>.from(decoded.first as Map);
+        final isDevotional =
+            first.containsKey('bookId') &&
+            first.containsKey('month') &&
+            first.containsKey('day');
+        final isEgw =
+            first.containsKey('chapterIndex') &&
+            first.containsKey('itemIndex') &&
+            !isDevotional;
+
+        if ((sourceType == 'devotional' && isDevotional) ||
+            (sourceType == 'egw' && isEgw)) {
+          ids.add(id);
+        }
+      } catch (_) {
+        continue;
+      }
+    }
+
+    return ids;
+  }
+
+  Future<Map<String, BookMeta>> _loadCachedEgwBooks() async {
+    final booksById = <String, BookMeta>{};
+    try {
+      final box = await Hive.openBox('devotionals_cache');
+      final raw = box.get('egw_library_books_en_v1');
+      final decoded = raw is String ? jsonDecode(raw) : raw;
+      if (decoded is! List) return booksById;
+
+      for (final item in decoded.whereType<Map>()) {
+        final json = Map<String, dynamic>.from(item);
+        final id = (json['book_id'] ?? json['id'] ?? '').toString();
+        if (id.isEmpty) continue;
+        final code = (json['code'] ?? '').toString();
+        booksById[id] = BookMeta(
+          id: id,
+          title: (json['title'] ?? 'EGW Book').toString(),
+          author: 'Ellen G. White',
+          coverImage: 'assets/Images/egw/$code.jpg',
+          filePath: '',
+          tags: [code],
+        );
+      }
+    } catch (_) {
+      // Cached metadata is a convenience; highlights still render generically.
+    }
+    return booksById;
+  }
+
+  Future<Map<String, _DevotionalBookInfo>> _loadCachedDevotionalBooks() async {
+    final booksById = <String, _DevotionalBookInfo>{};
+    try {
+      final box = await Hive.openBox('library_list_box');
+      final raw = box.get('cached_devotional_books_list');
+      final decoded = raw is String ? jsonDecode(raw) : raw;
+      if (decoded is! List) return booksById;
+
+      for (final item in decoded.whereType<Map>()) {
+        final json = Map<String, dynamic>.from(item);
+        final id = (json['book_id'] ?? json['id'] ?? '').toString();
+        if (id.isEmpty) continue;
+        final title = (json['title'] ?? 'Devotional').toString();
+        final code = (json['code'] ?? '').toString();
+        final imagePath = (json['imagePath'] ?? '').toString().trim();
+        booksById[id] = _DevotionalBookInfo(
+          id: id,
+          title: title,
+          coverImagePath: imagePath.isNotEmpty
+              ? imagePath
+              : _resolveDevotionalCoverPath(code, title),
+        );
+      }
+    } catch (_) {
+      // Cached metadata is a convenience; highlights still render generically.
+    }
+    return booksById;
+  }
+
   String _safePreview(String text, {String fallback = 'Highlight'}) {
     final cleaned = text.replaceAll(RegExp(r'\s+'), ' ').trim();
     if (cleaned.isEmpty) return fallback;
@@ -400,13 +504,15 @@ class _AllHighlightsScreenState extends State<AllHighlightsScreen> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bg = isDark ? const Color(0xFF101216) : const Color(0xFFF7F8FC);
-    const filters = [
-      ('all', 'All'),
-      ('lesson', 'Lessons'),
-      ('bible', 'Bible'),
-      ('egw', 'EGW'),
-      ('devotional', 'Devotionals'),
-    ];
+    final filters = widget.initialFilter == 'bible'
+        ? const [('bible', 'Bible')]
+        : const [
+            ('all', 'All'),
+            ('lesson', 'Lessons'),
+            ('bible', 'Bible'),
+            ('egw', 'EGW'),
+            ('devotional', 'Devotionals'),
+          ];
 
     return Scaffold(
       backgroundColor: bg,

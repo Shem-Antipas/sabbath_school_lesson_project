@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'dashboard_screen.dart';
 import 'home_screen.dart';
 import 'egw_library_screen.dart';
@@ -30,6 +31,7 @@ class MainNavigation extends StatefulWidget {
 }
 
 class _MainNavigationState extends State<MainNavigation> {
+  static const String _lastTabKey = 'main_navigation_last_tab_index';
   late int _currentIndex;
   bool _initialLessonOpened = false;
   bool _initialBibleOpened = false;
@@ -46,8 +48,18 @@ class _MainNavigationState extends State<MainNavigation> {
   void initState() {
     super.initState();
     _currentIndex = widget.initialIndex.clamp(0, 4);
+    _persistCurrentIndex();
     _openInitialLessonIfNeeded();
     _openInitialBibleIfNeeded();
+  }
+
+  Future<void> _persistCurrentIndex() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_lastTabKey, _currentIndex);
+    } catch (_) {
+      // Navigation state is a convenience cache; failure should not block UI.
+    }
   }
 
   void _openInitialLessonIfNeeded() {
@@ -59,6 +71,7 @@ class _MainNavigationState extends State<MainNavigation> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       setState(() => _currentIndex = 3);
+      _persistCurrentIndex();
       Future<void>.delayed(const Duration(milliseconds: 50), () {
         if (!mounted) return;
         final nav = _navigatorKeys[3].currentState;
@@ -91,6 +104,7 @@ class _MainNavigationState extends State<MainNavigation> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       setState(() => _currentIndex = 4);
+      _persistCurrentIndex();
       Future<void>.delayed(const Duration(milliseconds: 50), () {
         if (!mounted) return;
         final nav = _navigatorKeys[4].currentState;
@@ -145,6 +159,7 @@ class _MainNavigationState extends State<MainNavigation> {
               );
             } else {
               setState(() => _currentIndex = index);
+              _persistCurrentIndex();
             }
           },
           destinations: const [

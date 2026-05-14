@@ -153,6 +153,30 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
   static const Color _appBlue = Color(0xFF06275C);
   bool _didInitialSearchJump = false;
 
+  double _currentTtsProgress() {
+    if (_totalTextLength <= 0) return 0.0;
+    return ((_playedTextLength + _currentChunkProgress) / _totalTextLength)
+        .clamp(0.0, 1.0);
+  }
+
+  Duration _estimatedAudioDuration() {
+    final words = _audioQueue
+        .join(' ')
+        .split(RegExp(r'\s+'))
+        .where((word) => word.trim().isNotEmpty)
+        .length;
+    if (words == 0) return Duration.zero;
+    final wordsPerMinute = (155 * (_speechRate / 0.5)).clamp(90, 280);
+    return Duration(seconds: ((words / wordsPerMinute) * 60).round());
+  }
+
+  static String _formatDuration(Duration duration) {
+    final minutes = duration.inMinutes.remainder(60).toString();
+    final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
+    final hours = duration.inHours;
+    return hours > 0 ? '$hours:$minutes:$seconds' : '$minutes:$seconds';
+  }
+
   @override
   void initState() {
     super.initState();
@@ -890,8 +914,7 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     ) {
       if (mounted) {
         setState(() => _currentChunkProgress = start);
-        double rawProgress = (_playedTextLength + start) / _totalTextLength;
-        _progressNotifier.value = rawProgress.clamp(0.0, 1.0);
+        _progressNotifier.value = _currentTtsProgress();
       }
     });
   }
@@ -1351,8 +1374,10 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     final Color appBarColor = isDark
         ? (Colors.grey[900] ?? Colors.black)
         : const Color(0xFF06275C);
+    final Color readerBg = isDark ? const Color(0xFF121212) : Colors.white;
 
     return Scaffold(
+      backgroundColor: readerBg,
       appBar: AppBar(
         title: Text(widget.bookMeta.title),
         backgroundColor: appBarColor,
@@ -2018,80 +2043,96 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     final textColor = isDark ? Colors.white : Colors.black87;
     final iconColor = isDark ? Colors.white : Theme.of(context).primaryColor;
 
-    return GestureDetector(
-      onTap: _showFullScreenPlayer,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
-        decoration: BoxDecoration(
-          color: bgColor,
-          border: Border(top: BorderSide(color: Colors.grey.withOpacity(0.3))),
-          boxShadow: const [
-            BoxShadow(
-              color: Colors.black12,
-              blurRadius: 4,
-              offset: Offset(0, -2),
+    return ValueListenableBuilder<double>(
+      valueListenable: _progressNotifier,
+      builder: (context, progress, _) => GestureDetector(
+        onTap: _showFullScreenPlayer,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
+          decoration: BoxDecoration(
+            color: bgColor,
+            border: Border(
+              top: BorderSide(color: Colors.grey.withOpacity(0.3)),
             ),
-          ],
-        ),
-        child: Row(
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: widget.bookMeta.coverImage.startsWith('http')
-                  ? Image.network(
-                      widget.bookMeta.coverImage,
-                      width: 40,
-                      height: 60,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) =>
-                          Container(color: Colors.grey, width: 40, height: 60),
-                    )
-                  : Image.asset(
-                      widget.bookMeta.coverImage,
-                      width: 40,
-                      height: 60,
-                      fit: BoxFit.cover,
-                    ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
-                      color: textColor,
-                    ),
-                  ),
-                  Text(
-                    widget.bookMeta.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: textColor.withOpacity(0.7),
-                    ),
-                  ),
-                ],
+            boxShadow: const [
+              BoxShadow(
+                color: Colors.black12,
+                blurRadius: 4,
+                offset: Offset(0, -2),
               ),
-            ),
-            IconButton(
-              icon: Icon(
-                _isSpeaking && !_isPaused
-                    ? Icons.pause_circle_filled
-                    : Icons.play_circle_fill,
+            ],
+          ),
+          child: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: widget.bookMeta.coverImage.startsWith('http')
+                    ? Image.network(
+                        widget.bookMeta.coverImage,
+                        width: 40,
+                        height: 60,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Container(
+                          color: Colors.grey,
+                          width: 40,
+                          height: 60,
+                        ),
+                      )
+                    : Image.asset(
+                        widget.bookMeta.coverImage,
+                        width: 40,
+                        height: 60,
+                        fit: BoxFit.cover,
+                      ),
               ),
-              iconSize: 40,
-              color: iconColor,
-              onPressed: _togglePlay,
-            ),
-          ],
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                        color: textColor,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    LinearProgressIndicator(
+                      value: progress,
+                      minHeight: 3,
+                      backgroundColor: textColor.withValues(alpha: 0.12),
+                      valueColor: AlwaysStoppedAnimation<Color>(iconColor),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '${_formatDuration(Duration(seconds: (_estimatedAudioDuration().inSeconds * progress).round()))} / ${_formatDuration(_estimatedAudioDuration())}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: textColor.withOpacity(0.7),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                icon: Icon(
+                  _isSpeaking && !_isPaused
+                      ? Icons.pause_circle_filled
+                      : Icons.play_circle_fill,
+                ),
+                iconSize: 40,
+                color: iconColor,
+                onPressed: _togglePlay,
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -2125,6 +2166,7 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
                   chapterTitle: title,
                   isPlaying: isPlayingValue,
                   currentProgress: progressValue,
+                  estimatedDuration: _estimatedAudioDuration(),
                   speechRate: _speechRate,
                   onPlayPause: () => _togglePlay(),
                   onStop: () {
@@ -2148,6 +2190,7 @@ class FullScreenAudioPlayer extends StatelessWidget {
   final String chapterTitle;
   final bool isPlaying;
   final double currentProgress;
+  final Duration estimatedDuration;
   final double speechRate;
   final VoidCallback onPlayPause;
   final VoidCallback onStop;
@@ -2160,6 +2203,7 @@ class FullScreenAudioPlayer extends StatelessWidget {
     required this.chapterTitle,
     required this.isPlaying,
     required this.currentProgress,
+    required this.estimatedDuration,
     required this.speechRate,
     required this.onPlayPause,
     required this.onStop,
@@ -2177,6 +2221,9 @@ class FullScreenAudioPlayer extends StatelessWidget {
     final sliderColor = isDark
         ? Colors.tealAccent
         : Theme.of(context).primaryColor;
+    final elapsed = Duration(
+      seconds: (estimatedDuration.inSeconds * currentProgress).round(),
+    );
 
     return Container(
       height: MediaQuery.of(context).size.height * 0.9,
@@ -2254,10 +2301,25 @@ class FullScreenAudioPlayer extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Align(
-                  alignment: Alignment.centerRight,
-                  child: Text(
-                    "${(currentProgress * 100).toInt()}% Read",
-                    style: const TextStyle(fontSize: 12, color: Colors.grey),
+                  alignment: Alignment.center,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        _formatDuration(elapsed),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Colors.grey,
+                        ),
+                      ),
+                      Text(
+                        _formatDuration(estimatedDuration),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Colors.grey,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -2308,5 +2370,12 @@ class FullScreenAudioPlayer extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  static String _formatDuration(Duration duration) {
+    final minutes = duration.inMinutes.remainder(60).toString();
+    final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
+    final hours = duration.inHours;
+    return hours > 0 ? '$hours:$minutes:$seconds' : '$minutes:$seconds';
   }
 }

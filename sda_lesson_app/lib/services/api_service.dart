@@ -19,6 +19,7 @@ class ApiService {
       <String, List<Quarterly>>{};
   static const String _groupQuarterlyCachePrefix = 'quarterly_group_cache_';
   static const String _aijResourcesCachePrefix = 'aij_resources_cache_';
+  static const Duration _quarterlyCacheRefreshAge = Duration(hours: 12);
   static const Map<String, String> _explicitAijTitles = {
     '2026-01-pr': 'Student YAQ1: My God Is Loving',
     '2026-01-pr-tg': 'Teacher YAQ1: My God Is Loving',
@@ -105,8 +106,14 @@ class ApiService {
     final cacheKey = '$_aijResourcesCachePrefix${_cacheSafe(lang)}';
     final cached = await _readQuarterlyListCache(cacheKey);
     if (cached.isNotEmpty) {
-      unawaited(_refreshAliveInJesusResources(lang: lang));
-      return cached;
+      final enriched = _withAliveInJesusFallbacks(lang, cached);
+      if (enriched.length != cached.length) {
+        await _writeQuarterlyListCache(cacheKey, enriched);
+      }
+      if (!await _isQuarterlyListCacheFresh(cacheKey)) {
+        unawaited(_refreshAliveInJesusResources(lang: lang));
+      }
+      return enriched;
     }
 
     return _fetchAliveInJesusResourcesFromNetwork(lang: lang);
@@ -172,25 +179,7 @@ class ApiService {
       }
     }
 
-    // Hard fallback for currently-published AIJ transitions.
-    const explicitKnownIds = <String>[
-      '2026-01-pr',
-      '2026-01-pr-tg',
-      '2026-01-kd',
-      '2026-01-kd-tg',
-    ];
-    for (final id in explicitKnownIds) {
-      final probed = await _probeQuarterlyOrResource(lang, id);
-      if (probed.isEmpty) {
-        final fallback = _buildSyntheticAijQuarterly(lang: lang, id: id);
-        _upsertQuarterly(merged, fallback);
-      }
-      for (final q in probed) {
-        _upsertQuarterly(merged, q);
-      }
-    }
-
-    final results = merged.values.toList();
+    final results = _withAliveInJesusFallbacks(lang, merged.values);
     if (results.isNotEmpty) {
       final cacheKey = '$_aijResourcesCachePrefix${_cacheSafe(lang)}';
       await _writeQuarterlyListCache(cacheKey, results);
@@ -306,9 +295,87 @@ class ApiService {
             .toList(),
       );
       await prefs.setString(key, serialized);
+      await prefs.setInt(
+        '${key}_updated_at',
+        DateTime.now().millisecondsSinceEpoch,
+      );
     } catch (_) {
       // Ignore cache write failures.
     }
+  }
+
+  Future<bool> _isQuarterlyListCacheFresh(String key) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final updatedAt = prefs.getInt('${key}_updated_at');
+      if (updatedAt == null) return false;
+      final age = DateTime.now().difference(
+        DateTime.fromMillisecondsSinceEpoch(updatedAt),
+      );
+      return age < _quarterlyCacheRefreshAge;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  List<Quarterly> _withAliveInJesusFallbacks(
+    String lang,
+    Iterable<Quarterly> items,
+  ) {
+    final merged = <String, Quarterly>{};
+    for (final item in items) {
+      _upsertQuarterly(merged, item);
+    }
+
+    for (final fallback in _buildSyntheticAijFallbacks(lang)) {
+      _upsertQuarterly(merged, fallback);
+    }
+
+    final results = merged.values.toList();
+    results.sort(_compareAijQuarterlies);
+    return results;
+  }
+
+  List<Quarterly> _buildSyntheticAijFallbacks(String lang) {
+    const suffixes = <String>['pr', 'pr-tg', 'kd', 'kd-tg', 'bg', 'bg-tg'];
+
+    return [
+      for (final quarter in _recentQuarterCodes())
+        for (final suffix in suffixes)
+          _buildSyntheticAijQuarterly(lang: lang, id: '$quarter-$suffix'),
+    ];
+  }
+
+  int _compareAijQuarterlies(Quarterly a, Quarterly b) {
+    final bQuarter = _quarterSortKey(b.id);
+    final aQuarter = _quarterSortKey(a.id);
+    if (bQuarter != aQuarter) return bQuarter.compareTo(aQuarter);
+
+    final aType = _aijTypePriority(a.id);
+    final bType = _aijTypePriority(b.id);
+    if (aType != bType) return aType.compareTo(bType);
+
+    return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+  }
+
+  int _quarterSortKey(String idRaw) {
+    final match = RegExp(r'(\d{4})-(\d{2})').firstMatch(idRaw.toLowerCase());
+    if (match == null) return 0;
+    final year = int.tryParse(match.group(1) ?? '') ?? 0;
+    final quarter = int.tryParse(match.group(2) ?? '') ?? 0;
+    return (year * 10) + quarter;
+  }
+
+  int _aijTypePriority(String idRaw) {
+    final id = idRaw.toLowerCase().split('/').last;
+    if (id.endsWith('-pr')) return 0;
+    if (id.endsWith('-pr-tg')) return 1;
+    if (id.endsWith('-kd')) return 2;
+    if (id.endsWith('-kd-tg')) return 3;
+    if (id.endsWith('-bg')) return 4;
+    if (id.endsWith('-bg-tg')) return 5;
+    if (id.contains('bb')) return 6;
+    return 20;
   }
 
   // 3d. DISCOVER RECENT AIJ QUARTERLIES DIRECTLY BY ID PATTERN
@@ -322,6 +389,7 @@ class ApiService {
       'pr-tg',
       'kd',
       'kd-tg',
+      'bg',
       'zaijbgsg',
       'yaijbgtgtg',
       'bg-tg',
@@ -756,17 +824,7 @@ class ApiService {
     required String lang,
     required String id,
   }) {
-    final title =
-        _explicitAijTitles[id] ??
-        (id.endsWith('-pr')
-            ? 'Primary'
-            : id.endsWith('-kd')
-            ? 'Kindergarten'
-            : id.endsWith('-bg')
-            ? 'Beginner'
-            : id.endsWith('-bb')
-            ? 'Babies'
-            : id);
+    final title = _explicitAijTitles[id] ?? _syntheticAijTitle(id);
     final group = _inferAijGroupFromIdAndTitle(
       id.toLowerCase(),
       title.toLowerCase(),
@@ -782,6 +840,22 @@ class ApiService {
       humanDate: humanDate,
       coverUrl: cover,
     );
+  }
+
+  String _syntheticAijTitle(String idRaw) {
+    final id = idRaw.toLowerCase().split('/').last;
+    final match = RegExp(r'^(\d{4})-(\d{2})-').firstMatch(id);
+    final quarter = int.tryParse(match?.group(2) ?? '') ?? 0;
+    final qLabel = quarter > 0 ? 'YAQ$quarter' : 'YAQ';
+
+    if (id.endsWith('-pr-tg')) return 'Teacher $qLabel: Primary';
+    if (id.endsWith('-pr')) return 'Student $qLabel: Primary';
+    if (id.endsWith('-kd-tg')) return 'Teacher $qLabel: Kindergarten';
+    if (id.endsWith('-kd')) return 'Student $qLabel: Kindergarten';
+    if (id.endsWith('-bg-tg')) return 'Teacher $qLabel: Beginner';
+    if (id.endsWith('-bg')) return 'Student $qLabel: Beginner';
+    if (id.endsWith('-bb')) return 'Babies';
+    return idRaw;
   }
 
   String _syntheticCoverForId({required String lang, required String id}) {
@@ -843,6 +917,10 @@ class ApiService {
       case '2026-01-kd-tg':
         return 'https://sabbath-school-resources-assets.adventech.io/$lang/aij/2026-01-kd-tg/assets/cover.png';
       default:
+        final direct = RegExp(r'^\d{4}-\d{2}-(pr|pr-tg|kd|kd-tg|bg|bg-tg)$');
+        if (direct.hasMatch(slug)) {
+          return 'https://sabbath-school-resources-assets.adventech.io/$lang/aij/$slug/assets/cover.png';
+        }
         return null;
     }
   }

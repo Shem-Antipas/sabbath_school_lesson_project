@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:share_plus/share_plus.dart';
 
-// ✅ IMPORTS
-import '../providers/favorites_provider.dart';
 import '../providers/theme_provider.dart';
 import '../providers/settings_provider.dart'; // ✅ Providers are loaded from here
 import '../providers/data_providers.dart';
+import '../screens/all_highlights_screen.dart';
 import '../services/notification_service.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -201,32 +201,6 @@ class SettingsScreen extends ConsumerWidget {
           const Divider(),
 
           // -----------------------------------------------------------------
-          // 🌅 SABBATH REMINDER SECTION (Automatic)
-          // -----------------------------------------------------------------
-          const ListTile(
-            leading: Icon(Icons.brightness_5_rounded, color: Colors.orange),
-            title: Text("Sabbath Start Reminder"),
-            subtitle: Text(
-              "Automatic every Friday at 6:30 PM (if app notifications are allowed).",
-            ),
-          ),
-          ListTile(
-            leading: const Icon(Icons.health_and_safety_outlined),
-            title: const Text("Notification Diagnostics"),
-            subtitle: const Text(
-              "Check permissions and test scheduled reminders on this device.",
-            ),
-            trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-            onTap: () => _showNotificationDiagnostics(
-              context,
-              reminderTime: reminderTime,
-              language: currentLang,
-              dailyReminderEnabled: reminderEnabled,
-            ),
-          ),
-          const Divider(),
-
-          // -----------------------------------------------------------------
           // 🎨 APPEARANCE SECTION
           // -----------------------------------------------------------------
           ListTile(
@@ -283,18 +257,27 @@ class SettingsScreen extends ConsumerWidget {
           const Divider(),
 
           // -----------------------------------------------------------------
-          // 💾 DATA MANAGEMENT
+          // ✨ HIGHLIGHTS
           // -----------------------------------------------------------------
           ListTile(
             title: Text(
-              "Data Management",
+              "My Highlights",
               style: TextStyle(fontWeight: FontWeight.bold, color: iconColor),
             ),
           ),
           ListTile(
-            leading: const Icon(Icons.delete_sweep, color: Colors.red),
-            title: const Text("Clear All Favorites"),
-            onTap: () => _showClearFavoritesDialog(context, ref),
+            leading: const Icon(Icons.highlight_alt_rounded),
+            title: const Text("View Saved Highlights"),
+            subtitle: const Text(
+              "Bible, lessons, EGW books, and devotionals. Available offline after syncing.",
+            ),
+            trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const AllHighlightsScreen()),
+              );
+            },
           ),
           const Divider(),
 
@@ -356,318 +339,182 @@ class SettingsScreen extends ConsumerWidget {
     );
   }
 
-  // ✅ CUSTOM ABOUT DIALOG
   void _showCustomAboutDialog(BuildContext context) {
+    final theme = Theme.of(context);
     final colorScheme = Theme.of(context).colorScheme;
-
-    showDialog(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          insetPadding: const EdgeInsets.symmetric(
-            horizontal: 24,
-            vertical: 24,
-          ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-          ),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: colorScheme.primary.withValues(alpha: 0.12),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      Icons.menu_book_rounded,
-                      size: 40,
-                      color: colorScheme.primary,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    "Advent Study Hub",
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-                  ),
-                  const Text("1.0.6", style: TextStyle(color: Colors.grey)),
-                  const SizedBox(height: 16),
-                  const Text(
-                    "A comprehensive study tool designed to aid spiritual growth through accessible Sabbath School lessons, Bible reading, hymns, mission stories, EGW books, and devotional materials.",
-                    textAlign: TextAlign.center,
-                    style: TextStyle(height: 1.5),
-                  ),
-                  const SizedBox(height: 20),
-                  Divider(color: colorScheme.outlineVariant),
-                  const SizedBox(height: 12),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      "Content Attributions",
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        color: colorScheme.primary,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  const _AttributionLine(
-                    icon: Icons.info_outline_rounded,
-                    text:
-                        "This is an independent app. All content rights belong to their respective owners.",
-                  ),
-                  const SizedBox(height: 8),
-                  const _AttributionLine(
-                    icon: Icons.school_outlined,
-                    text:
-                        "Sabbath School lesson materials are fetched from Adventech / General Conference of Seventh-day Adventists sources. Ownership remains with the respective rights holders.",
-                  ),
-                  const SizedBox(height: 8),
-                  const _AttributionLine(
-                    icon: Icons.auto_stories_outlined,
-                    text:
-                        "Ellen G. White Estate quotations and writings are attributed to the Ellen G. White Estate.",
-                  ),
-                  const SizedBox(height: 8),
-                  const _AttributionLine(
-                    icon: Icons.cloud_outlined,
-                    text:
-                        "External content is displayed for study use and remains subject to its source ownership and permissions.",
-                  ),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text("Close"),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  void _showClearFavoritesDialog(BuildContext context, WidgetRef ref) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text("Clear Favorites?"),
-        content: const Text(
-          "This will remove all books from your favorites list.",
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text("CANCEL"),
-          ),
-          TextButton(
-            onPressed: () {
-              ref.read(favoritesProvider.notifier).clearAll();
-              Navigator.pop(context);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text("All favorites cleared")),
-              );
-            },
-            child: const Text("CLEAR ALL", style: TextStyle(color: Colors.red)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showNotificationDiagnostics(
-    BuildContext context, {
-    required TimeOfDay reminderTime,
-    required String language,
-    required bool dailyReminderEnabled,
-  }) {
-    final notificationService = NotificationService();
-    var diagnosticsFuture = notificationService.getDiagnostics();
+    final isDark = theme.brightness == Brightness.dark;
 
     showModalBottomSheet(
       context: context,
-      showDragHandle: true,
       isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
       builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            Future<void> refreshDiagnostics() async {
-              setSheetState(() {
-                diagnosticsFuture = notificationService.getDiagnostics();
-              });
-            }
+        return FutureBuilder<PackageInfo>(
+          future: PackageInfo.fromPlatform(),
+          builder: (context, snapshot) {
+            final version = snapshot.hasData
+                ? 'Version ${snapshot.data!.version}'
+                : 'Version 2.0.0';
 
-            return SafeArea(
-              child: FutureBuilder<NotificationDiagnostics>(
-                future: diagnosticsFuture,
-                builder: (context, snapshot) {
-                  final diagnostics = snapshot.data;
-                  return Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          "Notification Diagnostics",
-                          style: Theme.of(context).textTheme.titleLarge
-                              ?.copyWith(fontWeight: FontWeight.w800),
-                        ),
-                        const SizedBox(height: 14),
-                        if (snapshot.connectionState == ConnectionState.waiting)
-                          const LinearProgressIndicator()
-                        else if (diagnostics == null)
-                          const Text("Unable to load notification diagnostics.")
-                        else ...[
-                          _DiagnosticRow(
-                            label: "Notifications allowed",
-                            value: diagnostics.notificationsAllowed
-                                ? "Yes"
-                                : "No",
-                            healthy: diagnostics.notificationsAllowed,
-                          ),
-                          _DiagnosticRow(
-                            label: "Exact alarms allowed",
-                            value: diagnostics.exactAlarmsAllowed
-                                ? "Yes"
-                                : "No",
-                            healthy: diagnostics.exactAlarmsAllowed,
-                          ),
-                          _DiagnosticRow(
-                            label: "Daily reminder scheduled",
-                            value: diagnostics.dailyScheduled ? "Yes" : "No",
-                            healthy: diagnostics.dailyScheduled,
-                          ),
-                          _DiagnosticRow(
-                            label: "Sabbath reminder scheduled",
-                            value: diagnostics.sabbathScheduled ? "Yes" : "No",
-                            healthy: diagnostics.sabbathScheduled,
-                          ),
-                          _DiagnosticRow(
-                            label: "Timezone",
-                            value: diagnostics.timezoneName,
-                            healthy: true,
-                          ),
-                          _DiagnosticRow(
-                            label: "Pending reminders",
-                            value: diagnostics.pendingCount.toString(),
-                            healthy: diagnostics.pendingCount > 0,
-                          ),
-                          if (diagnostics.pendingSummary.isNotEmpty) ...[
-                            const SizedBox(height: 10),
-                            Text(
-                              diagnostics.pendingSummary,
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                          ],
-                        ],
-                        const SizedBox(height: 18),
-                        FilledButton.icon(
-                          onPressed: () async {
-                            final allowed = await notificationService
-                                .requestPermissions();
-                            if (!allowed) {
-                              if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text(
-                                      "Notifications are blocked for this app.",
-                                    ),
-                                  ),
-                                );
-                              }
-                              return;
-                            }
-
-                            if (dailyReminderEnabled) {
-                              await notificationService
-                                  .scheduleDailyLessonReminderQueue(
-                                    time: reminderTime,
-                                    allowNearPastTrigger: true,
-                                    language: language,
-                                  );
-                            }
-                            await notificationService
-                                .scheduleWeeklySabbathNotification();
-                            await refreshDiagnostics();
-
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    "Reminder schedule repaired. Check pending reminders now.",
-                                  ),
-                                ),
-                              );
-                            }
-                          },
-                          icon: const Icon(Icons.build_circle_outlined),
-                          label: const Text("Repair reminder schedule"),
-                        ),
-                        const SizedBox(height: 10),
-                        FilledButton.icon(
-                          onPressed: () async {
-                            final allowed = await notificationService
-                                .requestPermissions();
-                            if (!allowed) {
-                              if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text(
-                                      "Notifications are blocked for this app.",
-                                    ),
-                                  ),
-                                );
-                              }
-                              return;
-                            }
-
-                            await notificationService
-                                .scheduleDiagnosticNotificationIn30Seconds();
-                            await refreshDiagnostics();
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    "Scheduled test set. Wait 30 seconds.",
-                                  ),
-                                ),
-                              );
-                            }
-                          },
-                          icon: const Icon(Icons.timer_outlined),
-                          label: const Text("Schedule 30-second test"),
-                        ),
-                        const SizedBox(height: 10),
-                        OutlinedButton.icon(
-                          onPressed: () async {
-                            await notificationService.showTestNotification();
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text("Immediate test sent."),
-                                ),
-                              );
-                            }
-                          },
-                          icon: const Icon(Icons.notifications_active_outlined),
-                          label: const Text("Send immediate test"),
-                        ),
-                        const SizedBox(height: 14),
-                        Text(
-                          "On Xiaomi/Redmi, if the immediate test works but the 30-second test does not, enable Autostart and set Battery Saver to No restrictions for this app.",
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ],
+            return DraggableScrollableSheet(
+              expand: false,
+              initialChildSize: 0.82,
+              minChildSize: 0.5,
+              maxChildSize: 0.94,
+              builder: (context, scrollController) => Container(
+                decoration: BoxDecoration(
+                  color: colorScheme.surface,
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(30),
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(
+                        alpha: isDark ? 0.45 : 0.18,
+                      ),
+                      blurRadius: 32,
+                      offset: const Offset(0, -12),
                     ),
-                  );
-                },
+                  ],
+                ),
+                child: ListView(
+                  controller: scrollController,
+                  padding: const EdgeInsets.fromLTRB(22, 12, 22, 28),
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 52,
+                        height: 5,
+                        decoration: BoxDecoration(
+                          color: colorScheme.onSurface.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    Container(
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            colorScheme.primary,
+                            const Color(0xFF0E7C86),
+                          ],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        borderRadius: BorderRadius.circular(28),
+                      ),
+                      child: Column(
+                        children: [
+                          Container(
+                            width: 88,
+                            height: 88,
+                            padding: const EdgeInsets.all(13),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(24),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.20),
+                                  blurRadius: 18,
+                                  offset: const Offset(0, 10),
+                                ),
+                              ],
+                            ),
+                            child: Image.asset(
+                              'assets/icon.png',
+                              fit: BoxFit.contain,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          const Text(
+                            "Advent Study Hub",
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 24,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: -0.3,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              _AboutChip(
+                                icon: Icons.verified_user_outlined,
+                                label: "Independent ministry app",
+                              ),
+                              _AboutChip(
+                                icon: Icons.new_releases_outlined,
+                                label: version,
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    Text(
+                      "A comprehensive study tool designed to aid spiritual growth through accessible Sabbath School lessons, Bible reading, hymns, mission stories, EGW books, and devotional materials.",
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        height: 1.45,
+                        color: colorScheme.onSurface.withValues(alpha: 0.78),
+                        fontSize: 14,
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    Text(
+                      "Content Attributions",
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w900,
+                        color: colorScheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    const _AttributionLine(
+                      icon: Icons.info_outline_rounded,
+                      title: "Independent App",
+                      text:
+                          "Advent Study Hub is an independent ministry app that supports the mission of the Seventh-day Adventist® Church. It is not affiliated with, endorsed by, or supported by the General Conference of Seventh-day Adventists® or any of its affiliates.",
+                    ),
+                    const _AttributionLine(
+                      icon: Icons.school_outlined,
+                      title: "Sabbath School Content",
+                      text:
+                          "Sabbath School lesson content is © General Conference of Seventh-day Adventists®. All rights reserved. Content is displayed unaltered as a ministry service to support Bible study and Sabbath School engagement.",
+                    ),
+                    const _AttributionLine(
+                      icon: Icons.api_rounded,
+                      title: "Adventech API",
+                      text: "Lesson data is powered by the Adventech API.",
+                    ),
+                    const _AttributionLine(
+                      icon: Icons.auto_stories_outlined,
+                      title: "Ellen G. White Estate",
+                      text:
+                          "Ellen G. White Estate quotations and writings remain the property of the Ellen G. White Estate and are displayed for study use.",
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton.icon(
+                      onPressed: () => Navigator.pop(context),
+                      icon: const Icon(Icons.check_rounded),
+                      label: const Text("Done"),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(52),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             );
           },
@@ -677,32 +524,34 @@ class SettingsScreen extends ConsumerWidget {
   }
 }
 
-class _DiagnosticRow extends StatelessWidget {
+class _AboutChip extends StatelessWidget {
+  final IconData icon;
   final String label;
-  final String value;
-  final bool healthy;
 
-  const _DiagnosticRow({
-    required this.label,
-    required this.value,
-    required this.healthy,
-  });
+  const _AboutChip({required this.icon, required this.label});
 
   @override
   Widget build(BuildContext context) {
-    final color = healthy ? Colors.green : Colors.orange;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
+      ),
       child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            healthy ? Icons.check_circle : Icons.warning_amber_rounded,
-            size: 18,
-            color: color,
+          Icon(icon, color: Colors.white, size: 16),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+            ),
           ),
-          const SizedBox(width: 10),
-          Expanded(child: Text(label)),
-          Text(value, style: const TextStyle(fontWeight: FontWeight.w700)),
         ],
       ),
     );
@@ -711,29 +560,65 @@ class _DiagnosticRow extends StatelessWidget {
 
 class _AttributionLine extends StatelessWidget {
   final IconData icon;
+  final String title;
   final String text;
 
-  const _AttributionLine({required this.icon, required this.text});
+  const _AttributionLine({
+    required this.icon,
+    required this.title,
+    required this.text,
+  });
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(icon, size: 18, color: colorScheme.primary),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            text,
-            style: TextStyle(
-              height: 1.4,
-              color: colorScheme.onSurface.withValues(alpha: 0.82),
-              fontSize: 13,
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.42),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: colorScheme.outlineVariant),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: colorScheme.primary.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(13),
+            ),
+            child: Icon(icon, size: 20, color: colorScheme.primary),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w900,
+                    color: colorScheme.onSurface,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  text,
+                  style: TextStyle(
+                    height: 1.38,
+                    color: colorScheme.onSurface.withValues(alpha: 0.76),
+                    fontSize: 12.5,
+                  ),
+                ),
+              ],
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

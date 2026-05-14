@@ -104,6 +104,7 @@ class _DevotionalReaderScreenState
   late int _currentDay;
   bool _isInit = true;
   final ValueNotifier<double> _progressNotifier = ValueNotifier(0.0);
+  final ValueNotifier<double> _ttsProgressNotifier = ValueNotifier(0.0);
   double _fontSize = 18.0;
 
   List<DevotionalHighlight> _userHighlights = [];
@@ -147,6 +148,8 @@ class _DevotionalReaderScreenState
   @override
   void dispose() {
     flutterTts.stop();
+    _progressNotifier.dispose();
+    _ttsProgressNotifier.dispose();
     super.dispose();
   }
 
@@ -204,8 +207,33 @@ class _DevotionalReaderScreenState
           _currentTtsWordStart = start;
           _currentTtsWordEnd = end;
         });
+        _ttsProgressNotifier.value = _currentTtsProgress();
       }
     });
+  }
+
+  double _currentTtsProgress() {
+    if (_totalTextLength <= 0) return 0.0;
+    return ((_playedTextLength + _currentChunkProgress) / _totalTextLength)
+        .clamp(0.0, 1.0);
+  }
+
+  Duration _estimatedAudioDuration() {
+    final words = _audioQueue
+        .join(' ')
+        .split(RegExp(r'\s+'))
+        .where((word) => word.trim().isNotEmpty)
+        .length;
+    if (words == 0) return Duration.zero;
+    final wordsPerMinute = (155 * (_speechRate / 0.5)).clamp(90, 280);
+    return Duration(seconds: ((words / wordsPerMinute) * 60).round());
+  }
+
+  static String _formatDuration(Duration duration) {
+    final minutes = duration.inMinutes.remainder(60).toString();
+    final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
+    final hours = duration.inHours;
+    return hours > 0 ? '$hours:$minutes:$seconds' : '$minutes:$seconds';
   }
 
   void _onChunkComplete() {
@@ -227,6 +255,7 @@ class _DevotionalReaderScreenState
         _currentTtsWordStart = 0;
         _currentTtsWordEnd = 0;
       });
+      _ttsProgressNotifier.value = 0.0;
     }
   }
 
@@ -485,6 +514,7 @@ class _DevotionalReaderScreenState
       _isSpeaking = false;
       _isPaused = false;
     });
+    _ttsProgressNotifier.value = 0.0;
   }
 
   Future<void> _togglePlay() async {
@@ -515,6 +545,7 @@ class _DevotionalReaderScreenState
         _currentTtsWordStart = 0;
         _currentTtsWordEnd = 0;
       });
+      _ttsProgressNotifier.value = 0.0;
     }
   }
 
@@ -541,37 +572,29 @@ class _DevotionalReaderScreenState
     final reading = _contentCache[_currentDay];
     if (reading == null) return;
 
-    double rawProgress =
-        (_playedTextLength + _currentChunkProgress) / _totalTextLength;
-    double safeProgress = rawProgress.clamp(0.0, 1.0);
-
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (context) => FullScreenDevotionalPlayer(
-        bookTitle: widget.bookTitle,
-        coverImagePath: widget.coverImagePath,
-        dailyTitle: reading.title,
-        dateString: "${widget.monthName} $_currentDay",
-        isPlaying: _isSpeaking && !_isPaused,
-        currentProgress: safeProgress,
-        speechRate: _speechRate,
-        onPlayPause: () {
-          _togglePlay();
-          Navigator.pop(context);
-          _showFullScreenPlayer();
-        },
-        onStop: () {
-          _stop();
-          Navigator.pop(context);
-        },
-        onChangeSpeed: (val) {
-          _changeSpeed(val);
-          Navigator.pop(context);
-          _showFullScreenPlayer();
-        },
-        onClose: () => Navigator.pop(context),
+      builder: (context) => ValueListenableBuilder<double>(
+        valueListenable: _ttsProgressNotifier,
+        builder: (context, progress, _) => FullScreenDevotionalPlayer(
+          bookTitle: widget.bookTitle,
+          coverImagePath: widget.coverImagePath,
+          dailyTitle: reading.title,
+          dateString: "${widget.monthName} $_currentDay",
+          isPlaying: _isSpeaking && !_isPaused,
+          currentProgress: progress,
+          estimatedDuration: _estimatedAudioDuration(),
+          speechRate: _speechRate,
+          onPlayPause: _togglePlay,
+          onStop: () {
+            _stop();
+            Navigator.pop(context);
+          },
+          onChangeSpeed: _changeSpeed,
+          onClose: () => Navigator.pop(context),
+        ),
       ),
     );
   }
@@ -982,81 +1005,92 @@ class _DevotionalReaderScreenState
     final borderColor = isDark ? Colors.grey[800] : Colors.grey[300];
     final iconColor = isDark ? Colors.white : Theme.of(context).primaryColor;
 
-    return GestureDetector(
-      onTap: _showFullScreenPlayer,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
-        decoration: BoxDecoration(
-          color: bgColor,
-          border: Border(top: BorderSide(color: borderColor!)),
-          boxShadow: const [
-            BoxShadow(
-              color: Colors.black12,
-              blurRadius: 4,
-              offset: Offset(0, -2),
-            ),
-          ],
-        ),
-        child: Row(
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: Image.asset(
-                widget.coverImagePath,
-                width: 40,
-                height: 60,
-                fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) {
-                  return Container(
-                    width: 40,
-                    height: 60,
-                    color: Colors.grey,
-                    child: const Icon(
-                      Icons.book,
-                      size: 20,
-                      color: Colors.white,
-                    ),
-                  );
-                },
+    return ValueListenableBuilder<double>(
+      valueListenable: _ttsProgressNotifier,
+      builder: (context, progress, _) => GestureDetector(
+        onTap: _showFullScreenPlayer,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
+          decoration: BoxDecoration(
+            color: bgColor,
+            border: Border(top: BorderSide(color: borderColor!)),
+            boxShadow: const [
+              BoxShadow(
+                color: Colors.black12,
+                blurRadius: 4,
+                offset: Offset(0, -2),
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    "Day $_currentDay",
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
-                      color: textColor,
-                    ),
-                  ),
-                  Text(
-                    widget.bookTitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: textColor.withOpacity(0.7),
-                    ),
-                  ),
-                ],
+            ],
+          ),
+          child: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: Image.asset(
+                  widget.coverImagePath,
+                  width: 40,
+                  height: 60,
+                  fit: BoxFit.cover,
+                  errorBuilder: (context, error, stackTrace) {
+                    return Container(
+                      width: 40,
+                      height: 60,
+                      color: Colors.grey,
+                      child: const Icon(
+                        Icons.book,
+                        size: 20,
+                        color: Colors.white,
+                      ),
+                    );
+                  },
+                ),
               ),
-            ),
-            IconButton(
-              icon: Icon(
-                _isSpeaking && !_isPaused
-                    ? Icons.pause_circle_filled
-                    : Icons.play_circle_fill,
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      "Day $_currentDay",
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                        color: textColor,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    LinearProgressIndicator(
+                      value: progress,
+                      minHeight: 3,
+                      backgroundColor: textColor.withValues(alpha: 0.12),
+                      valueColor: AlwaysStoppedAnimation<Color>(iconColor),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '${_formatDuration(Duration(seconds: (_estimatedAudioDuration().inSeconds * progress).round()))} / ${_formatDuration(_estimatedAudioDuration())}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: textColor.withOpacity(0.7),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              iconSize: 40,
-              color: iconColor,
-              onPressed: _togglePlay,
-            ),
-          ],
+              IconButton(
+                icon: Icon(
+                  _isSpeaking && !_isPaused
+                      ? Icons.pause_circle_filled
+                      : Icons.play_circle_fill,
+                ),
+                iconSize: 40,
+                color: iconColor,
+                onPressed: _togglePlay,
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1996,6 +2030,7 @@ class FullScreenDevotionalPlayer extends StatelessWidget {
   final String dateString;
   final bool isPlaying;
   final double currentProgress;
+  final Duration estimatedDuration;
   final double speechRate;
   final VoidCallback onPlayPause;
   final VoidCallback onStop;
@@ -2010,6 +2045,7 @@ class FullScreenDevotionalPlayer extends StatelessWidget {
     required this.dateString,
     required this.isPlaying,
     required this.currentProgress,
+    required this.estimatedDuration,
     required this.speechRate,
     required this.onPlayPause,
     required this.onStop,
@@ -2025,6 +2061,9 @@ class FullScreenDevotionalPlayer extends StatelessWidget {
 
     final circleColor = isDark ? Colors.white : Theme.of(context).primaryColor;
     final iconColor = isDark ? Colors.black : Colors.white;
+    final elapsed = Duration(
+      seconds: (estimatedDuration.inSeconds * currentProgress).round(),
+    );
 
     return Container(
       height: MediaQuery.of(context).size.height * 0.9,
@@ -2131,10 +2170,25 @@ class FullScreenDevotionalPlayer extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Align(
-                  alignment: Alignment.centerRight,
-                  child: Text(
-                    "${(currentProgress * 100).toInt()}% Read",
-                    style: const TextStyle(fontSize: 12, color: Colors.grey),
+                  alignment: Alignment.center,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        _formatDuration(elapsed),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Colors.grey,
+                        ),
+                      ),
+                      Text(
+                        _formatDuration(estimatedDuration),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Colors.grey,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -2185,5 +2239,12 @@ class FullScreenDevotionalPlayer extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  static String _formatDuration(Duration duration) {
+    final minutes = duration.inMinutes.remainder(60).toString();
+    final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
+    final hours = duration.inHours;
+    return hours > 0 ? '$hours:$minutes:$seconds' : '$minutes:$seconds';
   }
 }

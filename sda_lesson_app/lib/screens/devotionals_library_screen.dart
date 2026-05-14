@@ -9,6 +9,7 @@ import 'devotional_reader_screen.dart'
     show DevotionalHighlight, DevotionalReaderScreen;
 import '../utils/global_devotional_search.dart';
 import '../widgets/app_ui.dart';
+import '../widgets/connection_error_card.dart';
 import '../widgets/skeleton_loader.dart';
 import '../theme/app_theme.dart';
 
@@ -505,25 +506,16 @@ class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
 
   Future<bool> _showOfflineNoDataModal(DevotionalBook book) async {
     if (!mounted) return false;
-    final result = await showDialog<bool>(
+    final result = await showModernConnectionDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text("Internet Required"),
-        content: Text(
-          "You're offline and ${book.title} is not downloaded yet.\n\n"
-          "Connect to the internet, then download this devotional for offline reading.",
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text("Close"),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text("Download Options"),
-          ),
-        ],
-      ),
+      title: 'Download needed',
+      message:
+          "You're offline and ${book.title} is not downloaded yet. Connect once to download this devotional for offline reading.",
+      secondaryLabel: 'Close',
+      primaryLabel: 'Download',
+      secondaryValue: false,
+      primaryValue: true,
+      showPrimary: true,
     );
     return result == true;
   }

@@ -352,6 +352,11 @@ class _AliveInJesusScreenState extends ConsumerState<AliveInJesusScreen> {
             id.endsWith('-pr') ||
             title.contains('primary')) {
           groups['Primary']!.add(item);
+        } else if (group.contains('beginner') ||
+            id.contains('aijbg') ||
+            id.endsWith('-bg') ||
+            title.contains('beginner')) {
+          groups['Beginner']!.add(item);
         }
       }
     }
@@ -366,12 +371,19 @@ class _AliveInJesusScreenState extends ConsumerState<AliveInJesusScreen> {
         final target = groups['Primary']!;
         final exists = target.any((item) => item.id.toLowerCase() == id);
         if (!exists) target.add(guaranteed);
+      } else if (_isBeginnerAijId(id)) {
+        final target = groups['Beginner']!;
+        final exists = target.any((item) => item.id.toLowerCase() == id);
+        if (!exists) target.add(guaranteed);
       }
     }
 
     for (final entry in groups.entries) {
       final deduped = _dedupeById(entry.value);
-      final preferred = (entry.key == 'Primary' || entry.key == 'Kindergarten')
+      final preferred =
+          (entry.key == 'Primary' ||
+              entry.key == 'Kindergarten' ||
+              entry.key == 'Beginner')
           ? _preferAijLeafGuidesOverContainers(deduped)
           : deduped;
       if (entry.key == 'Babies') {
@@ -401,26 +413,33 @@ class _AliveInJesusScreenState extends ConsumerState<AliveInJesusScreen> {
       final title = item.title.toLowerCase();
       final group = item.group.toLowerCase();
 
-      final isPrimaryOrKindergarten =
+      final isNewGenerationAij =
           group.contains('alive-in-jesus.-primary') ||
           group.contains('alive-in-jesus.-kindergarten') ||
+          group.contains('alive-in-jesus.-beginner') ||
           id.contains('aijpr') ||
           id.contains('aijkd') ||
+          id.contains('aijbg') ||
           id.endsWith('-pr') ||
           id.endsWith('-kd') ||
+          id.endsWith('-bg') ||
           title.contains('primary') ||
-          title.contains('kindergarten');
+          title.contains('kindergarten') ||
+          title.contains('beginner');
 
       final isNewGeneration =
           _quarterSortKey(id) >= 20261 ||
           id.contains('2026-01-pr') ||
           id.contains('2026-01-kd') ||
+          id.contains('2026-01-bg') ||
           id.contains('zaijpr') ||
           id.contains('zaijkd') ||
+          id.contains('zaijbg') ||
           id.contains('yaijpr') ||
-          id.contains('yaijkd');
+          id.contains('yaijkd') ||
+          id.contains('yaijbg');
 
-      return isPrimaryOrKindergarten && isNewGeneration;
+      return isNewGenerationAij && isNewGeneration;
     }).toList();
 
     final deduped = _preferAijLeafGuidesOverContainers(_dedupeById(filtered));
@@ -434,48 +453,19 @@ class _AliveInJesusScreenState extends ConsumerState<AliveInJesusScreen> {
   }
 
   List<Quarterly> _guaranteedAliveInJesusEntries() {
-    const date = 'January · February · March 2026';
+    const suffixes = <String>['pr', 'pr-tg', 'kd', 'kd-tg', 'bg', 'bg-tg'];
+
     return [
-      Quarterly(
-        id: 'en/2026-01-pr',
-        title: 'Student YAQ1: My God Is Loving',
-        description: '',
-        group: 'alive-in-jesus.-primary',
-        humanDate: date,
-        coverUrl:
-            _expectedAijCoverByQuarterlyId('en/2026-01-pr') ??
-            'https://sabbath-school.adventech.io/api/v1/en/2025-04-pr/cover.png',
-      ),
-      Quarterly(
-        id: 'en/2026-01-pr-tg',
-        title: 'Teacher YAQ1: My God is Loving',
-        description: '',
-        group: 'alive-in-jesus.-primary',
-        humanDate: date,
-        coverUrl:
-            _expectedAijCoverByQuarterlyId('en/2026-01-pr-tg') ??
-            'https://sabbath-school.adventech.io/api/v1/en/2025-04-pr/cover.png',
-      ),
-      Quarterly(
-        id: 'en/2026-01-kd',
-        title: 'Student YAQ1: My God Is Loving',
-        description: '',
-        group: 'alive-in-jesus.-kindergarten',
-        humanDate: date,
-        coverUrl:
-            _expectedAijCoverByQuarterlyId('en/2026-01-kd') ??
-            'https://sabbath-school.adventech.io/api/v1/en/2025-04-kd/cover.png',
-      ),
-      Quarterly(
-        id: 'en/2026-01-kd-tg',
-        title: 'Teacher YAQ1: My God is Loving',
-        description: '',
-        group: 'alive-in-jesus.-kindergarten',
-        humanDate: date,
-        coverUrl:
-            _expectedAijCoverByQuarterlyId('en/2026-01-kd-tg') ??
-            'https://sabbath-school.adventech.io/api/v1/en/2025-04-kd/cover.png',
-      ),
+      for (final quarter in _recentAijQuarterCodes())
+        for (final suffix in suffixes)
+          Quarterly(
+            id: 'en/$quarter-$suffix',
+            title: _aijFallbackTitle('$quarter-$suffix'),
+            description: '',
+            group: _aijFallbackGroup('$quarter-$suffix'),
+            humanDate: _humanDateFromQuarterCode(quarter),
+            coverUrl: _aijFallbackCover('en', '$quarter-$suffix'),
+          ),
     ];
   }
 
@@ -487,6 +477,11 @@ class _AliveInJesusScreenState extends ConsumerState<AliveInJesusScreen> {
   bool _isKindergartenAijId(String idRaw) {
     final id = idRaw.toLowerCase();
     return id.contains('aijkd') || id.contains('-kd-tg') || id.endsWith('-kd');
+  }
+
+  bool _isBeginnerAijId(String idRaw) {
+    final id = idRaw.toLowerCase();
+    return id.contains('aijbg') || id.contains('-bg-tg') || id.endsWith('-bg');
   }
 
   List<Quarterly> _preferAijLeafGuidesOverContainers(List<Quarterly> items) {
@@ -501,6 +496,8 @@ class _AliveInJesusScreenState extends ConsumerState<AliveInJesusScreen> {
         leafQuarterTypes.add('$quarterCode|pr');
       } else if (id.contains('aijkd') && !id.endsWith('-kd')) {
         leafQuarterTypes.add('$quarterCode|kd');
+      } else if (id.contains('aijbg') && !id.endsWith('-bg')) {
+        leafQuarterTypes.add('$quarterCode|bg');
       }
     }
 
@@ -509,7 +506,7 @@ class _AliveInJesusScreenState extends ConsumerState<AliveInJesusScreen> {
     return items.where((item) {
       final id = item.id.toLowerCase();
       final clean = id.contains('/') ? id.split('/').last : id;
-      final match = RegExp(r'^(\d{4}-\d{2})-(pr|kd)$').firstMatch(clean);
+      final match = RegExp(r'^(\d{4}-\d{2})-(pr|kd|bg)$').firstMatch(clean);
       if (match == null) return true;
 
       final key = '${match.group(1)}|${match.group(2)}';
@@ -571,6 +568,78 @@ class _AliveInJesusScreenState extends ConsumerState<AliveInJesusScreen> {
     final year = int.tryParse(match.group(1) ?? '') ?? 0;
     final quarter = int.tryParse(match.group(2) ?? '') ?? 0;
     return (year * 10) + quarter;
+  }
+
+  List<String> _recentAijQuarterCodes() {
+    final now = DateTime.now();
+    final currentQuarter = ((now.month - 1) ~/ 3) + 1;
+    final currentIndex = (now.year * 4) + currentQuarter - 1;
+    return [
+      for (final offset in <int>[1, 0, -1])
+        _quarterCodeFromIndex(currentIndex + offset),
+    ];
+  }
+
+  String _quarterCodeFromIndex(int index) {
+    final year = index ~/ 4;
+    final quarter = (index % 4) + 1;
+    return '$year-${quarter.toString().padLeft(2, '0')}';
+  }
+
+  String _aijFallbackTitle(String idRaw) {
+    final id = idRaw.toLowerCase().split('/').last;
+    final quarterMatch = RegExp(r'^\d{4}-(\d{2})-').firstMatch(id);
+    final quarter = int.tryParse(quarterMatch?.group(1) ?? '') ?? 0;
+    final qLabel = quarter > 0 ? 'YAQ$quarter' : 'YAQ';
+
+    if (id.endsWith('-pr-tg')) return 'Teacher $qLabel: Primary';
+    if (id.endsWith('-pr')) return 'Student $qLabel: Primary';
+    if (id.endsWith('-kd-tg')) return 'Teacher $qLabel: Kindergarten';
+    if (id.endsWith('-kd')) return 'Student $qLabel: Kindergarten';
+    if (id.endsWith('-bg-tg')) return 'Teacher $qLabel: Beginner';
+    if (id.endsWith('-bg')) return 'Student $qLabel: Beginner';
+    return idRaw;
+  }
+
+  String _aijFallbackGroup(String idRaw) {
+    final id = idRaw.toLowerCase().split('/').last;
+    if (id.endsWith('-pr') || id.endsWith('-pr-tg')) {
+      return 'alive-in-jesus.-primary';
+    }
+    if (id.endsWith('-kd') || id.endsWith('-kd-tg')) {
+      return 'alive-in-jesus.-kindergarten';
+    }
+    if (id.endsWith('-bg') || id.endsWith('-bg-tg')) {
+      return 'alive-in-jesus.-beginner';
+    }
+    return 'alive-in-jesus';
+  }
+
+  String _humanDateFromQuarterCode(String quarterCode) {
+    final parts = quarterCode.split('-');
+    if (parts.length != 2) return '';
+    final year = parts.first;
+    switch (parts.last) {
+      case '01':
+        return 'January · February · March $year';
+      case '02':
+        return 'April · May · June $year';
+      case '03':
+        return 'July · August · September $year';
+      case '04':
+        return 'October · November · December $year';
+      default:
+        return year;
+    }
+  }
+
+  String _aijFallbackCover(String lang, String idRaw) {
+    final slug = idRaw.toLowerCase().split('/').last;
+    final direct = RegExp(r'^\d{4}-\d{2}-(pr|pr-tg|kd|kd-tg|bg|bg-tg)$');
+    if (direct.hasMatch(slug)) {
+      return 'https://sabbath-school-resources-assets.adventech.io/$lang/aij/$slug/assets/cover.png';
+    }
+    return 'https://sabbath-school.adventech.io/resources/$lang/aij/$slug/cover.png';
   }
 
   // --- 2. HORIZONTAL SECTION ---
@@ -772,7 +841,9 @@ List<String> _coverCandidatesForGuide(Quarterly guide) {
       (slug.toLowerCase().contains('zaijpr') ||
           slug.toLowerCase().contains('yaijpr') ||
           slug.toLowerCase().contains('zaijkd') ||
-          slug.toLowerCase().contains('yaijkd'));
+          slug.toLowerCase().contains('yaijkd') ||
+          slug.toLowerCase().contains('zaijbg') ||
+          slug.toLowerCase().contains('yaijbg'));
 
   if (!prefersParentFirst) {
     add(guide.coverUrl);
@@ -841,24 +912,21 @@ List<String> _coverCandidatesForGuide(Quarterly guide) {
 
 String? _expectedAijCoverByQuarterlyId(String idRaw) {
   final slug = _slugFromQuarterlyId(idRaw).toLowerCase();
+  final lang = _languageFromQuarterlyId(idRaw);
   switch (slug) {
     case '2026-01-zaijprsg':
-      return 'https://sabbath-school-resources-assets.adventech.io/en/aij/2026-01-pr/assets/cover.png';
+      return 'https://sabbath-school-resources-assets.adventech.io/$lang/aij/2026-01-pr/assets/cover.png';
     case '2026-01-yaijprtgtg':
-      return 'https://sabbath-school-resources-assets.adventech.io/en/aij/2026-01-pr-tg/assets/cover.png';
+      return 'https://sabbath-school-resources-assets.adventech.io/$lang/aij/2026-01-pr-tg/assets/cover.png';
     case '2026-01-zaijkdsg':
-      return 'https://sabbath-school-resources-assets.adventech.io/en/aij/2026-01-kd/assets/cover.png';
+      return 'https://sabbath-school-resources-assets.adventech.io/$lang/aij/2026-01-kd/assets/cover.png';
     case '2026-01-yaijkdtgtg':
-      return 'https://sabbath-school-resources-assets.adventech.io/en/aij/2026-01-kd-tg/assets/cover.png';
-    case '2026-01-pr':
-      return 'https://sabbath-school-resources-assets.adventech.io/en/aij/2026-01-pr/assets/cover.png';
-    case '2026-01-pr-tg':
-      return 'https://sabbath-school-resources-assets.adventech.io/en/aij/2026-01-pr-tg/assets/cover.png';
-    case '2026-01-kd':
-      return 'https://sabbath-school-resources-assets.adventech.io/en/aij/2026-01-kd/assets/cover.png';
-    case '2026-01-kd-tg':
-      return 'https://sabbath-school-resources-assets.adventech.io/en/aij/2026-01-kd-tg/assets/cover.png';
+      return 'https://sabbath-school-resources-assets.adventech.io/$lang/aij/2026-01-kd-tg/assets/cover.png';
     default:
+      final direct = RegExp(r'^\d{4}-\d{2}-(pr|pr-tg|kd|kd-tg|bg|bg-tg)$');
+      if (direct.hasMatch(slug)) {
+        return 'https://sabbath-school-resources-assets.adventech.io/$lang/aij/$slug/assets/cover.png';
+      }
       return null;
   }
 }

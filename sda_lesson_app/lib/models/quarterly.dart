@@ -52,6 +52,11 @@ class Quarterly {
       return RegExp(r'^\d{4}-\d{2}-kd$').hasMatch(clean);
     }
 
+    bool isBeginnerContainer(String rawId) {
+      final clean = rawId.contains('/') ? rawId.split('/').last : rawId;
+      return RegExp(r'^\d{4}-\d{2}-bg$').hasMatch(clean);
+    }
+
     bool looksLikeImageUrl(String url) {
       if (url.isEmpty) return false;
       final lower = url.toLowerCase().split('?').first;
@@ -64,7 +69,11 @@ class Quarterly {
 
     bool isAijPrimaryOrKindergartenGuide(String rawId) {
       final lower = rawId.toLowerCase();
-      return lower.contains('aijpr') || lower.contains('aijkd');
+      final clean = lower.contains('/') ? lower.split('/').last : lower;
+      return lower.contains('aijpr') ||
+          lower.contains('aijkd') ||
+          lower.contains('aijbg') ||
+          RegExp(r'^\d{4}-\d{2}-(pr|pr-tg|kd|kd-tg|bg|bg-tg)$').hasMatch(clean);
     }
 
     bool looksLikeLeafAutoCoverUrl(String url, String rawId) {
@@ -93,25 +102,23 @@ class Quarterly {
         return parts.isEmpty ? normalized : parts.last;
       }
 
-      String? expectedAijCover(String slug) {
+      String? expectedAijCover(String slug, String lang) {
         switch (slug) {
           case '2026-01-zaijprsg':
-            return "https://sabbath-school-resources-assets.adventech.io/en/aij/2026-01-pr/assets/cover.png";
+            return "https://sabbath-school-resources-assets.adventech.io/$lang/aij/2026-01-pr/assets/cover.png";
           case '2026-01-yaijprtgtg':
-            return "https://sabbath-school-resources-assets.adventech.io/en/aij/2026-01-pr-tg/assets/cover.png";
+            return "https://sabbath-school-resources-assets.adventech.io/$lang/aij/2026-01-pr-tg/assets/cover.png";
           case '2026-01-zaijkdsg':
-            return "https://sabbath-school-resources-assets.adventech.io/en/aij/2026-01-kd/assets/cover.png";
+            return "https://sabbath-school-resources-assets.adventech.io/$lang/aij/2026-01-kd/assets/cover.png";
           case '2026-01-yaijkdtgtg':
-            return "https://sabbath-school-resources-assets.adventech.io/en/aij/2026-01-kd-tg/assets/cover.png";
-          case '2026-01-pr':
-            return "https://sabbath-school-resources-assets.adventech.io/en/aij/2026-01-pr/assets/cover.png";
-          case '2026-01-pr-tg':
-            return "https://sabbath-school-resources-assets.adventech.io/en/aij/2026-01-pr-tg/assets/cover.png";
-          case '2026-01-kd':
-            return "https://sabbath-school-resources-assets.adventech.io/en/aij/2026-01-kd/assets/cover.png";
-          case '2026-01-kd-tg':
-            return "https://sabbath-school-resources-assets.adventech.io/en/aij/2026-01-kd-tg/assets/cover.png";
+            return "https://sabbath-school-resources-assets.adventech.io/$lang/aij/2026-01-kd-tg/assets/cover.png";
           default:
+            final direct = RegExp(
+              r'^\d{4}-\d{2}-(pr|pr-tg|kd|kd-tg|bg|bg-tg)$',
+            );
+            if (direct.hasMatch(slug)) {
+              return "https://sabbath-school-resources-assets.adventech.io/$lang/aij/$slug/assets/cover.png";
+            }
             return null;
         }
       }
@@ -119,13 +126,15 @@ class Quarterly {
       final slug = slugFromId(idRaw);
       final lower = slug.toLowerCase();
       final lang = langFromId(idRaw);
-      final explicit = expectedAijCover(lower);
+      final explicit = expectedAijCover(lower, lang);
       if (explicit != null) return explicit;
 
       if (isKindergartenContainer(lower) ||
           isPrimaryContainer(lower) ||
+          isBeginnerContainer(lower) ||
           lower.contains('aijkd') ||
           lower.contains('aijpr') ||
+          lower.contains('aijbg') ||
           lower.contains('aijbb') ||
           lower.contains('zaij') ||
           lower.contains('yaij') ||

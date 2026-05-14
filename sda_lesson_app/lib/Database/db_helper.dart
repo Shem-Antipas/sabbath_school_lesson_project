@@ -50,6 +50,43 @@ class DBHelper {
   Future<List<Quarterly>> getStoredQuarterlies() async {
     final db = await database;
     final List<Map<String, dynamic>> maps = await db.query('quarterlies');
-    return List.generate(maps.length, (i) => Quarterly.fromJson(maps[i]));
+    final quarterlies = List.generate(
+      maps.length,
+      (i) => Quarterly.fromJson(maps[i]),
+    );
+    quarterlies.sort(_compareQuarterliesForLibrary);
+    return quarterlies;
+  }
+
+  int _compareQuarterliesForLibrary(Quarterly a, Quarterly b) {
+    final bQuarter = _quarterSortKey(b.id);
+    final aQuarter = _quarterSortKey(a.id);
+    if (bQuarter != aQuarter) return bQuarter.compareTo(aQuarter);
+
+    final aCategory = _categoryPriority(a);
+    final bCategory = _categoryPriority(b);
+    if (aCategory != bCategory) return aCategory.compareTo(bCategory);
+
+    return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+  }
+
+  int _quarterSortKey(String idRaw) {
+    final match = RegExp(r'(\d{4})-(\d{2})').firstMatch(idRaw.toLowerCase());
+    if (match == null) return 0;
+    final year = int.tryParse(match.group(1) ?? '') ?? 0;
+    final quarter = int.tryParse(match.group(2) ?? '') ?? 0;
+    return (year * 10) + quarter;
+  }
+
+  int _categoryPriority(Quarterly quarterly) {
+    final value = '${quarterly.id} ${quarterly.title}'.toLowerCase();
+    if (value.contains('easy')) return 1;
+    if (value.contains('inverse') ||
+        value.contains('young adult') ||
+        value.contains('-cq') ||
+        value.endsWith('cq')) {
+      return 2;
+    }
+    return 0;
   }
 }

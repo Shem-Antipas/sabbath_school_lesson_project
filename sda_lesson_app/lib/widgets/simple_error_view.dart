@@ -2,46 +2,69 @@ import 'package:flutter/material.dart';
 
 class SimpleErrorView extends StatelessWidget {
   final VoidCallback onRetry;
-  final bool isCompact; // Option to make it even smaller if needed
+  final bool isCompact;
+  final String message;
 
   const SimpleErrorView({
     super.key,
     required this.onRetry,
     this.isCompact = true,
+    this.message = 'Connect to internet to view study',
   });
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onRetry,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        decoration: BoxDecoration(
-          color: Colors.red.withOpacity(0.05), // Very subtle red tint
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: Colors.red.withOpacity(0.2)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.wifi_off_rounded, size: 20, color: Colors.red[400]),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                "Connect to internet to view study",
-                style: TextStyle(
-                  color: Colors.red[900],
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final accent = isDark ? const Color(0xFF72D0FF) : colorScheme.primary;
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onRetry,
+        borderRadius: BorderRadius.circular(18),
+        child: Ink(
+          padding: EdgeInsets.symmetric(
+            horizontal: isCompact ? 14 : 18,
+            vertical: isCompact ? 12 : 16,
+          ),
+          decoration: BoxDecoration(
+            color: isDark
+                ? const Color(0xFF151922)
+                : colorScheme.surfaceContainerHighest.withValues(alpha: 0.65),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: accent.withValues(alpha: 0.16)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(12),
                 ),
-                overflow: TextOverflow.ellipsis,
+                child: Icon(Icons.wifi_off_rounded, size: 18, color: accent),
               ),
-            ),
-            const SizedBox(width: 8),
-            Icon(Icons.refresh, size: 18, color: Colors.red[400]),
-          ],
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  message,
+                  style: TextStyle(
+                    color: colorScheme.onSurface,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(Icons.refresh_rounded, size: 18, color: accent),
+            ],
+          ),
         ),
       ),
     );

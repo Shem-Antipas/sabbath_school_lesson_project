@@ -26,54 +26,54 @@ void main() async {
   await Hive.openBox('devotionals_cache');
   await Hive.openBox('library_list_box');
 
-  print("🚀 Starting App Initialization...");
+  debugPrint("🚀 Starting App Initialization...");
 
   try {
     // 1. Initialize Firebase
-    print("🔥 Initializing Firebase...");
+    debugPrint("🔥 Initializing Firebase...");
     await Firebase.initializeApp();
-    print("✅ Firebase Initialized");
+    debugPrint("✅ Firebase Initialized");
   } catch (e) {
-    print("❌ Firebase Error: $e");
+    debugPrint("❌ Firebase Error: $e");
   }
 
   try {
     // 2. Initialize Audio Background
-    print("🎵 Initializing Audio Background...");
+    debugPrint("🎵 Initializing Audio Background...");
     await JustAudioBackground.init(
       androidNotificationChannelId: 'com.ryanheise.bg_demo.channel.audio',
       androidNotificationChannelName: 'Audio Playback',
       androidNotificationOngoing: true,
     );
-    print("✅ Audio Background Initialized");
+    debugPrint("✅ Audio Background Initialized");
   } catch (e) {
-    print("❌ Audio Background Error: $e");
+    debugPrint("❌ Audio Background Error: $e");
   }
 
   try {
     // 3. ✅ INITIALIZE M-PESA SERVICE
-    print("💳 Initializing M-Pesa Service...");
+    debugPrint("💳 Initializing M-Pesa Service...");
 
     // REMOVED 'await' because initialize() is synchronous
     MpesaService.initialize();
 
-    print("✅ M-Pesa Initialized");
+    debugPrint("✅ M-Pesa Initialized");
   } catch (e) {
-    print("❌ M-Pesa Init Error: $e");
+    debugPrint("❌ M-Pesa Init Error: $e");
   }
 
   try {
-    print("🔔 Initializing Notifications...");
+    debugPrint("🔔 Initializing Notifications...");
     final notificationService = NotificationService();
     await notificationService.init();
     await notificationService.resyncReminderFromStorage();
     await notificationService.resyncSabbathReminderFromStorage();
-    print("✅ Notifications Initialized");
+    debugPrint("✅ Notifications Initialized");
   } catch (e) {
-    print("❌ Notification Init Error: $e");
+    debugPrint("❌ Notification Init Error: $e");
   }
 
-  print("🏁 Running App...");
+  debugPrint("🏁 Running App...");
   runApp(const ProviderScope(child: MyApp()));
 }
 
@@ -84,7 +84,7 @@ class MyApp extends ConsumerStatefulWidget {
   ConsumerState<MyApp> createState() => _MyAppState();
 }
 
-class _MyAppState extends ConsumerState<MyApp> {
+class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
   final GlobalKey<NavigatorState> _rootNavigatorKey =
       GlobalKey<NavigatorState>();
   StreamSubscription<String?>? _notificationTapSub;
@@ -93,6 +93,7 @@ class _MyAppState extends ConsumerState<MyApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _hydrateSavedLanguage();
 
     _notificationTapSub = NotificationService().notificationTapStream.listen((
@@ -132,8 +133,16 @@ class _MyAppState extends ConsumerState<MyApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _notificationTapSub?.cancel();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+
+    unawaited(NotificationService().resyncAllRemindersIfNotificationsAllowed());
   }
 
   Future<void> _hydrateSavedLanguage() async {

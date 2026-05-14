@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_widget_from_html/flutter_widget_from_html.dart';
 import 'package:share_plus/share_plus.dart';
@@ -138,6 +139,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   final ScrollController _scrollController = ScrollController();
   Offset? _swipeStartOffset;
   final ValueNotifier<double> _readingProgressNotifier = ValueNotifier(0.0);
+  final ValueNotifier<double> _ttsProgressNotifier = ValueNotifier(0.0);
   String? _lastProgressKey;
   String? _selectedLessonText;
   String? _focusedLessonHighlightText;
@@ -172,6 +174,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     _scrollController.removeListener(_updateReadingProgress);
     _scrollController.dispose();
     _readingProgressNotifier.dispose();
+    _ttsProgressNotifier.dispose();
     flutterTts.stop();
     super.dispose();
   }
@@ -662,6 +665,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
           _isPaused = false;
           _currentWordStart = 0;
         });
+        _ttsProgressNotifier.value = 1.0;
       }
     });
 
@@ -685,8 +689,24 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
           _currentWordStart = start;
           _currentWordEnd = end;
         });
+        _ttsProgressNotifier.value = _currentTtsProgress();
       }
     });
+  }
+
+  double _currentTtsProgress() {
+    if (_totalTextLength <= 0) return 0.0;
+    return (_currentWordStart / _totalTextLength).clamp(0.0, 1.0);
+  }
+
+  Duration _estimatedAudioDuration() {
+    final words = RegExp(r'\S+').allMatches(_cachedAudioText).length;
+    if (words == 0) return Duration.zero;
+
+    final normalizedRate = (_speechRate / 0.5).clamp(0.55, 2.5);
+    final wordsPerMinute = 155 * normalizedRate;
+    final seconds = (words / wordsPerMinute * 60).round().clamp(1, 86400);
+    return Duration(seconds: seconds);
   }
 
   String _cleanHtmlForTts(String htmlContent) {
@@ -728,6 +748,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       _isSpeaking = false;
       _isPaused = false;
     });
+    _ttsProgressNotifier.value = 0.0;
   }
 
   // ✅ 2. TOGGLE PLAY
@@ -757,6 +778,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         _currentWordStart = 0;
       });
     }
+    _ttsProgressNotifier.value = 0.0;
   }
 
   Future<void> _pause() async {
@@ -796,7 +818,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         daysList: allDays, // ✅ Pass list of days
         activeIndex: activeIndex, // ✅ Current active day index
         isPlaying: _isSpeaking && !_isPaused,
-        currentProgress: (_currentWordStart / _totalTextLength).clamp(0.0, 1.0),
+        progressListenable: _ttsProgressNotifier,
+        estimatedDuration: _estimatedAudioDuration(),
         speechRate: _speechRate,
         onPlayPause: () {
           _togglePlay();
@@ -833,8 +856,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   ) {
     if (!_showAudioPlayer) return const SizedBox.shrink();
 
-    final bgColor = isDark ? Colors.grey[900] : Colors.white;
-    final textColor = isDark ? Colors.white : Colors.black87;
+    final colorScheme = Theme.of(context).colorScheme;
+    final estimatedDuration = _estimatedAudioDuration();
 
     return GestureDetector(
       onTap: () => _showFullScreenPlayer(
@@ -844,74 +867,114 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         activeIndex,
       ), // Expand
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
+        margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
         decoration: BoxDecoration(
-          color: bgColor,
-          border: Border(top: BorderSide(color: Colors.grey.withOpacity(0.3))),
-          boxShadow: const [
+          color: colorScheme.surface,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: colorScheme.outline.withOpacity(0.12)),
+          boxShadow: [
             BoxShadow(
-              color: Colors.black12,
-              blurRadius: 4,
-              offset: Offset(0, -2),
+              color: Colors.black.withOpacity(isDark ? 0.35 : 0.12),
+              blurRadius: 20,
+              offset: const Offset(0, 8),
             ),
           ],
         ),
-        child: Row(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            // Cover Thumbnail (Matches Week's Lesson Cover)
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: (coverImage != null && coverImage.isNotEmpty)
-                  ? Image.network(
-                      coverImage,
-                      width: 40,
-                      height: 60,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => _fallbackCover(),
-                    )
-                  : _fallbackCover(),
-            ),
-            const SizedBox(width: 12),
-
-            // Title
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    activeDay.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
-                      color: textColor,
+            ValueListenableBuilder<double>(
+              valueListenable: _ttsProgressNotifier,
+              builder: (context, progress, _) {
+                return ClipRRect(
+                  borderRadius: BorderRadius.circular(999),
+                  child: LinearProgressIndicator(
+                    value: progress,
+                    minHeight: 4,
+                    backgroundColor: colorScheme.primary.withOpacity(0.12),
+                    valueColor: AlwaysStoppedAnimation<Color>(
+                      colorScheme.primary,
                     ),
                   ),
-                  Text(
-                    "Reading Lesson",
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: textColor.withOpacity(0.7),
-                    ),
-                  ),
-                ],
-              ),
+                );
+              },
             ),
-
-            // Play/Pause
-            IconButton(
-              icon: Icon(
-                _isSpeaking && !_isPaused
-                    ? Icons.pause_circle_filled
-                    : Icons.play_circle_fill,
-              ),
-              iconSize: 40,
-              color: Theme.of(context).primaryColor,
-              onPressed: _togglePlay,
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: (coverImage != null && coverImage.isNotEmpty)
+                      ? Image.network(
+                          coverImage,
+                          width: 48,
+                          height: 58,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => _fallbackCover(),
+                        )
+                      : _fallbackCover(),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        activeDay.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 15,
+                          color: colorScheme.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      ValueListenableBuilder<double>(
+                        valueListenable: _ttsProgressNotifier,
+                        builder: (context, progress, _) {
+                          final elapsed = Duration(
+                            seconds: (estimatedDuration.inSeconds * progress)
+                                .round(),
+                          );
+                          return Text(
+                            _isPaused
+                                ? "Paused • ${FullScreenLessonPlayer.formatDuration(elapsed)} / ${FullScreenLessonPlayer.formatDuration(estimatedDuration)}"
+                                : "Lesson audio • ${FullScreenLessonPlayer.formatDuration(elapsed)} / ${FullScreenLessonPlayer.formatDuration(estimatedDuration)}",
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: colorScheme.onSurface.withOpacity(0.65),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton.filledTonal(
+                  icon: Icon(
+                    _isSpeaking && !_isPaused
+                        ? Icons.pause_rounded
+                        : Icons.play_arrow_rounded,
+                  ),
+                  iconSize: 26,
+                  style: IconButton.styleFrom(
+                    foregroundColor: colorScheme.primary,
+                    backgroundColor: colorScheme.primary.withOpacity(0.12),
+                  ),
+                  onPressed: _togglePlay,
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close_rounded),
+                  color: colorScheme.onSurface.withOpacity(0.62),
+                  tooltip: "Close audio player",
+                  onPressed: _stop,
+                ),
+              ],
             ),
           ],
         ),
@@ -920,11 +983,15 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   }
 
   Widget _fallbackCover() {
+    final colorScheme = Theme.of(context).colorScheme;
     return Container(
-      width: 40,
-      height: 60,
-      color: Colors.grey,
-      child: const Icon(Icons.music_note, color: Colors.white),
+      width: 48,
+      height: 58,
+      decoration: BoxDecoration(
+        color: colorScheme.primary.withOpacity(0.12),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Icon(Icons.graphic_eq_rounded, color: colorScheme.primary),
     );
   }
 
@@ -1772,6 +1839,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                             isDark,
                             textSize,
                           ),
+                          _buildLessonAttributionFooter(isDark),
                         ],
                       ),
                     ),
@@ -1847,6 +1915,37 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
               displayData.additionalReading ?? activeDay.additionalReading,
         );
       },
+    );
+  }
+
+  Widget _buildLessonAttributionFooter(bool isDark) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 24),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: isDark
+            ? colorScheme.surfaceContainerHighest.withValues(alpha: 0.24)
+            : colorScheme.primaryContainer.withValues(alpha: 0.18),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: colorScheme.outlineVariant.withValues(
+            alpha: isDark ? 0.35 : 0.7,
+          ),
+        ),
+      ),
+      child: Text(
+        'Content © General Conference of Seventh-day Adventists®\n'
+        'Powered by Adventech API',
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          color: colorScheme.onSurface.withValues(alpha: 0.72),
+          height: 1.45,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
     );
   }
 
@@ -2644,7 +2743,8 @@ class FullScreenLessonPlayer extends StatelessWidget {
   final String dayTitle;
   final String? coverImage;
   final bool isPlaying;
-  final double currentProgress;
+  final ValueListenable<double> progressListenable;
+  final Duration estimatedDuration;
   final double speechRate;
   final List<reader.Day> daysList; // ✅ List of days for playlist
   final int activeIndex; // ✅ Current day index
@@ -2662,7 +2762,8 @@ class FullScreenLessonPlayer extends StatelessWidget {
     required this.daysList,
     required this.activeIndex,
     required this.isPlaying,
-    required this.currentProgress,
+    required this.progressListenable,
+    required this.estimatedDuration,
     required this.speechRate,
     required this.onPlayPause,
     required this.onStop,
@@ -2671,11 +2772,19 @@ class FullScreenLessonPlayer extends StatelessWidget {
     required this.onClose,
   });
 
+  static String formatDuration(Duration duration) {
+    final totalSeconds = duration.inSeconds.clamp(0, 86400);
+    final minutes = (totalSeconds ~/ 60).toString();
+    final seconds = (totalSeconds % 60).toString().padLeft(2, '0');
+    return '$minutes:$seconds';
+  }
+
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bgColor = isDark ? const Color(0xFF1E1E1E) : Colors.white;
-    final textColor = isDark ? Colors.white : Colors.black87;
+    final bgColor = colorScheme.surface;
+    final textColor = colorScheme.onSurface;
 
     return Container(
       height: MediaQuery.of(context).size.height * 0.9,
@@ -2687,39 +2796,65 @@ class FullScreenLessonPlayer extends StatelessWidget {
         children: [
           // Drag Handle
           Container(
-            margin: const EdgeInsets.only(top: 15, bottom: 20),
+            margin: const EdgeInsets.only(top: 12, bottom: 8),
             width: 50,
             height: 5,
             decoration: BoxDecoration(
-              color: Colors.grey[400],
+              color: colorScheme.onSurface.withOpacity(0.22),
               borderRadius: BorderRadius.circular(10),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            child: Row(
+              children: [
+                Icon(Icons.graphic_eq_rounded, color: colorScheme.primary),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Audio player',
+                    style: TextStyle(
+                      color: textColor,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 18,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Close player',
+                  onPressed: onClose,
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ],
             ),
           ),
 
           // 🎵 Album Art (Using Week Cover)
           Container(
-            height: 250,
-            width: 250,
+            height: 210,
+            width: 210,
+            margin: const EdgeInsets.only(top: 10),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(26),
+              color: colorScheme.primary.withOpacity(0.08),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.3),
-                  blurRadius: 15,
-                  offset: const Offset(0, 8),
+                  color: Colors.black.withOpacity(isDark ? 0.35 : 0.14),
+                  blurRadius: 24,
+                  offset: const Offset(0, 12),
                 ),
               ],
             ),
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(26),
               child: (coverImage != null && coverImage!.isNotEmpty)
                   ? Image.network(coverImage!, fit: BoxFit.cover)
                   : Container(
-                      color: Colors.grey[800],
-                      child: const Icon(
-                        Icons.music_note,
+                      color: colorScheme.primary.withOpacity(0.12),
+                      child: Icon(
+                        Icons.menu_book_rounded,
                         size: 80,
-                        color: Colors.white,
+                        color: colorScheme.primary,
                       ),
                     ),
             ),
@@ -2759,32 +2894,50 @@ class FullScreenLessonPlayer extends StatelessWidget {
           const SizedBox(height: 20),
 
           // Progress Bar
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: Column(
-              children: [
-                LinearProgressIndicator(
-                  value: currentProgress,
-                  backgroundColor: isDark ? Colors.grey[800] : Colors.grey[300],
-                  valueColor: AlwaysStoppedAnimation<Color>(
-                    Theme.of(context).primaryColor,
-                  ),
-                  minHeight: 6,
-                  borderRadius: BorderRadius.circular(3),
-                ),
-                const SizedBox(height: 8),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: Text(
-                    "${(currentProgress * 100).toInt()}% Read",
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: textColor.withOpacity(0.6),
+          ValueListenableBuilder<double>(
+            valueListenable: progressListenable,
+            builder: (context, progress, _) {
+              final elapsed = Duration(
+                seconds: (estimatedDuration.inSeconds * progress).round(),
+              );
+              return Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Column(
+                  children: [
+                    LinearProgressIndicator(
+                      value: progress,
+                      backgroundColor: colorScheme.primary.withOpacity(0.12),
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        colorScheme.primary,
+                      ),
+                      minHeight: 6,
+                      borderRadius: BorderRadius.circular(3),
                     ),
-                  ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Text(
+                          formatDuration(elapsed),
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: textColor.withOpacity(0.65),
+                          ),
+                        ),
+                        const Spacer(),
+                        Text(
+                          formatDuration(estimatedDuration),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: textColor.withOpacity(0.55),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              );
+            },
           ),
 
           const SizedBox(height: 20),
@@ -2793,28 +2946,39 @@ class FullScreenLessonPlayer extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
-              DropdownButton<double>(
-                value: speechRate,
-                dropdownColor: isDark ? Colors.grey[800] : Colors.white,
-                style: TextStyle(color: textColor),
-                underline: Container(),
-                icon: Icon(Icons.speed, color: textColor),
-                items: [0.3, 0.5, 0.75, 1.0, 1.25, 1.5]
-                    .map(
-                      (rate) => DropdownMenuItem(
-                        value: rate,
-                        child: Text("${rate}x"),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (val) {
-                  if (val != null) onChangeSpeed(val);
-                },
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
+                  color: colorScheme.primary.withOpacity(0.10),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<double>(
+                    value: speechRate,
+                    dropdownColor: colorScheme.surface,
+                    style: TextStyle(
+                      color: textColor,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    icon: Icon(Icons.speed_rounded, color: colorScheme.primary),
+                    items: [0.3, 0.5, 0.75, 1.0, 1.25, 1.5]
+                        .map(
+                          (rate) => DropdownMenuItem(
+                            value: rate,
+                            child: Text("${rate}x"),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (val) {
+                      if (val != null) onChangeSpeed(val);
+                    },
+                  ),
+                ),
               ),
 
               CircleAvatar(
                 radius: 35,
-                backgroundColor: Theme.of(context).primaryColor,
+                backgroundColor: colorScheme.primary,
                 child: IconButton(
                   icon: Icon(
                     isPlaying ? Icons.pause : Icons.play_arrow,
@@ -2827,14 +2991,14 @@ class FullScreenLessonPlayer extends StatelessWidget {
 
               IconButton(
                 icon: const Icon(Icons.stop_circle_outlined, size: 35),
-                color: Colors.redAccent,
+                color: colorScheme.error,
                 onPressed: onStop,
               ),
             ],
           ),
 
           const SizedBox(height: 20),
-          const Divider(),
+          Divider(color: colorScheme.outline.withOpacity(0.18)),
 
           // 📅 Playlist Header
           Padding(
@@ -2847,7 +3011,7 @@ class FullScreenLessonPlayer extends StatelessWidget {
                   fontSize: 12,
                   fontWeight: FontWeight.bold,
                   letterSpacing: 1.2,
-                  color: textColor.withOpacity(0.5),
+                  color: textColor.withOpacity(0.55),
                 ),
               ),
             ),
@@ -2867,7 +3031,7 @@ class FullScreenLessonPlayer extends StatelessWidget {
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
                       color: isCurrent
-                          ? Theme.of(context).primaryColor.withOpacity(0.2)
+                          ? colorScheme.primary.withOpacity(0.14)
                           : Colors.transparent,
                       shape: BoxShape.circle,
                     ),
@@ -2876,7 +3040,7 @@ class FullScreenLessonPlayer extends StatelessWidget {
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
                         color: isCurrent
-                            ? Theme.of(context).primaryColor
+                            ? colorScheme.primary
                             : textColor.withOpacity(0.5),
                       ),
                     ),
@@ -2886,16 +3050,14 @@ class FullScreenLessonPlayer extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: isCurrent
-                          ? Theme.of(context).primaryColor
-                          : textColor,
+                      color: isCurrent ? colorScheme.primary : textColor,
                       fontWeight: isCurrent
                           ? FontWeight.bold
                           : FontWeight.normal,
                     ),
                   ),
                   trailing: isCurrent
-                      ? const Icon(Icons.equalizer, color: Colors.blue)
+                      ? Icon(Icons.equalizer, color: colorScheme.primary)
                       : null,
                   onTap: () {
                     if (!isCurrent) {

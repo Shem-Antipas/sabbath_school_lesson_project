@@ -37,6 +37,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
       ItemPositionsListener.create();
   final ItemScrollController _itemScrollController = ItemScrollController();
   final ValueNotifier<double> _readingProgressNotifier = ValueNotifier(0.0);
+  final ValueNotifier<double> _ttsProgressNotifier = ValueNotifier(0.0);
 
   double _fontSize = 18.0;
   final Set<int> _selectedIndices = {};
@@ -56,6 +57,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
 
   // ✅ CACHED TEXT FOR AUDIO
   String _cachedAudioText = "";
+  int _ttsWordStart = 0;
 
   @override
   void initState() {
@@ -78,6 +80,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
       _onReadingPositionChanged,
     );
     _readingProgressNotifier.dispose();
+    _ttsProgressNotifier.dispose();
     flutterTts.stop(); // ✅ Stop audio on exit
     super.dispose();
   }
@@ -109,7 +112,9 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
         setState(() {
           _isSpeaking = false;
           _isPaused = false;
+          _ttsWordStart = 0;
         });
+        _ttsProgressNotifier.value = 0.0;
       }
     });
 
@@ -121,6 +126,34 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
         });
       }
     });
+
+    flutterTts.setProgressHandler((text, start, end, word) {
+      if (!mounted) return;
+      setState(() => _ttsWordStart = start);
+      _ttsProgressNotifier.value = _currentTtsProgress();
+    });
+  }
+
+  double _currentTtsProgress() {
+    if (_cachedAudioText.trim().isEmpty) return 0.0;
+    return (_ttsWordStart / _cachedAudioText.length).clamp(0.0, 1.0);
+  }
+
+  Duration _estimatedAudioDuration() {
+    final words = _cachedAudioText
+        .split(RegExp(r'\s+'))
+        .where((word) => word.trim().isNotEmpty)
+        .length;
+    if (words == 0) return Duration.zero;
+    final wordsPerMinute = (155 * (_speechRate / 0.5)).clamp(90, 280);
+    return Duration(seconds: ((words / wordsPerMinute) * 60).round());
+  }
+
+  static String _formatDuration(Duration duration) {
+    final minutes = duration.inMinutes.remainder(60).toString();
+    final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
+    final hours = duration.inHours;
+    return hours > 0 ? '$hours:$minutes:$seconds' : '$minutes:$seconds';
   }
 
   // ✅ CLEAN HTML/TEXT FOR TTS
@@ -210,6 +243,8 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
     }
 
     _cachedAudioText = buffer.toString();
+    _ttsWordStart = 0;
+    _ttsProgressNotifier.value = 0.0;
   }
 
   // ✅ 2. DYNAMIC SPEAK FUNCTION (Now strictly unique)
@@ -239,7 +274,9 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
         _isSpeaking = false;
         _isPaused = false;
         _showAudioPlayer = false;
+        _ttsWordStart = 0;
       });
+      _ttsProgressNotifier.value = 0.0;
     }
   }
 
@@ -260,6 +297,38 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
       _stop();
       _speak(isResume: true);
     }
+  }
+
+  void _showFullScreenPlayer() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => ValueListenableBuilder<double>(
+        valueListenable: _ttsProgressNotifier,
+        builder: (context, progress, _) => FullScreenBiblePlayer(
+          reference: _currentReference,
+          versionLabel: ref.read(bibleVersionProvider).label,
+          isPlaying: _isSpeaking && !_isPaused,
+          currentProgress: progress,
+          estimatedDuration: _estimatedAudioDuration(),
+          speechRate: _speechRate,
+          onPlayPause: () {
+            if (_isSpeaking && !_isPaused) {
+              _pause();
+            } else {
+              _speak(isResume: true);
+            }
+          },
+          onStop: () {
+            _stop();
+            Navigator.pop(context);
+          },
+          onChangeSpeed: _changeSpeed,
+          onClose: () => Navigator.pop(context),
+        ),
+      ),
+    );
   }
 
   void _onReadingPositionChanged() {
@@ -462,102 +531,123 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
     final bgColor = isDark ? Colors.grey[900] : Colors.white;
     final textColor = isDark ? Colors.white : Colors.black87;
 
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 20),
-      decoration: BoxDecoration(
-        color: bgColor,
-        border: Border(
-          top: BorderSide(color: Colors.grey.withValues(alpha: 0.3)),
-        ),
-        boxShadow: const [
-          BoxShadow(
-            color: Colors.black12,
-            blurRadius: 4,
-            offset: Offset(0, -2),
-          ),
-        ],
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                "Reading: $_currentReference",
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 12,
-                  color: textColor,
-                ),
-              ),
-              IconButton(
-                icon: const Icon(Icons.close, size: 20),
-                onPressed: _stop,
+    return ValueListenableBuilder<double>(
+      valueListenable: _ttsProgressNotifier,
+      builder: (context, progress, _) => GestureDetector(
+        onTap: _showFullScreenPlayer,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 20),
+          decoration: BoxDecoration(
+            color: bgColor,
+            border: Border(
+              top: BorderSide(color: Colors.grey.withValues(alpha: 0.3)),
+            ),
+            boxShadow: const [
+              BoxShadow(
+                color: Colors.black12,
+                blurRadius: 4,
+                offset: Offset(0, -2),
               ),
             ],
           ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              // Speed
-              DropdownButton<double>(
-                value: _speechRate,
-                underline: Container(),
-                icon: const Icon(Icons.speed, size: 18),
-                items: [0.3, 0.5, 0.75, 1.0]
-                    .map(
-                      (rate) => DropdownMenuItem(
-                        value: rate,
-                        child: Text("${(rate * 2).toStringAsFixed(1)}x"),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      "Reading: $_currentReference",
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12,
+                        color: textColor,
                       ),
-                    )
-                    .toList(),
-                onChanged: (val) {
-                  if (val != null) _changeSpeed(val);
-                },
-              ),
-              const SizedBox(width: 20),
-
-              // Replay
-              IconButton(
-                icon: const Icon(Icons.replay),
-                onPressed: () {
-                  _stop();
-                  _speak();
-                },
-              ),
-
-              // Play/Pause (FIXED LOGIC)
-              CircleAvatar(
-                radius: 24,
-                backgroundColor: AppTokens.brandBlue,
-                child: IconButton(
-                  icon: Icon(
-                    _isSpeaking && !_isPaused ? Icons.pause : Icons.play_arrow,
+                    ),
                   ),
-                  color: Colors.white,
-                  onPressed: () {
-                    // ✅ FIXED: Play only when clicked
-                    if (_isSpeaking && !_isPaused) {
-                      _pause();
-                    } else {
-                      _speak(isResume: true);
-                    }
-                  },
+                  Text(
+                    '${_formatDuration(Duration(seconds: (_estimatedAudioDuration().inSeconds * progress).round()))} / ${_formatDuration(_estimatedAudioDuration())}',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: textColor.withValues(alpha: 0.68),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close, size: 20),
+                    onPressed: _stop,
+                  ),
+                ],
+              ),
+              LinearProgressIndicator(
+                value: progress,
+                minHeight: 3,
+                backgroundColor: textColor.withValues(alpha: 0.12),
+                valueColor: const AlwaysStoppedAnimation<Color>(
+                  AppTokens.brandBlue,
                 ),
               ),
-              const SizedBox(width: 20),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  DropdownButton<double>(
+                    value: _speechRate,
+                    underline: Container(),
+                    icon: const Icon(Icons.speed, size: 18),
+                    items: [0.3, 0.5, 0.75, 1.0]
+                        .map(
+                          (rate) => DropdownMenuItem(
+                            value: rate,
+                            child: Text("${(rate * 2).toStringAsFixed(1)}x"),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (val) {
+                      if (val != null) _changeSpeed(val);
+                    },
+                  ),
+                  const SizedBox(width: 20),
 
-              // Stop
-              IconButton(
-                icon: const Icon(Icons.stop),
-                color: Colors.red,
-                onPressed: _stop,
+                  IconButton(
+                    icon: const Icon(Icons.replay),
+                    onPressed: () {
+                      _stop();
+                      _speak();
+                    },
+                  ),
+
+                  CircleAvatar(
+                    radius: 24,
+                    backgroundColor: AppTokens.brandBlue,
+                    child: IconButton(
+                      icon: Icon(
+                        _isSpeaking && !_isPaused
+                            ? Icons.pause
+                            : Icons.play_arrow,
+                      ),
+                      color: Colors.white,
+                      onPressed: () {
+                        if (_isSpeaking && !_isPaused) {
+                          _pause();
+                        } else {
+                          _speak(isResume: true);
+                        }
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 20),
+
+                  IconButton(
+                    icon: const Icon(Icons.stop),
+                    color: Colors.red,
+                    onPressed: _stop,
+                  ),
+                ],
               ),
             ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -837,6 +927,197 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+class FullScreenBiblePlayer extends StatelessWidget {
+  final String reference;
+  final String versionLabel;
+  final bool isPlaying;
+  final double currentProgress;
+  final Duration estimatedDuration;
+  final double speechRate;
+  final VoidCallback onPlayPause;
+  final VoidCallback onStop;
+  final Function(double) onChangeSpeed;
+  final VoidCallback onClose;
+
+  const FullScreenBiblePlayer({
+    super.key,
+    required this.reference,
+    required this.versionLabel,
+    required this.isPlaying,
+    required this.currentProgress,
+    required this.estimatedDuration,
+    required this.speechRate,
+    required this.onPlayPause,
+    required this.onStop,
+    required this.onChangeSpeed,
+    required this.onClose,
+  });
+
+  static String _formatDuration(Duration duration) {
+    final minutes = duration.inMinutes.remainder(60).toString();
+    final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
+    final hours = duration.inHours;
+    return hours > 0 ? '$hours:$minutes:$seconds' : '$minutes:$seconds';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final elapsed = Duration(
+      seconds: (estimatedDuration.inSeconds * currentProgress).round(),
+    );
+
+    return Container(
+      height: MediaQuery.of(context).size.height * 0.88,
+      decoration: BoxDecoration(
+        color: colorScheme.surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
+          child: Column(
+            children: [
+              Container(
+                width: 48,
+                height: 5,
+                decoration: BoxDecoration(
+                  color: colorScheme.outlineVariant,
+                  borderRadius: BorderRadius.circular(99),
+                ),
+              ),
+              Align(
+                alignment: Alignment.centerRight,
+                child: IconButton(
+                  tooltip: 'Minimize',
+                  onPressed: onClose,
+                  icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 32),
+                ),
+              ),
+              const Spacer(),
+              Container(
+                width: 132,
+                height: 132,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(
+                    colors: [
+                      AppTokens.brandBlue,
+                      isDark
+                          ? const Color(0xFF69D2FF)
+                          : const Color(0xFF4F8FD9),
+                    ],
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppTokens.brandBlue.withValues(alpha: 0.28),
+                      blurRadius: 28,
+                      offset: const Offset(0, 12),
+                    ),
+                  ],
+                ),
+                child: const Icon(
+                  Icons.menu_book_rounded,
+                  color: Colors.white,
+                  size: 62,
+                ),
+              ),
+              const SizedBox(height: 28),
+              Text(
+                reference,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.w900,
+                  color: colorScheme.onSurface,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                versionLabel,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 28),
+              LinearProgressIndicator(
+                value: currentProgress,
+                minHeight: 8,
+                borderRadius: BorderRadius.circular(99),
+                backgroundColor: colorScheme.surfaceContainerHighest,
+                valueColor: AlwaysStoppedAnimation<Color>(colorScheme.primary),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    _formatDuration(elapsed),
+                    style: TextStyle(color: colorScheme.onSurfaceVariant),
+                  ),
+                  Text(
+                    _formatDuration(estimatedDuration),
+                    style: TextStyle(color: colorScheme.onSurfaceVariant),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 24),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  DropdownButton<double>(
+                    value: speechRate,
+                    underline: const SizedBox.shrink(),
+                    icon: const Icon(Icons.speed_rounded),
+                    items: [0.3, 0.5, 0.75, 1.0]
+                        .map(
+                          (rate) => DropdownMenuItem(
+                            value: rate,
+                            child: Text('${(rate * 2).toStringAsFixed(1)}x'),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (value) {
+                      if (value != null) onChangeSpeed(value);
+                    },
+                  ),
+                  const SizedBox(width: 28),
+                  SizedBox(
+                    width: 76,
+                    height: 76,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        shape: const CircleBorder(),
+                        backgroundColor: colorScheme.primary,
+                        foregroundColor: colorScheme.onPrimary,
+                      ),
+                      onPressed: onPlayPause,
+                      child: Icon(
+                        isPlaying
+                            ? Icons.pause_rounded
+                            : Icons.play_arrow_rounded,
+                        size: 42,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 28),
+                  IconButton.filledTonal(
+                    tooltip: 'Stop',
+                    onPressed: onStop,
+                    icon: const Icon(Icons.stop_rounded),
+                  ),
+                ],
+              ),
+              const Spacer(),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart'; // Required for debugPrint
+import 'package:shared_preferences/shared_preferences.dart';
 
 // --- 0. CONFIGURATION MODELS ---
 
@@ -38,6 +39,28 @@ class Hymn {
     this.language = "English",
   });
 
+  Hymn copyWith({
+    int? id,
+    String? title,
+    String? lyrics,
+    String? htmlContent,
+    String? topic,
+    String? language,
+  }) {
+    return Hymn(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      lyrics: lyrics ?? this.lyrics,
+      htmlContent: htmlContent ?? this.htmlContent,
+      topic: topic ?? this.topic,
+      language: language ?? this.language,
+    );
+  }
+
+  static String cleanTitle(String rawTitle) {
+    return rawTitle.replaceFirst(RegExp(r'^\s*[-–—]\s*'), '').trim();
+  }
+
   factory Hymn.fromJson(Map<String, dynamic> json) {
     int safeId = 0;
     if (json.containsKey('number')) {
@@ -52,7 +75,7 @@ class Hymn {
 
     String rawContent = json['content'] ?? json['lyrics'] ?? "";
     String plainText = _stripHtml(rawContent);
-    String cleanTitle = json['title'] ?? "Untitled";
+    String cleanTitle = cleanTitleFromJson(json['title'] ?? "Untitled");
 
     return Hymn(
       id: safeId,
@@ -61,6 +84,10 @@ class Hymn {
       htmlContent: rawContent,
       topic: json['topic'] ?? "General",
     );
+  }
+
+  static String cleanTitleFromJson(dynamic value) {
+    return cleanTitle(value?.toString() ?? 'Untitled');
   }
 
   static String _stripHtml(String htmlString) {
@@ -72,6 +99,30 @@ class Hymn {
     String stripped = spaced.replaceAll(exp, '');
     return stripped.replaceAll(RegExp(r'\s+'), ' ').trim();
   }
+}
+
+String _hymnEditKey(HymnLanguage language, int hymnId) =>
+    'hymn_edit_${language.name}_$hymnId';
+
+Future<void> saveHymnUserEdit({
+  required HymnLanguage language,
+  required Hymn hymn,
+  required String title,
+  required String lyrics,
+}) async {
+  final prefs = await SharedPreferences.getInstance();
+  final payload = jsonEncode({
+    'title': Hymn.cleanTitle(title),
+    'lyrics': lyrics.trim(),
+    'topic': hymn.topic,
+    'updatedAt': DateTime.now().toIso8601String(),
+  });
+  await prefs.setString(_hymnEditKey(language, hymn.id), payload);
+}
+
+Future<void> clearHymnUserEdit(HymnLanguage language, int hymnId) async {
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.remove(_hymnEditKey(language, hymnId));
 }
 
 // --- AUDIO STATE MODEL ---
@@ -121,7 +172,31 @@ final allHymnsProvider = FutureProvider<List<Hymn>>((ref) async {
       selectedLanguage.assetPath,
     );
     final List<dynamic> data = json.decode(response);
-    return data.map((json) => Hymn.fromJson(json)).toList();
+    final hymns = data.map((json) => Hymn.fromJson(json)).toList();
+    final prefs = await SharedPreferences.getInstance();
+
+    return hymns.map((hymn) {
+      final edit = prefs.getString(_hymnEditKey(selectedLanguage, hymn.id));
+      if (edit == null || edit.trim().isEmpty) return hymn;
+
+      try {
+        final decoded = jsonDecode(edit);
+        if (decoded is! Map) return hymn;
+        final title = Hymn.cleanTitle(
+          decoded['title']?.toString() ?? hymn.title,
+        );
+        final lyrics = decoded['lyrics']?.toString() ?? hymn.htmlContent;
+        final plain = Hymn._stripHtml(lyrics);
+        return hymn.copyWith(
+          title: title,
+          lyrics: plain,
+          htmlContent: lyrics,
+          topic: decoded['topic']?.toString() ?? hymn.topic,
+        );
+      } catch (_) {
+        return hymn;
+      }
+    }).toList();
   } catch (e) {
     debugPrint("Error loading ${selectedLanguage.label}: $e");
     return [];

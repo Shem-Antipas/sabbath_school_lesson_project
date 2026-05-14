@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_html/flutter_html.dart';
 import 'package:flutter_cached_pdfview/flutter_cached_pdfview.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:http/http.dart' as http;
+import 'package:syncfusion_flutter_pdf/pdf.dart';
 import '../providers/data_providers.dart';
 import '../models/lesson_content.dart';
 import '../widgets/skeleton_loader.dart';
@@ -37,6 +39,8 @@ class _AliveInJesusReaderScreenState
   int _pdfCurrentPage = 0;
   int _pdfTotalPages = 0;
   String? _lastProgressKey;
+  String? _pdfTextUrl;
+  Future<LessonContent>? _pdfTextFuture;
 
   @override
   void initState() {
@@ -175,6 +179,168 @@ class _AliveInJesusReaderScreenState
     } catch (e) {
       debugPrint("AIJ cache write error: $e");
     }
+  }
+
+  Future<File?> _getPdfTextCacheFile(String pdfUrl) async {
+    try {
+      final directory = await getApplicationDocumentsDirectory();
+      final lang = ref.read(languageProvider);
+      final safeId = _stableCacheKey(pdfUrl);
+      return File('${directory.path}/${lang}_aij_pdf_text_$safeId.json');
+    } catch (e) {
+      debugPrint("AIJ PDF text cache file error: $e");
+      return null;
+    }
+  }
+
+  String _stableCacheKey(String value) {
+    var hash = 0x811c9dc5;
+    for (final unit in value.codeUnits) {
+      hash ^= unit;
+      hash = (hash * 0x01000193) & 0xffffffff;
+    }
+    return hash.toUnsigned(32).toRadixString(16);
+  }
+
+  Future<LessonContent?> _readCachedPdfText(String pdfUrl) async {
+    try {
+      final file = await _getPdfTextCacheFile(pdfUrl);
+      if (file == null || !(await file.exists())) return null;
+      final raw = await file.readAsString();
+      final decoded = json.decode(raw);
+      if (decoded is Map<String, dynamic>) {
+        return LessonContent.fromJson(decoded);
+      }
+    } catch (e) {
+      debugPrint("AIJ PDF text cache read error: $e");
+    }
+    return null;
+  }
+
+  Future<void> _writeCachedPdfText(String pdfUrl, LessonContent content) async {
+    try {
+      final file = await _getPdfTextCacheFile(pdfUrl);
+      if (file == null) return;
+      await file.writeAsString(jsonEncode(content.toJson()));
+    } catch (e) {
+      debugPrint("AIJ PDF text cache write error: $e");
+    }
+  }
+
+  Future<LessonContent> _pdfTextContentFuture(String pdfUrl) {
+    if (_pdfTextUrl == pdfUrl && _pdfTextFuture != null) {
+      return _pdfTextFuture!;
+    }
+    _pdfTextUrl = pdfUrl;
+    _pdfTextFuture = _extractPdfTextContent(pdfUrl);
+    return _pdfTextFuture!;
+  }
+
+  Future<LessonContent> _extractPdfTextContent(String pdfUrl) async {
+    final cached = await _readCachedPdfText(pdfUrl);
+    if (cached != null && (cached.content ?? '').trim().isNotEmpty) {
+      return cached;
+    }
+
+    final response = await http
+        .get(Uri.parse(pdfUrl))
+        .timeout(const Duration(seconds: 45));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception('PDF download failed (${response.statusCode})');
+    }
+
+    final document = PdfDocument(inputBytes: response.bodyBytes);
+    String rawText;
+    try {
+      rawText = PdfTextExtractor(document).extractText();
+    } finally {
+      document.dispose();
+    }
+
+    final html = _pdfPlainTextToHtml(rawText);
+    if (html.trim().isEmpty) {
+      throw Exception('No extractable text found in this PDF.');
+    }
+
+    final content = LessonContent(
+      id: pdfUrl,
+      title: widget.title,
+      content: html,
+      pdf: pdfUrl,
+      days: const <Day>[],
+    );
+    await _writeCachedPdfText(pdfUrl, content);
+    return content;
+  }
+
+  String _pdfPlainTextToHtml(String rawText) {
+    final normalized = rawText
+        .replaceAll('\r\n', '\n')
+        .replaceAll('\r', '\n')
+        .replaceAll('\u00a0', ' ')
+        .replaceAll(RegExp(r'[ \t]+'), ' ');
+    final lines = normalized.split('\n').map((line) => line.trim()).toList();
+    final html = StringBuffer();
+    final paragraph = StringBuffer();
+    const escape = HtmlEscape(HtmlEscapeMode.element);
+
+    void flushParagraph() {
+      final text = paragraph.toString().trim();
+      paragraph.clear();
+      if (text.isEmpty) return;
+      html.writeln('<p>${escape.convert(text)}</p>');
+    }
+
+    for (final line in lines) {
+      if (line.isEmpty) {
+        flushParagraph();
+        continue;
+      }
+      if (_shouldDropPdfLine(line)) continue;
+
+      if (_looksLikePdfHeading(line)) {
+        flushParagraph();
+        html.writeln('<h2>${escape.convert(line)}</h2>');
+        continue;
+      }
+
+      if (paragraph.isNotEmpty) paragraph.write(' ');
+      paragraph.write(line);
+
+      if (_looksLikeParagraphEnd(line)) {
+        flushParagraph();
+      }
+    }
+
+    flushParagraph();
+    return html.toString();
+  }
+
+  bool _shouldDropPdfLine(String line) {
+    final lower = line.toLowerCase();
+    if (RegExp(r'^\d+$').hasMatch(line)) return true;
+    if (lower.contains('downloaded from')) return true;
+    if (lower.startsWith('http://') || lower.startsWith('https://')) {
+      return true;
+    }
+    return false;
+  }
+
+  bool _looksLikePdfHeading(String line) {
+    if (line.length > 90) return false;
+    if (RegExp(
+      r'^(lesson|sabbath|sunday|monday|tuesday|wednesday|thursday|friday)\b',
+      caseSensitive: false,
+    ).hasMatch(line)) {
+      return true;
+    }
+    final letters = line.replaceAll(RegExp(r'[^A-Za-z]'), '');
+    if (letters.length < 4) return false;
+    return letters == letters.toUpperCase();
+  }
+
+  bool _looksLikeParagraphEnd(String line) {
+    return RegExp(r'[.!?;:)"”’]$').hasMatch(line) || line.length < 42;
   }
 
   String _resolveSectionTargetId(Day section) {
@@ -375,18 +541,23 @@ class _AliveInJesusReaderScreenState
                   (content.pdf != null && content.pdf!.isNotEmpty) ||
                   (widget.pdfUrl != null && widget.pdfUrl!.isNotEmpty);
               if (hasPdf) {
+                final explicitPdfOpen =
+                    widget.pdfUrl != null &&
+                    widget.pdfUrl!.trim().startsWith('http');
+                final currentlyPdf =
+                    _forcePdfMode || (explicitPdfOpen && !_forceTextMode);
                 return TextButton.icon(
                   icon: Icon(
-                    _forcePdfMode ? Icons.article : Icons.picture_as_pdf,
+                    currentlyPdf ? Icons.article : Icons.picture_as_pdf,
                     color: colorScheme.onPrimary,
                   ),
                   label: Text(
-                    _forcePdfMode ? "Read as Text" : "Read PDF",
+                    currentlyPdf ? "Read as Text" : "Read PDF",
                     style: TextStyle(color: colorScheme.onPrimary),
                   ),
                   onPressed: () {
                     setState(() {
-                      if (_forcePdfMode) {
+                      if (currentlyPdf) {
                         _forcePdfMode = false;
                         _forceTextMode = true;
                         _resetTextProgress();
@@ -406,10 +577,27 @@ class _AliveInJesusReaderScreenState
         ],
       ),
       body: asyncContent.when(
-        loading: () => const AppSkeletonLoader(
-          layout: SkeletonLayout.reader,
-          itemCount: 8,
-        ),
+        loading: () {
+          if (!shouldFetchLesson) {
+            return const AppSkeletonLoader(
+              layout: SkeletonLayout.reader,
+              itemCount: 8,
+            );
+          }
+          return FutureBuilder<LessonContent?>(
+            future: _readCachedLesson(widget.lessonId),
+            builder: (context, snapshot) {
+              final cached = snapshot.data;
+              if (cached != null) {
+                return _buildReaderFallbackFromCache(cached);
+              }
+              return const AppSkeletonLoader(
+                layout: SkeletonLayout.reader,
+                itemCount: 8,
+              );
+            },
+          );
+        },
         error: (err, stack) {
           if (!shouldFetchLesson) {
             return Center(child: Text("Error: $err"));
@@ -439,6 +627,9 @@ class _AliveInJesusReaderScreenState
               : null;
 
           if (!shouldFetchLesson && pdfUrl != null) {
+            if (_forceTextMode) {
+              return _buildPdfTextView(pdfUrl, primaryColor);
+            }
             return _buildPdfViewer(pdfUrl);
           }
 
@@ -449,13 +640,16 @@ class _AliveInJesusReaderScreenState
               effectiveContent.content != null &&
               effectiveContent.content!.trim().isNotEmpty;
           final bool hasPdf = pdfUrl != null;
+          final bool explicitPdfOpen =
+              widget.pdfUrl != null && widget.pdfUrl!.trim().startsWith('http');
           final bool isDeepRequest = _isDayOrSegmentRequest(widget.lessonId);
           final bool preferReaderForDeepRequest = isDeepRequest && hasText;
           final int activeIndex = hasDays
               ? _findCurrentDayIndex(effectiveContent.days!)
               : 0;
 
-          if (_forcePdfMode && hasPdf) {
+          if ((_forcePdfMode || (explicitPdfOpen && !_forceTextMode)) &&
+              hasPdf) {
             return _buildPdfViewer(pdfUrl);
           }
 
@@ -490,7 +684,10 @@ class _AliveInJesusReaderScreenState
               );
               return _buildReaderView(effectiveContent, primaryColor);
             }
-            return _buildNoTextFallback();
+            if (hasPdf) {
+              return _buildPdfTextView(pdfUrl, primaryColor);
+            }
+            return _buildNoTextFallback(pdfUrl: pdfUrl);
           }
 
           if (preferReaderForDeepRequest) {
@@ -805,15 +1002,69 @@ class _AliveInJesusReaderScreenState
     );
   }
 
-  Widget _buildNoTextFallback() {
+  Widget _buildPdfTextView(String pdfUrl, Color primaryColor) {
+    return FutureBuilder<LessonContent>(
+      future: _pdfTextContentFuture(pdfUrl),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const AppSkeletonLoader(
+            layout: SkeletonLayout.reader,
+            itemCount: 8,
+          );
+        }
+        if (snapshot.hasError || !snapshot.hasData) {
+          return _buildNoTextFallback(pdfUrl: pdfUrl);
+        }
+        _resetTextProgressIfNeeded("pdf-text|$pdfUrl");
+        return _buildReaderView(snapshot.data!, primaryColor);
+      },
+    );
+  }
+
+  Widget _buildNoTextFallback({String? pdfUrl}) {
     final colorScheme = Theme.of(context).colorScheme;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24.0),
-        child: Text(
-          "Text view is not available for this PDF lesson yet.",
-          textAlign: TextAlign.center,
-          style: TextStyle(color: colorScheme.onSurfaceVariant),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.article_outlined,
+              size: 52,
+              color: colorScheme.primary.withValues(alpha: 0.55),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              "Text could not be extracted from this PDF.",
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: colorScheme.onSurface,
+                fontWeight: FontWeight.w700,
+                fontSize: 16,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              "Open the PDF view for the original lesson layout.",
+              textAlign: TextAlign.center,
+              style: TextStyle(color: colorScheme.onSurfaceVariant),
+            ),
+            if (pdfUrl != null && pdfUrl.isNotEmpty) ...[
+              const SizedBox(height: 18),
+              FilledButton.icon(
+                onPressed: () {
+                  setState(() {
+                    _forcePdfMode = true;
+                    _forceTextMode = false;
+                    _readingProgressNotifier.value = 0.0;
+                  });
+                },
+                icon: const Icon(Icons.picture_as_pdf),
+                label: const Text("Open PDF"),
+              ),
+            ],
+          ],
         ),
       ),
     );
