@@ -252,7 +252,7 @@ class _AliveInJesusReaderScreenState
     final document = PdfDocument(inputBytes: response.bodyBytes);
     String rawText;
     try {
-      rawText = PdfTextExtractor(document).extractText();
+      rawText = _extractPdfTextByPage(document);
     } finally {
       document.dispose();
     }
@@ -273,30 +273,55 @@ class _AliveInJesusReaderScreenState
     return content;
   }
 
+  String _extractPdfTextByPage(PdfDocument document) {
+    final extractor = PdfTextExtractor(document);
+    final pages = <String>[];
+
+    for (var i = 0; i < document.pages.count; i++) {
+      try {
+        final pageText = extractor.extractText(
+          startPageIndex: i,
+          endPageIndex: i,
+          layoutText: true,
+        );
+        if (pageText.trim().isNotEmpty) pages.add(pageText);
+      } catch (_) {
+        // If a single page fails, keep extracting the remaining pages.
+      }
+    }
+
+    if (pages.isNotEmpty) return pages.join('\n\n');
+    return extractor.extractText(layoutText: true);
+  }
+
   String _pdfPlainTextToHtml(String rawText) {
     final normalized = rawText
         .replaceAll('\r\n', '\n')
         .replaceAll('\r', '\n')
         .replaceAll('\u00a0', ' ')
         .replaceAll(RegExp(r'[ \t]+'), ' ');
-    final lines = normalized.split('\n').map((line) => line.trim()).toList();
+    final lines = normalized
+        .split('\n')
+        .map(_cleanPdfLine)
+        .where((line) => !_shouldDropPdfLine(line))
+        .toList();
     final html = StringBuffer();
-    final paragraph = StringBuffer();
+    final paragraph = <String>[];
     const escape = HtmlEscape(HtmlEscapeMode.element);
 
     void flushParagraph() {
-      final text = paragraph.toString().trim();
+      final text = paragraph.join(' ').replaceAll(RegExp(r'\s+'), ' ').trim();
       paragraph.clear();
       if (text.isEmpty) return;
       html.writeln('<p>${escape.convert(text)}</p>');
     }
 
-    for (final line in lines) {
+    for (var i = 0; i < lines.length; i++) {
+      final line = lines[i];
       if (line.isEmpty) {
         flushParagraph();
         continue;
       }
-      if (_shouldDropPdfLine(line)) continue;
 
       if (_looksLikePdfHeading(line)) {
         flushParagraph();
@@ -304,10 +329,15 @@ class _AliveInJesusReaderScreenState
         continue;
       }
 
-      if (paragraph.isNotEmpty) paragraph.write(' ');
-      paragraph.write(line);
+      if (paragraph.isNotEmpty && paragraph.last.endsWith('-')) {
+        paragraph[paragraph.length - 1] =
+            '${paragraph.last.substring(0, paragraph.last.length - 1)}$line';
+      } else {
+        paragraph.add(line);
+      }
 
-      if (_looksLikeParagraphEnd(line)) {
+      final next = (i + 1) < lines.length ? lines[i + 1] : '';
+      if (_shouldFlushPdfParagraph(line, next)) {
         flushParagraph();
       }
     }
@@ -316,10 +346,16 @@ class _AliveInJesusReaderScreenState
     return html.toString();
   }
 
+  String _cleanPdfLine(String line) {
+    return line.replaceAll(RegExp(r'\s+'), ' ').replaceAll('•', '-').trim();
+  }
+
   bool _shouldDropPdfLine(String line) {
+    if (line.isEmpty) return false;
     final lower = line.toLowerCase();
-    if (RegExp(r'^\d+$').hasMatch(line)) return true;
+    if (RegExp(r'^\d{1,3}$').hasMatch(line)) return true;
     if (lower.contains('downloaded from')) return true;
+    if (lower.contains('sabbath-school.adventech.io')) return true;
     if (lower.startsWith('http://') || lower.startsWith('https://')) {
       return true;
     }
@@ -327,20 +363,31 @@ class _AliveInJesusReaderScreenState
   }
 
   bool _looksLikePdfHeading(String line) {
-    if (line.length > 90) return false;
+    if (line.length > 100) return false;
     if (RegExp(
-      r'^(lesson|sabbath|sunday|monday|tuesday|wednesday|thursday|friday)\b',
+      r'^(lesson|student|teacher|parent|handouts|quarter|introduction|little devotions|memory text|read for|sabbath|sunday|monday|tuesday|wednesday|thursday|friday)\b',
       caseSensitive: false,
     ).hasMatch(line)) {
       return true;
     }
+    if (RegExp(r'^\d+\s*[-.)]\s+[A-Z]').hasMatch(line)) return true;
     final letters = line.replaceAll(RegExp(r'[^A-Za-z]'), '');
     if (letters.length < 4) return false;
     return letters == letters.toUpperCase();
   }
 
-  bool _looksLikeParagraphEnd(String line) {
-    return RegExp(r'[.!?;:)"”’]$').hasMatch(line) || line.length < 42;
+  bool _shouldFlushPdfParagraph(String line, String next) {
+    if (next.isEmpty) return true;
+    if (_looksLikePdfHeading(next)) return true;
+    if (RegExp(r'^[\-•]\s+').hasMatch(next)) return true;
+    if (RegExp(r'^\d+\s*[-.)]\s+').hasMatch(next)) return true;
+    if (RegExp(r'[.!?;:)"”’]$').hasMatch(line)) return true;
+
+    // Short standalone PDF lines are usually captions or section labels, not
+    // wrapped paragraphs. Keep them readable instead of merging them into
+    // unrelated body text.
+    if (line.length <= 36 && RegExp(r'^[A-Z]').hasMatch(next)) return true;
+    return false;
   }
 
   String _resolveSectionTargetId(Day section) {

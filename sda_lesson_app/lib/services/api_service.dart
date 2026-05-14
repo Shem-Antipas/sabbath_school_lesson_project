@@ -106,8 +106,11 @@ class ApiService {
     final cacheKey = '$_aijResourcesCachePrefix${_cacheSafe(lang)}';
     final cached = await _readQuarterlyListCache(cacheKey);
     if (cached.isNotEmpty) {
-      final enriched = _withAliveInJesusFallbacks(lang, cached);
-      if (enriched.length != cached.length) {
+      final cleaned = _dropFutureSyntheticAijFallbacks(cached);
+      final enriched = _withAliveInJesusFallbacks(lang, cleaned);
+      final cachedIds = cached.map((item) => item.id).join('|');
+      final enrichedIds = enriched.map((item) => item.id).join('|');
+      if (enrichedIds != cachedIds) {
         await _writeQuarterlyListCache(cacheKey, enriched);
       }
       if (!await _isQuarterlyListCacheFresh(cacheKey)) {
@@ -334,6 +337,23 @@ class ApiService {
     final results = merged.values.toList();
     results.sort(_compareAijQuarterlies);
     return results;
+  }
+
+  List<Quarterly> _dropFutureSyntheticAijFallbacks(List<Quarterly> items) {
+    final currentQuarter = _quarterSortKey(_recentQuarterCodes().first);
+    return items.where((item) {
+      final itemQuarter = _quarterSortKey(item.id);
+      if (itemQuarter <= currentQuarter) return true;
+
+      final cleanId = item.id.toLowerCase().split('/').last;
+      final isDirectAijFallback = RegExp(
+        r'^\d{4}-\d{2}-(pr|pr-tg|kd|kd-tg|bg|bg-tg)$',
+      ).hasMatch(cleanId);
+      if (!isDirectAijFallback) return true;
+
+      final syntheticTitle = _syntheticAijTitle(cleanId).toLowerCase();
+      return item.title.toLowerCase().trim() != syntheticTitle;
+    }).toList();
   }
 
   List<Quarterly> _buildSyntheticAijFallbacks(String lang) {
@@ -1048,9 +1068,9 @@ class ApiService {
     final now = DateTime.now();
     final current = quarterStart(now);
     final previous = shiftQuarter(current, -1);
-    final next = shiftQuarter(current, 1);
+    final twoBack = shiftQuarter(current, -2);
 
-    return {code(previous), code(current), code(next)}.toList();
+    return {code(current), code(previous), code(twoBack)}.toList();
   }
 
   // 4. FETCH LESSONS

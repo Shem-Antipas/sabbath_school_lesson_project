@@ -575,7 +575,7 @@ class _AliveInJesusScreenState extends ConsumerState<AliveInJesusScreen> {
     final currentQuarter = ((now.month - 1) ~/ 3) + 1;
     final currentIndex = (now.year * 4) + currentQuarter - 1;
     return [
-      for (final offset in <int>[1, 0, -1])
+      for (final offset in <int>[0, -1, -2])
         _quarterCodeFromIndex(currentIndex + offset),
     ];
   }

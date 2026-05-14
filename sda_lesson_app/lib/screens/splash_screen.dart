@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'main_navigation.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -72,12 +71,10 @@ class _SplashScreenState extends State<SplashScreen>
   Future<void> _navigateToHome() async {
     await Future.delayed(const Duration(milliseconds: 2600));
     if (mounted) {
-      final initialIndex = await _loadLastTabIndex();
-      if (!mounted) return;
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(
-          builder: (context) => MainNavigation(initialIndex: initialIndex),
+          builder: (context) => const MainNavigation(initialIndex: 0),
         ),
       );
     }
@@ -90,15 +87,6 @@ class _SplashScreenState extends State<SplashScreen>
       setState(() => _versionLabel = 'v${info.version}');
     } catch (_) {
       // Keep fallback label.
-    }
-  }
-
-  Future<int> _loadLastTabIndex() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      return (prefs.getInt('main_navigation_last_tab_index') ?? 0).clamp(0, 4);
-    } catch (_) {
-      return 0;
     }
   }
 
