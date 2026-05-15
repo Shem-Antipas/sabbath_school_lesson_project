@@ -462,6 +462,7 @@ Shared from Advent Study Hub
         builder: (_) => HymnPresentationScreen(
           hymn: hymn,
           plainLyrics: _formatForClipboard(hymn.htmlContent),
+          allHymns: _hymns,
         ),
       ),
     );
@@ -988,11 +989,13 @@ class _EditToolButton extends StatelessWidget {
 class HymnPresentationScreen extends StatefulWidget {
   final Hymn hymn;
   final String plainLyrics;
+  final List<Hymn> allHymns;
 
   const HymnPresentationScreen({
     super.key,
     required this.hymn,
     required this.plainLyrics,
+    required this.allHymns,
   });
 
   @override
@@ -1162,6 +1165,189 @@ class _HymnPresentationScreenState extends State<HymnPresentationScreen> {
     });
   }
 
+  String _plainLyricsFor(Hymn hymn) {
+    return hymn.htmlContent
+        .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
+        .replaceAll(RegExp(r'</p\s*>', caseSensitive: false), '\n\n')
+        .replaceAll(RegExp(r'<[^>]+>'), '')
+        .replaceAll('&nbsp;', ' ')
+        .replaceAll('&amp;', '&')
+        .trim();
+  }
+
+  Future<void> _showHymnNumberPicker() async {
+    String digits = '';
+    final result = await showModalBottomSheet<int>(
+      context: context,
+      backgroundColor: const Color(0xFF0A0E16),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (context) {
+        Widget key(String label, {VoidCallback? onTap, IconData? icon}) {
+          return SizedBox(
+            height: 54,
+            child: FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.white.withValues(alpha: 0.08),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+              ),
+              onPressed: onTap,
+              child: icon == null
+                  ? Text(
+                      label,
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    )
+                  : Icon(icon),
+            ),
+          );
+        }
+
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            void addDigit(String digit) {
+              if (digits.length >= 3) return;
+              setSheetState(() => digits += digit);
+            }
+
+            void backspace() {
+              if (digits.isEmpty) return;
+              setSheetState(
+                () => digits = digits.substring(0, digits.length - 1),
+              );
+            }
+
+            void submit() {
+              final number = int.tryParse(digits);
+              if (number != null) Navigator.pop(context, number);
+            }
+
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(22, 18, 22, 24),
+              child: SafeArea(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Open hymn number',
+                      style: TextStyle(
+                        color: Color(0xFFF6F8FF),
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 16,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: Text(
+                        digits.isEmpty ? 'Enter hymn number' : digits,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: digits.isEmpty
+                              ? Colors.white.withValues(alpha: 0.45)
+                              : Colors.white,
+                          fontSize: 24,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    GridView.count(
+                      crossAxisCount: 3,
+                      mainAxisSpacing: 10,
+                      crossAxisSpacing: 10,
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      childAspectRatio: 1.65,
+                      children: [
+                        for (final digit in [
+                          '1',
+                          '2',
+                          '3',
+                          '4',
+                          '5',
+                          '6',
+                          '7',
+                          '8',
+                          '9',
+                        ])
+                          key(digit, onTap: () => addDigit(digit)),
+                        key(
+                          'Clear',
+                          onTap: () => setSheetState(() => digits = ''),
+                        ),
+                        key('0', onTap: () => addDigit('0')),
+                        key(
+                          '',
+                          icon: Icons.backspace_rounded,
+                          onTap: backspace,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        onPressed: digits.isEmpty ? null : submit,
+                        icon: const Icon(Icons.search_rounded),
+                        label: const Text('Open Hymn'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    if (!mounted) return;
+    if (result == null) {
+      _focusNode.requestFocus();
+      return;
+    }
+
+    final target = widget.allHymns
+        .where((hymn) => hymn.id == result)
+        .cast<Hymn?>()
+        .firstWhere((hymn) => hymn != null, orElse: () => null);
+
+    if (target == null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Hymn $result was not found.')));
+      _focusNode.requestFocus();
+      return;
+    }
+
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => HymnPresentationScreen(
+          hymn: target,
+          plainLyrics: _plainLyricsFor(target),
+          allHymns: widget.allHymns,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final title = Hymn.cleanTitle(widget.hymn.title);
@@ -1292,9 +1478,9 @@ class _HymnPresentationScreenState extends State<HymnPresentationScreen> {
                   ),
                   const SizedBox(width: 8),
                   IconButton(
-                    tooltip: 'Slides',
-                    onPressed: _showSlidePicker,
-                    icon: const Icon(Icons.apps_rounded, color: textColor),
+                    tooltip: 'Open hymn number',
+                    onPressed: _showHymnNumberPicker,
+                    icon: const Icon(Icons.dialpad_rounded, color: textColor),
                   ),
                 ],
               ),

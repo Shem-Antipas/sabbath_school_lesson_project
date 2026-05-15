@@ -1099,6 +1099,10 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       _currentChapterIndex,
     );
     await prefs.setInt('last_read_scroll_${widget.bookMeta.id}', scrollIndex);
+    await prefs.setInt(
+      'last_read_at_${widget.bookMeta.id}',
+      DateTime.now().millisecondsSinceEpoch,
+    );
   }
 
   Future<void> _loadUserHighlights() async {

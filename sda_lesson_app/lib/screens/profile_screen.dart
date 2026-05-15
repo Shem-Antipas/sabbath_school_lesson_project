@@ -7,9 +7,17 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'all_highlights_screen.dart';
+import 'donate_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key});
+  final bool showCloseButton;
+  final bool popOnSignOut;
+
+  const ProfileScreen({
+    super.key,
+    this.showCloseButton = true,
+    this.popOnSignOut = true,
+  });
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -209,7 +217,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (confirmed != true) return;
     await FirebaseAuth.instance.signOut();
     if (!mounted) return;
-    Navigator.pop(context, true);
+    if (widget.popOnSignOut) {
+      Navigator.pop(context, true);
+    } else {
+      setState(() {
+        _currentUser = null;
+        _localImageFile = null;
+        _nameController.clear();
+      });
+    }
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(const SnackBar(content: Text('Signed out successfully.')));
@@ -259,10 +275,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
       appBar: AppBar(
         centerTitle: true,
         title: const Text('My Profile'),
-        leading: IconButton(
-          icon: const Icon(Icons.close_rounded),
-          onPressed: () => Navigator.pop(context),
-        ),
+        leading: widget.showCloseButton
+            ? IconButton(
+                icon: const Icon(Icons.close_rounded),
+                onPressed: () => Navigator.pop(context),
+              )
+            : null,
       ),
       body: user == null
           ? const Center(child: Text('Not logged in'))
@@ -381,6 +399,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           context,
                           MaterialPageRoute(
                             builder: (_) => const AllHighlightsScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    _ProfileInfoCard(
+                      icon: Icons.volunteer_activism_rounded,
+                      title: 'Support ministry',
+                      subtitle:
+                          'Partner with Advent Study Hub so more people can study, worship, and grow.',
+                      trailing: const _StatusPill(label: 'Donate'),
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const DonateScreen(),
                           ),
                         );
                       },

@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dashboard_screen.dart';
-import 'home_screen.dart';
-import 'egw_library_screen.dart';
-import 'hymnal_screen.dart';
-import 'bible_screen.dart';
 import 'reader_screen.dart';
 import 'bible_reader_screen.dart';
+import 'study_screen.dart';
+import 'library_hub_screen.dart';
+import 'downloads_screen.dart';
+import 'profile_tab_screen.dart';
 
 class MainNavigation extends StatefulWidget {
   final int initialIndex;
@@ -70,11 +70,11 @@ class _MainNavigationState extends State<MainNavigation> {
     _initialLessonOpened = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      setState(() => _currentIndex = 3);
+      setState(() => _currentIndex = 1);
       _persistCurrentIndex();
       Future<void>.delayed(const Duration(milliseconds: 50), () {
         if (!mounted) return;
-        final nav = _navigatorKeys[3].currentState;
+        final nav = _navigatorKeys[1].currentState;
         if (nav == null) return;
         nav.push(
           MaterialPageRoute(
@@ -103,11 +103,11 @@ class _MainNavigationState extends State<MainNavigation> {
     _initialBibleOpened = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      setState(() => _currentIndex = 4);
+      setState(() => _currentIndex = 1);
       _persistCurrentIndex();
       Future<void>.delayed(const Duration(milliseconds: 50), () {
         if (!mounted) return;
-        final nav = _navigatorKeys[4].currentState;
+        final nav = _navigatorKeys[1].currentState;
         if (nav == null) return;
         nav.push(
           MaterialPageRoute(
@@ -139,10 +139,10 @@ class _MainNavigationState extends State<MainNavigation> {
           index: _currentIndex,
           children: [
             _buildTab(0, const DashboardScreen()),
-            _buildTab(1, const EGWLibraryScreen()),
-            _buildTab(2, const HymnalScreen()),
-            _buildTab(3, const HomeScreen()),
-            _buildTab(4, const BibleScreen()),
+            _buildTab(1, const StudyScreen()),
+            _buildTab(2, const LibraryHubScreen()),
+            _buildTab(3, const DownloadsScreen()),
+            _buildTab(4, const ProfileTabScreen()),
           ],
         ),
         bottomNavigationBar: NavigationBar(
@@ -169,24 +169,24 @@ class _MainNavigationState extends State<MainNavigation> {
               label: 'Home',
             ),
             NavigationDestination(
-              icon: Icon(Icons.auto_stories_outlined),
-              selectedIcon: Icon(Icons.auto_stories),
-              label: 'EGW',
+              icon: Icon(Icons.explore_outlined),
+              selectedIcon: Icon(Icons.explore),
+              label: 'Study',
             ),
             NavigationDestination(
-              icon: Icon(Icons.music_note_outlined),
-              selectedIcon: Icon(Icons.music_note),
-              label: 'Hymns',
+              icon: Icon(Icons.local_library_outlined),
+              selectedIcon: Icon(Icons.local_library),
+              label: 'Library',
             ),
             NavigationDestination(
-              icon: Icon(Icons.menu_book_outlined),
-              selectedIcon: Icon(Icons.menu_book),
-              label: 'Lessons',
+              icon: Icon(Icons.download_for_offline_outlined),
+              selectedIcon: Icon(Icons.download_for_offline),
+              label: 'Downloads',
             ),
             NavigationDestination(
-              icon: Icon(Icons.book_outlined),
-              selectedIcon: Icon(Icons.book),
-              label: 'Bible',
+              icon: Icon(Icons.person_outline_rounded),
+              selectedIcon: Icon(Icons.person_rounded),
+              label: 'Profile',
             ),
           ],
         ),

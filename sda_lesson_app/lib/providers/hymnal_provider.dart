@@ -203,6 +203,60 @@ final allHymnsProvider = FutureProvider<List<Hymn>>((ref) async {
   }
 });
 
+final dailyHymnProvider = FutureProvider<Hymn?>((ref) async {
+  final hymns = await ref.watch(allHymnsProvider.future);
+  if (hymns.isEmpty) return null;
+
+  // Favor well-known hymns that commonly have bundled MIDI, then fall back to
+  // a deterministic daily pick if the current language does not contain one.
+  const preferredIds = <int>[
+    1,
+    4,
+    10,
+    12,
+    15,
+    86,
+    100,
+    108,
+    109,
+    183,
+    229,
+    245,
+    249,
+    272,
+    290,
+    309,
+    334,
+    341,
+    422,
+    478,
+    483,
+    499,
+    516,
+    528,
+    547,
+    590,
+    608,
+    618,
+    620,
+  ];
+
+  final now = DateTime.now();
+  final dayOfYear = now.difference(DateTime(now.year)).inDays + 1;
+  final targetId = preferredIds[(dayOfYear - 1) % preferredIds.length];
+
+  for (final offset in List<int>.generate(preferredIds.length, (i) => i)) {
+    final candidateId =
+        preferredIds[(preferredIds.indexOf(targetId) + offset) %
+            preferredIds.length];
+    for (final hymn in hymns) {
+      if (hymn.id == candidateId) return hymn;
+    }
+  }
+
+  return hymns[(dayOfYear - 1) % hymns.length];
+});
+
 // --- 3. LOGIC PROVIDER ---
 final filteredHymnsProvider = Provider<AsyncValue<List<Hymn>>>((ref) {
   final allHymnsAsync = ref.watch(allHymnsProvider);
