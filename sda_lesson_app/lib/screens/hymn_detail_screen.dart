@@ -103,7 +103,7 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
                           color: inputNumber.isNotEmpty
-                              ? const Color(0xFF7D2D3B)
+                              ? const Color(0xFF082A5C)
                               : Colors.transparent,
                           width: 2,
                         ),
@@ -114,7 +114,7 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                           style: const TextStyle(
                             fontSize: 36,
                             fontWeight: FontWeight.bold,
-                            color: Color(0xFF7D2D3B),
+                            color: Color(0xFF082A5C),
                             letterSpacing: 4,
                           ),
                         ),
@@ -158,7 +158,7 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                               alignment: Alignment.center,
                               decoration: BoxDecoration(
                                 color: isGo
-                                    ? const Color(0xFF7D2D3B)
+                                    ? const Color(0xFF082A5C)
                                     : (isDark
                                           ? Colors.grey[800]!
                                           : Colors.white),
@@ -166,14 +166,16 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                                 border: isGo
                                     ? null
                                     : Border.all(
-                                        color: Colors.grey.withOpacity(0.3),
+                                        color: Colors.grey.withValues(
+                                          alpha: 0.3,
+                                        ),
                                       ),
                                 boxShadow: isGo
                                     ? [
                                         BoxShadow(
                                           color: const Color(
-                                            0xFF7D2D3B,
-                                          ).withOpacity(0.4),
+                                            0xFF082A5C,
+                                          ).withValues(alpha: 0.4),
                                           blurRadius: 8,
                                           offset: const Offset(0, 4),
                                         ),
@@ -288,7 +290,7 @@ Shared from Advent Study Hub
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bgColor = isDark ? const Color(0xFF121212) : Colors.white;
     final textColor = isDark ? Colors.white : Colors.black;
-    final iconColor = isDark ? Colors.white : const Color(0xFF7D2D3B);
+    final iconColor = isDark ? Colors.white : const Color(0xFF082A5C);
 
     final currentHymn = _hymns[_currentIndex];
     final audioState = ref.watch(audioProvider);
@@ -337,7 +339,7 @@ Shared from Advent Study Hub
         padding: const EdgeInsets.only(bottom: 90.0),
         child: FloatingActionButton(
           onPressed: _showHymnSearchDialog,
-          backgroundColor: const Color(0xFF7D2D3B),
+          backgroundColor: const Color(0xFF082A5C),
           elevation: 4,
           child: const Icon(Icons.search, color: Colors.white, size: 28),
         ),
@@ -380,7 +382,7 @@ Shared from Advent Study Hub
                       ? Icons.pause_circle_filled
                       : Icons.play_circle_fill,
                   size: 34,
-                  color: const Color(0xFF7D2D3B),
+                  color: const Color(0xFF082A5C),
                 ),
                 onPressed: () async {
                   if (isCurrentPlayingHymn) {
@@ -430,7 +432,7 @@ Shared from Advent Study Hub
             style: TextStyle(
               fontSize: 24,
               fontWeight: FontWeight.w900,
-              color: isDark ? Colors.white : const Color(0xFF7D2D3B),
+              color: isDark ? Colors.white : const Color(0xFF082A5C),
               letterSpacing: 1.5,
             ),
           ),
@@ -552,7 +554,7 @@ Shared from Advent Study Hub
                     Icon(Icons.format_size, size: 16, color: Colors.grey[400]),
                     Expanded(
                       child: Slider(
-                        activeColor: const Color(0xFF7D2D3B),
+                        activeColor: const Color(0xFF082A5C),
                         inactiveColor: isDark
                             ? Colors.grey[700]
                             : Colors.grey[300],
@@ -566,7 +568,7 @@ Shared from Advent Study Hub
                     const Icon(
                       Icons.format_size,
                       size: 32,
-                      color: Color(0xFF7D2D3B),
+                      color: Color(0xFF082A5C),
                     ),
                   ],
                 ),
@@ -1098,73 +1100,6 @@ class _HymnPresentationScreenState extends State<HymnPresentationScreen> {
     }
   }
 
-  void _showSlidePicker() {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: const Color(0xFF0A0E16),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (context) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(22, 18, 22, 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Jump to slide',
-                  style: TextStyle(
-                    color: Color(0xFFF6F8FF),
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                GridView.builder(
-                  shrinkWrap: true,
-                  itemCount: _pageCount,
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 5,
-                    mainAxisSpacing: 10,
-                    crossAxisSpacing: 10,
-                    childAspectRatio: 1.35,
-                  ),
-                  itemBuilder: (context, index) {
-                    final selected = index == _index;
-                    return FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: selected
-                            ? const Color(0xFF2F80ED)
-                            : const Color(0xFF171D2A),
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                      onPressed: () {
-                        Navigator.pop(context);
-                        _pageController.animateToPage(
-                          index,
-                          duration: const Duration(milliseconds: 260),
-                          curve: Curves.easeOutCubic,
-                        );
-                      },
-                      child: Text(index == 0 ? 'Title' : '$index'),
-                    );
-                  },
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    ).whenComplete(() {
-      if (mounted) _focusNode.requestFocus();
-    });
-  }
-
   String _plainLyricsFor(Hymn hymn) {
     return hymn.htmlContent
         .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
@@ -1177,35 +1112,40 @@ class _HymnPresentationScreenState extends State<HymnPresentationScreen> {
 
   Future<void> _showHymnNumberPicker() async {
     String digits = '';
-    final result = await showModalBottomSheet<int>(
+    final result = await showDialog<int>(
       context: context,
-      backgroundColor: const Color(0xFF0A0E16),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+      barrierColor: Colors.black.withValues(alpha: 0.72),
       builder: (context) {
+        final screen = MediaQuery.sizeOf(context);
+        final isLandscape =
+            MediaQuery.orientationOf(context) == Orientation.landscape;
+        final maxWidth = isLandscape
+            ? (screen.width * 0.38).clamp(300.0, 380.0)
+            : (screen.width * 0.84).clamp(300.0, 420.0);
+        final maxHeight = isLandscape
+            ? (screen.height * 0.92).clamp(300.0, 390.0)
+            : screen.height * 0.82;
+
         Widget key(String label, {VoidCallback? onTap, IconData? icon}) {
-          return SizedBox(
-            height: 54,
-            child: FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: Colors.white.withValues(alpha: 0.08),
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
+          return FilledButton(
+            style: FilledButton.styleFrom(
+              padding: EdgeInsets.zero,
+              backgroundColor: Colors.white.withValues(alpha: 0.08),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(isLandscape ? 13 : 16),
               ),
-              onPressed: onTap,
-              child: icon == null
-                  ? Text(
-                      label,
-                      style: const TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    )
-                  : Icon(icon),
             ),
+            onPressed: onTap,
+            child: icon == null
+                ? Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: isLandscape ? 18 : 22,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  )
+                : Icon(icon, size: isLandscape ? 20 : 24),
           );
         }
 
@@ -1228,87 +1168,121 @@ class _HymnPresentationScreenState extends State<HymnPresentationScreen> {
               if (number != null) Navigator.pop(context, number);
             }
 
-            return Padding(
-              padding: const EdgeInsets.fromLTRB(22, 18, 22, 24),
-              child: SafeArea(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Open hymn number',
-                      style: TextStyle(
-                        color: Color(0xFFF6F8FF),
-                        fontSize: 20,
-                        fontWeight: FontWeight.w800,
+            return Dialog(
+              insetPadding: const EdgeInsets.symmetric(
+                horizontal: 18,
+                vertical: 14,
+              ),
+              backgroundColor: const Color(0xFF05070B),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(24),
+              ),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: maxWidth,
+                  maxHeight: maxHeight,
+                ),
+                child: SingleChildScrollView(
+                  padding: EdgeInsets.fromLTRB(
+                    isLandscape ? 14 : 18,
+                    isLandscape ? 12 : 18,
+                    isLandscape ? 14 : 18,
+                    isLandscape ? 12 : 20,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'Open hymn number',
+                              style: TextStyle(
+                                color: Color(0xFFF6F8FF),
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () => Navigator.pop(context),
+                            icon: const Icon(
+                              Icons.close_rounded,
+                              color: Colors.white70,
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                    const SizedBox(height: 14),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 18,
-                        vertical: 16,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(18),
-                      ),
-                      child: Text(
-                        digits.isEmpty ? 'Enter hymn number' : digits,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: digits.isEmpty
-                              ? Colors.white.withValues(alpha: 0.45)
-                              : Colors.white,
-                          fontSize: 24,
-                          fontWeight: FontWeight.w800,
+                      SizedBox(height: isLandscape ? 6 : 14),
+                      Container(
+                        width: double.infinity,
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: isLandscape ? 8 : 16,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        child: Text(
+                          digits.isEmpty ? 'Enter hymn number' : digits,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: digits.isEmpty
+                                ? Colors.white.withValues(alpha: 0.45)
+                                : Colors.white,
+                            fontSize: isLandscape ? 18 : 24,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 16),
-                    GridView.count(
-                      crossAxisCount: 3,
-                      mainAxisSpacing: 10,
-                      crossAxisSpacing: 10,
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      childAspectRatio: 1.65,
-                      children: [
-                        for (final digit in [
-                          '1',
-                          '2',
-                          '3',
-                          '4',
-                          '5',
-                          '6',
-                          '7',
-                          '8',
-                          '9',
-                        ])
-                          key(digit, onTap: () => addDigit(digit)),
-                        key(
-                          'Clear',
-                          onTap: () => setSheetState(() => digits = ''),
-                        ),
-                        key('0', onTap: () => addDigit('0')),
-                        key(
-                          '',
-                          icon: Icons.backspace_rounded,
-                          onTap: backspace,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.icon(
-                        onPressed: digits.isEmpty ? null : submit,
-                        icon: const Icon(Icons.search_rounded),
-                        label: const Text('Open Hymn'),
+                      SizedBox(height: isLandscape ? 8 : 16),
+                      GridView.count(
+                        crossAxisCount: 3,
+                        mainAxisSpacing: isLandscape ? 7 : 8,
+                        crossAxisSpacing: isLandscape ? 7 : 8,
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        childAspectRatio: isLandscape ? 2.65 : 1.65,
+                        children: [
+                          for (final digit in [
+                            '1',
+                            '2',
+                            '3',
+                            '4',
+                            '5',
+                            '6',
+                            '7',
+                            '8',
+                            '9',
+                          ])
+                            key(digit, onTap: () => addDigit(digit)),
+                          key(
+                            'Clear',
+                            onTap: () => setSheetState(() => digits = ''),
+                          ),
+                          key('0', onTap: () => addDigit('0')),
+                          key(
+                            '',
+                            icon: Icons.backspace_rounded,
+                            onTap: backspace,
+                          ),
+                        ],
                       ),
-                    ),
-                  ],
+                      SizedBox(height: isLandscape ? 8 : 16),
+                      SizedBox(
+                        width: double.infinity,
+                        height: isLandscape ? 40 : 48,
+                        child: FilledButton.icon(
+                          onPressed: digits.isEmpty ? null : submit,
+                          icon: const Icon(Icons.search_rounded),
+                          label: const Text('Open Hymn'),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             );
@@ -1397,7 +1371,7 @@ class _HymnPresentationScreenState extends State<HymnPresentationScreen> {
                                   Text(
                                     '${widget.hymn.id} - $title',
                                     textAlign: TextAlign.center,
-                                    style: TextStyle(
+                                    style: const TextStyle(
                                       color: textColor,
                                       fontSize: 42,
                                       height: 1.12,
@@ -1408,7 +1382,7 @@ class _HymnPresentationScreenState extends State<HymnPresentationScreen> {
                                   Text(
                                     widget.hymn.topic,
                                     textAlign: TextAlign.center,
-                                    style: TextStyle(
+                                    style: const TextStyle(
                                       color: mutedTextColor,
                                       fontSize: 27,
                                       height: 1.2,
@@ -1421,7 +1395,7 @@ class _HymnPresentationScreenState extends State<HymnPresentationScreen> {
                                 key: ValueKey('slide-$index'),
                                 _slides[index - 1],
                                 textAlign: TextAlign.center,
-                                style: TextStyle(
+                                style: const TextStyle(
                                   color: textColor,
                                   fontSize: 34,
                                   height: 1.32,
@@ -1447,7 +1421,7 @@ class _HymnPresentationScreenState extends State<HymnPresentationScreen> {
                   ),
                   Text(
                     '${widget.hymn.id}',
-                    style: TextStyle(
+                    style: const TextStyle(
                       color: textColor,
                       fontSize: 20,
                       fontWeight: FontWeight.w700,

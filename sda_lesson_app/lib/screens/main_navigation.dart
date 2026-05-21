@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../providers/hymnal_provider.dart';
 import 'dashboard_screen.dart';
 import 'reader_screen.dart';
 import 'bible_reader_screen.dart';
@@ -8,7 +10,7 @@ import 'library_hub_screen.dart';
 import 'downloads_screen.dart';
 import 'profile_tab_screen.dart';
 
-class MainNavigation extends StatefulWidget {
+class MainNavigation extends ConsumerStatefulWidget {
   final int initialIndex;
   final String? initialLessonIndex;
   final String? initialLessonTitle;
@@ -27,10 +29,10 @@ class MainNavigation extends StatefulWidget {
   });
 
   @override
-  State<MainNavigation> createState() => _MainNavigationState();
+  ConsumerState<MainNavigation> createState() => _MainNavigationState();
 }
 
-class _MainNavigationState extends State<MainNavigation> {
+class _MainNavigationState extends ConsumerState<MainNavigation> {
   static const String _lastTabKey = 'main_navigation_last_tab_index';
   late int _currentIndex;
   bool _initialLessonOpened = false;
@@ -126,6 +128,7 @@ class _MainNavigationState extends State<MainNavigation> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final audioState = ref.watch(audioProvider);
 
     return WillPopScope(
       onWillPop: () async {
@@ -145,48 +148,55 @@ class _MainNavigationState extends State<MainNavigation> {
             _buildTab(4, const ProfileTabScreen()),
           ],
         ),
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: _currentIndex,
-          backgroundColor: theme.navigationBarTheme.backgroundColor,
-          indicatorColor:
-              theme.navigationBarTheme.indicatorColor ??
-              colorScheme.primary.withValues(alpha: 0.15),
-          height: 74,
-          onDestinationSelected: (index) {
-            if (_currentIndex == index) {
-              _navigatorKeys[index].currentState!.popUntil(
-                (route) => route.isFirst,
-              );
-            } else {
-              setState(() => _currentIndex = index);
-              _persistCurrentIndex();
-            }
-          },
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.home_outlined),
-              selectedIcon: Icon(Icons.home),
-              label: 'Home',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.explore_outlined),
-              selectedIcon: Icon(Icons.explore),
-              label: 'Study',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.local_library_outlined),
-              selectedIcon: Icon(Icons.local_library),
-              label: 'Library',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.download_for_offline_outlined),
-              selectedIcon: Icon(Icons.download_for_offline),
-              label: 'Downloads',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.person_outline_rounded),
-              selectedIcon: Icon(Icons.person_rounded),
-              label: 'Profile',
+        bottomNavigationBar: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (audioState.currentHymn != null)
+              _GlobalHymnMiniPlayer(audioState: audioState),
+            NavigationBar(
+              selectedIndex: _currentIndex,
+              backgroundColor: theme.navigationBarTheme.backgroundColor,
+              indicatorColor:
+                  theme.navigationBarTheme.indicatorColor ??
+                  colorScheme.primary.withValues(alpha: 0.15),
+              height: 74,
+              onDestinationSelected: (index) {
+                if (_currentIndex == index) {
+                  _navigatorKeys[index].currentState!.popUntil(
+                    (route) => route.isFirst,
+                  );
+                } else {
+                  setState(() => _currentIndex = index);
+                  _persistCurrentIndex();
+                }
+              },
+              destinations: const [
+                NavigationDestination(
+                  icon: Icon(Icons.home_outlined),
+                  selectedIcon: Icon(Icons.home),
+                  label: 'Home',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.explore_outlined),
+                  selectedIcon: Icon(Icons.explore),
+                  label: 'Study',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.local_library_outlined),
+                  selectedIcon: Icon(Icons.local_library),
+                  label: 'Library',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.download_for_offline_outlined),
+                  selectedIcon: Icon(Icons.download_for_offline),
+                  label: 'Downloads',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.person_outline_rounded),
+                  selectedIcon: Icon(Icons.person_rounded),
+                  label: 'Profile',
+                ),
+              ],
             ),
           ],
         ),
@@ -200,6 +210,127 @@ class _MainNavigationState extends State<MainNavigation> {
       onGenerateRoute: (routeSettings) {
         return MaterialPageRoute(builder: (context) => rootPage);
       },
+    );
+  }
+}
+
+class _GlobalHymnMiniPlayer extends ConsumerWidget {
+  final AudioState audioState;
+
+  const _GlobalHymnMiniPlayer({required this.audioState});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final hymn = audioState.currentHymn;
+    if (hymn == null) return const SizedBox.shrink();
+
+    final hasDuration = audioState.duration.inMilliseconds > 0;
+    final progress = hasDuration
+        ? (audioState.position.inMilliseconds /
+                  audioState.duration.inMilliseconds)
+              .clamp(0.0, 1.0)
+              .toDouble()
+        : 0.0;
+
+    return SafeArea(
+      top: false,
+      bottom: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: colorScheme.surface.withValues(alpha: 0.96),
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(
+              color: colorScheme.outlineVariant.withValues(alpha: 0.35),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.16),
+                blurRadius: 18,
+                offset: const Offset(0, 8),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(22),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                LinearProgressIndicator(
+                  value: progress,
+                  minHeight: 3,
+                  backgroundColor: colorScheme.surfaceContainerHighest,
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 9, 8, 9),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(14),
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFF082A5C), Color(0xFF1552A6)],
+                          ),
+                        ),
+                        child: const Icon(
+                          Icons.music_note_rounded,
+                          color: Colors.white,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              hymn.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            Text(
+                              'Hymns • #${hymn.id}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton.filled(
+                        tooltip: audioState.isPlaying ? 'Pause' : 'Play',
+                        onPressed: () =>
+                            ref.read(audioProvider.notifier).togglePlay(),
+                        icon: Icon(
+                          audioState.isPlaying
+                              ? Icons.pause_rounded
+                              : Icons.play_arrow_rounded,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Stop hymn',
+                        onPressed: () =>
+                            ref.read(audioProvider.notifier).stop(),
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

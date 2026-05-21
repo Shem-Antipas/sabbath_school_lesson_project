@@ -1,31 +1,186 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:hive_flutter/hive_flutter.dart';
+import 'package:intl/intl.dart';
 
+import '../models/book_meta.dart';
+import '../models/lesson.dart';
 import '../models/quarterly.dart';
 import '../providers/data_providers.dart';
+import 'alive_in_jesus_reader_screen.dart';
 import 'alive_in_jesus_screen.dart';
 import 'bible_screen.dart';
+import 'devotional_daily_list_screen.dart';
 import 'devotionals_library_screen.dart';
 import 'egw_library_screen.dart';
+import 'egw_toc_screen.dart';
 import 'hymnal_screen.dart';
 import 'lesson_list_screen.dart';
 import 'mission_quarterly_library_screen.dart';
 
-class StudyScreen extends ConsumerWidget {
+final _monthlyGuidedBooksProvider =
+    FutureProvider<List<_MonthlyBookRecommendation>>((ref) async {
+      final now = DateTime.now();
+      final recommendations = <_MonthlyBookRecommendation>[];
+
+      try {
+        final egwBox = await Hive.openBox('devotionals_cache');
+        final raw = egwBox.get('egw_library_books_en_v1');
+        final decoded = _decodeCachedList(raw);
+        final egwBooks = decoded
+            .whereType<Map>()
+            .map((item) {
+              final data = Map<String, dynamic>.from(item);
+              final code = (data['code'] ?? '').toString();
+              return BookMeta(
+                id: (data['book_id'] ?? data['id'] ?? '').toString(),
+                title: (data['title'] ?? 'EGW Book').toString(),
+                author: 'Ellen G. White',
+                coverImage: 'assets/Images/egw/$code.jpg',
+                filePath: '',
+                tags: [if (code.isNotEmpty) code],
+              );
+            })
+            .where((book) => book.id.isNotEmpty && book.title.trim().isNotEmpty)
+            .toList();
+
+        if (egwBooks.isNotEmpty) {
+          final first = egwBooks[(now.month - 1) % egwBooks.length];
+          recommendations.add(
+            _MonthlyBookRecommendation.egw(
+              title: first.title,
+              subtitle: 'Monthly EGW reading path',
+              coverAsset: first.coverImage,
+              book: first,
+            ),
+          );
+          if (egwBooks.length > 1) {
+            final second = egwBooks[(now.month + 4) % egwBooks.length];
+            recommendations.add(
+              _MonthlyBookRecommendation.egw(
+                title: second.title,
+                subtitle: 'Companion Spirit of Prophecy reading',
+                coverAsset: second.coverImage,
+                book: second,
+              ),
+            );
+          }
+        }
+      } catch (_) {
+        // Recommendations should never block the Study tab.
+      }
+
+      try {
+        final devotionalBox = await Hive.openBox('library_list_box');
+        final raw = devotionalBox.get('cached_devotional_books_list');
+        final decoded = _decodeCachedList(raw);
+        final devotionalBooks = decoded
+            .whereType<Map>()
+            .map((item) {
+              final data = Map<String, dynamic>.from(item);
+              final code = (data['code'] ?? '').toString();
+              return _CachedDevotionalBook(
+                id: (data['id'] ?? data['book_id'] ?? '').toString(),
+                title: (data['title'] ?? 'Devotional').toString(),
+                code: code,
+                coverAsset: _devotionalCoverAsset(code),
+              );
+            })
+            .where((book) => book.id.isNotEmpty && book.title.trim().isNotEmpty)
+            .toList();
+
+        if (devotionalBooks.isNotEmpty) {
+          final selected =
+              devotionalBooks[(now.month + 1) % devotionalBooks.length];
+          recommendations.add(
+            _MonthlyBookRecommendation.devotional(
+              title: selected.title,
+              subtitle: DateFormat('MMMM').format(now),
+              coverAsset: selected.coverAsset,
+              book: selected,
+              monthIndex: now.month,
+              monthName: DateFormat('MMMM').format(now),
+            ),
+          );
+        }
+      } catch (_) {
+        // Keep the section graceful if the devotional cache is unavailable.
+      }
+
+      return recommendations.take(4).toList();
+    });
+
+List<dynamic> _decodeCachedList(dynamic raw) {
+  if (raw is List) return raw;
+  if (raw is String && raw.trim().isNotEmpty) {
+    final decoded = jsonDecode(raw);
+    if (decoded is List) return decoded;
+  }
+  return const [];
+}
+
+String _devotionalCoverAsset(String code) {
+  const aliases = {
+    'CTR': 'CTr.jpg',
+    'MAR': 'Mar.jpg',
+    'RR': 'RRe.jpg',
+    'RRE': 'RRe.jpg',
+    'SDG': 'SD.jpg',
+    'JNAN': 'JNN.jpg',
+  };
+  final normalized = code.trim().toUpperCase();
+  if (normalized.isEmpty) return 'assets/Images/egw.png';
+  return 'assets/Images/egw/${aliases[normalized] ?? '$normalized.jpg'}';
+}
+
+class StudyScreen extends ConsumerStatefulWidget {
   const StudyScreen({super.key});
+
+  @override
+  ConsumerState<StudyScreen> createState() => _StudyScreenState();
+}
+
+class _StudyScreenState extends ConsumerState<StudyScreen> {
+  bool _openingYouthLesson = false;
 
   static Quarterly? _findQuarterly(
     List<Quarterly> quarterlies,
     List<String> keywords,
   ) {
+    Quarterly? bestMatch;
+    var bestScore = 0;
+
     for (final quarterly in quarterlies) {
-      final haystack =
-          '${quarterly.title} ${quarterly.description} ${quarterly.group} ${quarterly.id}'
-              .toLowerCase();
-      if (keywords.any(haystack.contains)) return quarterly;
+      final title = quarterly.title.toLowerCase();
+      final description = quarterly.description.toLowerCase();
+      final group = quarterly.group.toLowerCase();
+      final id = quarterly.id.toLowerCase();
+
+      var score = 0;
+      for (final keyword in keywords.map((k) => k.toLowerCase())) {
+        if (title.contains(keyword)) score += 12;
+        if (id.contains(keyword)) score += 8;
+        if (group.contains(keyword)) score += 4;
+        if (description.contains(keyword)) score += 2;
+      }
+
+      if (keywords.contains('real time') || keywords.contains('realtime')) {
+        if (RegExp(r'(^|[-_/])rtf?($|[-_/])').hasMatch(id)) score += 10;
+      }
+      if (keywords.contains('cornerstone')) {
+        if (RegExp(r'(^|[-_/])c[qc]?($|[-_/])').hasMatch(id)) score += 10;
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestMatch = quarterly;
+      }
     }
-    return null;
+
+    return bestScore > 0 ? bestMatch : null;
   }
 
   static String _quarterlySubtitle(Quarterly? quarterly, String fallback) {
@@ -61,8 +216,109 @@ class StudyScreen extends ConsumerWidget {
     return (sabbathBasedDay / 7).clamp(0.08, 1.0);
   }
 
+  Future<void> _openCurrentYouthPdfLesson(
+    Quarterly? quarterly,
+    String fallbackTitle,
+  ) async {
+    if (quarterly == null) {
+      if (!mounted) return;
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const AliveInJesusScreen()),
+      );
+      return;
+    }
+
+    if (_openingYouthLesson) return;
+    setState(() => _openingYouthLesson = true);
+
+    try {
+      final lessons = await ref.read(lessonListProvider(quarterly.id).future);
+      final matchedLesson =
+          _currentLessonFromDates(lessons) ??
+          (lessons.isNotEmpty ? lessons.first : null);
+
+      if (!mounted) return;
+
+      if (matchedLesson == null) {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => LessonListScreen(
+              quarterlyId: quarterly.id,
+              quarterlyTitle: quarterly.title.trim().isEmpty
+                  ? fallbackTitle
+                  : quarterly.title,
+            ),
+          ),
+        );
+        return;
+      }
+
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => AliveInJesusReaderScreen(
+            lessonId: _lessonOnlyIndex(quarterly, matchedLesson, 0),
+            title: matchedLesson.title.trim().isEmpty
+                ? fallbackTitle
+                : matchedLesson.title,
+          ),
+        ),
+      );
+    } catch (e) {
+      debugPrint('Study youth lesson open failed: $e');
+      if (!mounted) return;
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => LessonListScreen(
+            quarterlyId: quarterly.id,
+            quarterlyTitle: quarterly.title.trim().isEmpty
+                ? fallbackTitle
+                : quarterly.title,
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _openingYouthLesson = false);
+    }
+  }
+
+  Lesson? _currentLessonFromDates(List<Lesson> lessons) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final dateFormat = DateFormat('dd/MM/yyyy');
+
+    for (final lesson in lessons) {
+      try {
+        final start = dateFormat.parse(lesson.startDate);
+        final end = dateFormat.parse(lesson.endDate);
+        if ((today.isAtSameMomentAs(start) || today.isAfter(start)) &&
+            (today.isAtSameMomentAs(end) || today.isBefore(end))) {
+          return lesson;
+        }
+      } catch (_) {
+        // Some PDF-style resources do not include standard day ranges.
+      }
+    }
+    return null;
+  }
+
+  String _lessonOnlyIndex(Quarterly quarterly, Lesson lesson, int index) {
+    final lang = ref.read(languageProvider);
+    final qid = quarterly.id.contains('/')
+        ? quarterly.id.split('/').last
+        : quarterly.id;
+    final rawLessonId = lesson.id.trim().isEmpty ? '${index + 1}' : lesson.id;
+    final lessonId = rawLessonId.contains('/')
+        ? rawLessonId.split('/').last
+        : rawLessonId;
+    return '$lang/$qid/${lessonId.padLeft(2, '0')}';
+  }
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final background = isDark
@@ -75,16 +331,20 @@ class StudyScreen extends ConsumerWidget {
     final activeAdult = adultQuarterlies.isNotEmpty
         ? adultQuarterlies.first
         : null;
+    final combinedQuarterlies = <Quarterly>[
+      ...adultQuarterlies,
+      ...youthQuarterlies,
+    ];
     final activeInverse = _findQuarterly(adultQuarterlies, const [
       'inverse',
       'young adult',
       'invers',
     ]);
-    final cornerstone = _findQuarterly(youthQuarterlies, const [
+    final cornerstone = _findQuarterly(combinedQuarterlies, const [
       'cornerstone',
       'cornerstone connections',
     ]);
-    final realtime = _findQuarterly(youthQuarterlies, const [
+    final realtime = _findQuarterly(combinedQuarterlies, const [
       'real time',
       'real-time',
       'realtime',
@@ -98,6 +358,7 @@ class StudyScreen extends ConsumerWidget {
       activeInverse,
       'InVerse',
     );
+    final monthlyGuidedBooks = ref.watch(_monthlyGuidedBooksProvider);
 
     final journeyCards = [
       _StudyExperience(
@@ -113,14 +374,14 @@ class StudyScreen extends ConsumerWidget {
         gradient: const [Color(0xFF123D64), Color(0xFF42A6B8)],
         destination: activeAdultDestination,
       ),
-      _StudyExperience(
+      const _StudyExperience(
         label: 'Guided Bible Study',
         title: 'Follow Scripture references',
         subtitle: 'Search chapters, compare versions, and study deeply.',
         icon: Icons.auto_stories_rounded,
         imageAsset: 'assets/Images/bible.png',
-        gradient: const [Color(0xFF102A52), Color(0xFF2A66C7)],
-        destination: const BibleScreen(),
+        gradient: [Color(0xFF102A52), Color(0xFF2A66C7)],
+        destination: BibleScreen(),
       ),
       _StudyExperience(
         label: 'InVerse',
@@ -135,14 +396,14 @@ class StudyScreen extends ConsumerWidget {
         gradient: const [Color(0xFF4D2A7A), Color(0xFF4F8BFF)],
         destination: activeInverseDestination,
       ),
-      _StudyExperience(
+      const _StudyExperience(
         label: 'Devotional Experience',
         title: 'Quiet daily reflection',
         subtitle: 'Open a devotional and continue your daily rhythm.',
         icon: Icons.local_florist_rounded,
         imageAsset: 'assets/Images/devotionals/ag_cover.png',
-        gradient: const [Color(0xFF5C2E46), Color(0xFFCE7F5C)],
-        destination: const DevotionalsLibraryScreen(),
+        gradient: [Color(0xFF5C2E46), Color(0xFFCE7F5C)],
+        destination: DevotionalsLibraryScreen(),
       ),
     ];
 
@@ -162,6 +423,8 @@ class StudyScreen extends ConsumerWidget {
           cornerstone,
           'Cornerstone Connections',
         ),
+        onTap: () =>
+            _openCurrentYouthPdfLesson(cornerstone, 'Cornerstone Connections'),
       ),
       _StudyExperience(
         label: 'Youth Lesson',
@@ -175,42 +438,43 @@ class StudyScreen extends ConsumerWidget {
         imageUrl: realtime?.fullCoverUrl ?? '',
         gradient: const [Color(0xFF0F4C5C), Color(0xFF00A896)],
         destination: _quarterlyLessonDestination(realtime, 'Real Time Faith'),
+        onTap: () => _openCurrentYouthPdfLesson(realtime, 'Real Time Faith'),
       ),
-      _StudyExperience(
+      const _StudyExperience(
         label: 'Spirit of Prophecy',
         title: 'EGW Writings',
         subtitle: 'Read, search, and revisit highlights.',
         icon: Icons.library_books_rounded,
         imageAsset: 'assets/Images/egw.png',
-        gradient: const [Color(0xFF49307D), Color(0xFF8D5FE8)],
-        destination: const EGWLibraryScreen(),
+        gradient: [Color(0xFF49307D), Color(0xFF8D5FE8)],
+        destination: EGWLibraryScreen(),
       ),
-      _StudyExperience(
+      const _StudyExperience(
         label: 'Worship',
         title: 'Hymns',
         subtitle: 'Sing, present, and listen to MIDI hymns.',
         icon: Icons.music_note_rounded,
-        imageAsset: 'assets/Images/sermons.png',
-        gradient: const [Color(0xFF7A2E49), Color(0xFFE08A46)],
-        destination: const HymnalScreen(),
+        imageAsset: 'assets/Images/hymns.png',
+        gradient: [Color(0xFF7A2E49), Color(0xFFE08A46)],
+        destination: HymnalScreen(),
       ),
-      _StudyExperience(
+      const _StudyExperience(
         label: 'Global Mission',
         title: 'Mission Stories',
         subtitle: 'Adult, youth, and children mission quarterlies.',
         icon: Icons.public_rounded,
-        imageAsset: 'assets/Images/sermons.png',
-        gradient: const [Color(0xFF0F4C5C), Color(0xFF00A896)],
-        destination: const MissionQuarterlyLibraryScreen(),
+        imageAsset: 'assets/Images/mission-stories.png',
+        gradient: [Color(0xFF0F4C5C), Color(0xFF00A896)],
+        destination: MissionQuarterlyLibraryScreen(),
       ),
-      _StudyExperience(
+      const _StudyExperience(
         label: 'Kids & Youth',
         title: 'Alive in Jesus',
         subtitle: 'Primary, Kindergarten, Beginner, and youth lessons.',
         icon: Icons.child_care_rounded,
-        imageAsset: 'assets/Images/lesson.png',
-        gradient: const [Color(0xFF274060), Color(0xFF78C6A3)],
-        destination: const AliveInJesusScreen(),
+        imageAsset: 'assets/Images/kids-&-youth.png',
+        gradient: [Color(0xFF274060), Color(0xFF78C6A3)],
+        destination: AliveInJesusScreen(),
       ),
     ];
 
@@ -265,18 +529,59 @@ class StudyScreen extends ConsumerWidget {
                 const SizedBox(height: 24),
                 const _SectionTitle(
                   title: 'Guided Paths',
-                  subtitle: 'Intentional ways to engage Scripture and mission.',
+                  subtitle:
+                      'Monthly EGW and devotional recommendations for steady growth.',
                 ),
                 const SizedBox(height: 12),
-                SizedBox(
-                  height: 210,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    physics: const BouncingScrollPhysics(),
-                    itemCount: journeyCards.length,
-                    separatorBuilder: (_, __) => const SizedBox(width: 14),
-                    itemBuilder: (context, index) =>
-                        _HorizontalExperienceCard(data: journeyCards[index]),
+                monthlyGuidedBooks.when(
+                  data: (books) {
+                    if (books.isEmpty) {
+                      return SizedBox(
+                        height: 210,
+                        child: _EmptyMonthlyPathCard(
+                          onOpenLibrary: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const EGWLibraryScreen(),
+                            ),
+                          ),
+                        ),
+                      );
+                    }
+                    return SizedBox(
+                      height: 210,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        physics: const BouncingScrollPhysics(),
+                        itemCount: books.length,
+                        separatorBuilder: (_, __) => const SizedBox(width: 14),
+                        itemBuilder: (context, index) =>
+                            _HorizontalExperienceCard(
+                              data: books[index].toStudyExperience(),
+                            ),
+                      ),
+                    );
+                  },
+                  loading: () => const SizedBox(
+                    height: 210,
+                    child: Row(
+                      children: [
+                        _HorizontalPathSkeleton(),
+                        SizedBox(width: 14),
+                        _HorizontalPathSkeleton(),
+                      ],
+                    ),
+                  ),
+                  error: (_, __) => SizedBox(
+                    height: 210,
+                    child: _EmptyMonthlyPathCard(
+                      onOpenLibrary: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const EGWLibraryScreen(),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 24),
@@ -308,6 +613,7 @@ class _StudyExperience {
   final String imageUrl;
   final List<Color> gradient;
   final Widget destination;
+  final VoidCallback? onTap;
 
   const _StudyExperience({
     required this.label,
@@ -318,7 +624,96 @@ class _StudyExperience {
     this.imageUrl = '',
     required this.gradient,
     required this.destination,
+    this.onTap,
   });
+}
+
+class _CachedDevotionalBook {
+  final String id;
+  final String title;
+  final String code;
+  final String coverAsset;
+
+  const _CachedDevotionalBook({
+    required this.id,
+    required this.title,
+    required this.code,
+    required this.coverAsset,
+  });
+}
+
+class _MonthlyBookRecommendation {
+  final String label;
+  final String title;
+  final String subtitle;
+  final String coverAsset;
+  final IconData icon;
+  final List<Color> gradient;
+  final Widget destination;
+
+  const _MonthlyBookRecommendation._({
+    required this.label,
+    required this.title,
+    required this.subtitle,
+    required this.coverAsset,
+    required this.icon,
+    required this.gradient,
+    required this.destination,
+  });
+
+  factory _MonthlyBookRecommendation.egw({
+    required String title,
+    required String subtitle,
+    required String coverAsset,
+    required BookMeta book,
+  }) {
+    return _MonthlyBookRecommendation._(
+      label: 'EGW Monthly Reading',
+      title: title,
+      subtitle: subtitle,
+      coverAsset: coverAsset,
+      icon: Icons.library_books_rounded,
+      gradient: const [Color(0xFF3B2C24), Color(0xFF9D7049)],
+      destination: EGWTableOfContentsScreen(bookMeta: book),
+    );
+  }
+
+  factory _MonthlyBookRecommendation.devotional({
+    required String title,
+    required String subtitle,
+    required String coverAsset,
+    required _CachedDevotionalBook book,
+    required int monthIndex,
+    required String monthName,
+  }) {
+    return _MonthlyBookRecommendation._(
+      label: 'Devotional This Month',
+      title: title,
+      subtitle: subtitle,
+      coverAsset: coverAsset,
+      icon: Icons.local_florist_rounded,
+      gradient: const [Color(0xFF5C2E46), Color(0xFFCE7F5C)],
+      destination: DevotionalDailyListScreen(
+        bookId: book.id,
+        bookTitle: book.title,
+        coverImagePath: coverAsset,
+        monthIndex: monthIndex,
+        monthName: monthName,
+      ),
+    );
+  }
+
+  _StudyExperience toStudyExperience() {
+    return _StudyExperience(
+      label: label,
+      title: title,
+      subtitle: subtitle,
+      icon: icon,
+      imageAsset: coverAsset,
+      gradient: gradient,
+      destination: destination,
+    );
+  }
 }
 
 class _AmbientHeader extends StatelessWidget {
@@ -424,6 +819,7 @@ class _ExperienceHero extends StatelessWidget {
   Widget build(BuildContext context) {
     return _OpenResourceInk(
       destination: data.destination,
+      onTap: data.onTap,
       borderRadius: 32,
       child: Container(
         height: 252,
@@ -518,10 +914,14 @@ class _ExperienceHero extends StatelessWidget {
                         ),
                         const SizedBox(width: 12),
                         FilledButton(
-                          onPressed: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(builder: (_) => data.destination),
-                          ),
+                          onPressed:
+                              data.onTap ??
+                              () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => data.destination,
+                                ),
+                              ),
                           style: FilledButton.styleFrom(
                             backgroundColor: Colors.white,
                             foregroundColor: const Color(0xFF102A52),
@@ -652,6 +1052,7 @@ class _HorizontalExperienceCard extends StatelessWidget {
       width: 230,
       child: _OpenResourceInk(
         destination: data.destination,
+        onTap: data.onTap,
         borderRadius: 28,
         child: ClipRRect(
           borderRadius: BorderRadius.circular(28),
@@ -720,6 +1121,7 @@ class _RecommendationTile extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
     return _OpenResourceInk(
       destination: data.destination,
+      onTap: data.onTap,
       borderRadius: 24,
       child: Container(
         padding: const EdgeInsets.all(14),
@@ -734,14 +1136,34 @@ class _RecommendationTile extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Container(
-              width: 58,
-              height: 58,
-              decoration: BoxDecoration(
-                gradient: LinearGradient(colors: data.gradient),
-                borderRadius: BorderRadius.circular(20),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(20),
+              child: SizedBox(
+                width: 58,
+                height: 58,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    _StudyActionCoverImage(
+                      imageAsset: data.imageAsset,
+                      imageUrl: data.imageUrl,
+                      icon: data.icon,
+                    ),
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            data.gradient.first.withValues(alpha: 0.08),
+                            data.gradient.last.withValues(alpha: 0.46),
+                          ],
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              child: Icon(data.icon, color: Colors.white, size: 28),
             ),
             const SizedBox(width: 14),
             Expanded(
@@ -785,6 +1207,122 @@ class _RecommendationTile extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _HorizontalPathSkeleton extends StatelessWidget {
+  const _HorizontalPathSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final base = isDark
+        ? Colors.white.withValues(alpha: 0.08)
+        : Colors.black.withValues(alpha: 0.06);
+    final glow = isDark
+        ? Colors.white.withValues(alpha: 0.13)
+        : Colors.black.withValues(alpha: 0.09);
+
+    return Container(
+      width: 230,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: isDark
+            ? Colors.white.withValues(alpha: 0.06)
+            : Colors.white.withValues(alpha: 0.9),
+        borderRadius: BorderRadius.circular(28),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 46,
+            height: 46,
+            decoration: BoxDecoration(
+              color: glow,
+              borderRadius: BorderRadius.circular(16),
+            ),
+          ),
+          const Spacer(),
+          Container(
+            height: 10,
+            width: 94,
+            decoration: BoxDecoration(
+              color: glow,
+              borderRadius: BorderRadius.circular(999),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            height: 16,
+            width: double.infinity,
+            decoration: BoxDecoration(
+              color: base,
+              borderRadius: BorderRadius.circular(999),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Container(
+            height: 16,
+            width: 150,
+            decoration: BoxDecoration(
+              color: base,
+              borderRadius: BorderRadius.circular(999),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EmptyMonthlyPathCard extends StatelessWidget {
+  final VoidCallback onOpenLibrary;
+
+  const _EmptyMonthlyPathCard({required this.onOpenLibrary});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: isDark
+            ? Colors.white.withValues(alpha: 0.07)
+            : Colors.white.withValues(alpha: 0.92),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(
+          color: theme.colorScheme.primary.withValues(alpha: 0.12),
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 54,
+            height: 54,
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFF102A52), Color(0xFF46C7E8)],
+              ),
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: const Icon(Icons.auto_awesome_rounded, color: Colors.white),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Text(
+              'Open EGW or Devotionals once to seed your monthly path.',
+              style: GoogleFonts.poppins(
+                fontWeight: FontWeight.w700,
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.76),
+              ),
+            ),
+          ),
+          TextButton(onPressed: onOpenLibrary, child: const Text('Open')),
+        ],
       ),
     );
   }
@@ -902,11 +1440,13 @@ class _OpenResourceInk extends StatefulWidget {
   final Widget child;
   final Widget destination;
   final double borderRadius;
+  final VoidCallback? onTap;
 
   const _OpenResourceInk({
     required this.child,
     required this.destination,
     required this.borderRadius,
+    this.onTap,
   });
 
   @override
@@ -930,6 +1470,10 @@ class _OpenResourceInkState extends State<_OpenResourceInk> {
           onTapCancel: () => setState(() => _pressed = false),
           onTapUp: (_) => setState(() => _pressed = false),
           onTap: () {
+            if (widget.onTap != null) {
+              widget.onTap!();
+              return;
+            }
             Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => widget.destination),

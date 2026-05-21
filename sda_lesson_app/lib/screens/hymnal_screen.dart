@@ -140,7 +140,7 @@ class HymnalScreen extends ConsumerWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final dialogBg = isDark ? const Color(0xFF1E1E1E) : Colors.white;
     final textColor = isDark ? Colors.white : Colors.black;
-    final displayColor = isDark ? Colors.white : const Color(0xFF7D2D3B);
+    final displayColor = isDark ? Colors.white : const Color(0xFF082A5C);
     final btnBg = isDark ? Colors.grey[800] : Colors.grey[200];
 
     showDialog(
@@ -199,7 +199,7 @@ class HymnalScreen extends ConsumerWidget {
                             style: ElevatedButton.styleFrom(
                               padding: EdgeInsets.zero,
                               backgroundColor: isGoBtn
-                                  ? const Color(0xFF7D2D3B)
+                                  ? const Color(0xFF082A5C)
                                   : btnBg,
                               foregroundColor: isGoBtn
                                   ? Colors.white
@@ -298,7 +298,7 @@ class HymnalScreen extends ConsumerWidget {
     final backgroundColor = isDark
         ? const Color(0xFF121212)
         : const Color(0xFFF7F4F2);
-    const brandColor = Color(0xFF7D2D3B);
+    const brandColor = Color(0xFF082A5C);
     const appBarTextColor = Colors.white;
 
     return Scaffold(
@@ -381,7 +381,7 @@ class HymnalScreen extends ConsumerWidget {
                               ? Icons.radio_button_checked
                               : Icons.radio_button_unchecked,
                           color: isSelected
-                              ? const Color(0xFF7D2D3B)
+                              ? const Color(0xFF082A5C)
                               : Colors.grey,
                           size: 22,
                         ),
@@ -413,7 +413,6 @@ class HymnalScreen extends ConsumerWidget {
             if (sortMode == 'Topics' && currentLanguage == HymnLanguage.english)
               _buildEnglishTopicScroller(ref, isDark, hymns),
             Expanded(child: _buildMainList(context, ref, hymns, isDark)),
-            _buildMiniPlayer(ref, isDark),
           ],
         ),
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -429,7 +428,7 @@ class HymnalScreen extends ConsumerWidget {
     bool isDark,
   ) {
     return Container(
-      color: const Color(0xFF7D2D3B),
+      color: const Color(0xFF082A5C),
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       child: Row(
         children: [
@@ -530,12 +529,12 @@ class HymnalScreen extends ConsumerWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
           decoration: BoxDecoration(
             color: isSelected
-                ? const Color(0xFF7D2D3B)
+                ? const Color(0xFF082A5C)
                 : (isDark ? const Color(0xFF252525) : Colors.white),
             borderRadius: BorderRadius.circular(999),
             border: Border.all(
               color: isSelected
-                  ? const Color(0xFF7D2D3B)
+                  ? const Color(0xFF082A5C)
                   : (isDark ? Colors.white10 : Colors.black12),
             ),
           ),
@@ -653,7 +652,7 @@ class HymnalScreen extends ConsumerWidget {
     final cardBg = isDark ? const Color(0xFF1E1E1E) : Colors.white;
     final textColor = isDark ? Colors.white : Colors.black;
     final avatarBg = isDark ? Colors.grey[800] : const Color(0xFFF7F4F2);
-    final numberColor = isDark ? Colors.white : const Color(0xFF7D2D3B);
+    final numberColor = isDark ? Colors.white : const Color(0xFF082A5C);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -725,89 +724,6 @@ class HymnalScreen extends ConsumerWidget {
       ),
     );
   }
-
-  Widget _buildMiniPlayer(WidgetRef ref, bool isDark) {
-    final audio = ref.watch(audioProvider);
-    if (audio.currentHymn == null) return const SizedBox.shrink();
-
-    final progress = audio.duration.inSeconds > 0
-        ? audio.position.inSeconds / audio.duration.inSeconds
-        : 0.0;
-
-    final playerBg = isDark ? const Color(0xFF2C2C2C) : Colors.white;
-    final textColor = isDark ? Colors.white : Colors.black;
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-      decoration: BoxDecoration(
-        color: playerBg,
-        border: Border(
-          top: BorderSide(
-            color: isDark ? Colors.white10 : Colors.black12,
-            width: 0.5,
-          ),
-        ),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          LinearProgressIndicator(
-            value: progress,
-            backgroundColor: isDark ? Colors.grey[700] : Colors.grey[200],
-            valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF7D2D3B)),
-            minHeight: 2,
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      "#${audio.currentHymn!.id}",
-                      style: const TextStyle(fontSize: 10, color: Colors.grey),
-                    ),
-                    Text(
-                      audio.currentHymn!.title,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                        color: textColor,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-              IconButton(
-                icon: Icon(
-                  audio.isPlaying
-                      ? Icons.pause_circle_filled
-                      : Icons.play_circle_filled,
-                ),
-                iconSize: 40,
-                color: isDark ? Colors.white : const Color(0xFF333333),
-                onPressed: () async {
-                  await ref.read(audioProvider.notifier).togglePlay();
-                },
-              ),
-              IconButton(
-                icon: const Icon(Icons.close),
-                iconSize: 24,
-                color: Colors.grey,
-                tooltip: "Stop & Close",
-                onPressed: () async {
-                  ref.read(audioProvider.notifier).stop();
-                },
-              ),
-            ],
-          ),
-          SizedBox(height: MediaQuery.of(ref.context).padding.bottom),
-        ],
-      ),
-    );
-  }
 }
 
 class _StickyTopicHeaderDelegate extends SliverPersistentHeaderDelegate {
@@ -831,7 +747,7 @@ class _StickyTopicHeaderDelegate extends SliverPersistentHeaderDelegate {
         style: TextStyle(
           fontSize: 13,
           fontWeight: FontWeight.w900,
-          color: isDark ? Colors.white70 : const Color(0xFF7D2D3B),
+          color: isDark ? Colors.white70 : const Color(0xFF082A5C),
           letterSpacing: 1.1,
         ),
       ),

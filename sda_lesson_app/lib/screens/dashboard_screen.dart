@@ -143,7 +143,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   DateTime _now = DateTime.now();
   Timer? _clockTicker;
   Timer? _heroAutoTimer;
-  int _heroFeatureCount = 0;
   late final ScrollController _dashboardScrollController = ScrollController(
     keepScrollOffset: false,
   );
@@ -956,17 +955,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             controller: _dashboardScrollController,
             physics: const BouncingScrollPhysics(),
             slivers: [
-              SliverToBoxAdapter(
-                child: SafeArea(
-                  bottom: false,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 22, 20, 0),
-                    child: _buildPremiumGreetingHeader(context),
-                  ),
-                ),
-              ),
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(20, 26, 20, 120),
+                padding: const EdgeInsets.fromLTRB(20, 136, 20, 120),
                 sliver: SliverList(
                   delegate: SliverChildListDelegate([
                     _buildHeroStudySection(
@@ -1021,15 +1011,55 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             ],
           ),
           Positioned(
-            left: 18,
-            right: 18,
-            bottom: 14,
-            child: SafeArea(
-              top: false,
-              child: _buildMiniAudioPlayer(context, dailyHymnAsync, audioState),
+            left: 0,
+            right: 0,
+            top: 0,
+            child: _buildPinnedDashboardHeader(context, backgroundColor),
+          ),
+          if (audioState.currentHymn == null)
+            Positioned(
+              left: 18,
+              right: 18,
+              bottom: 14,
+              child: SafeArea(
+                top: false,
+                child: _buildMiniAudioPlayer(
+                  context,
+                  dailyHymnAsync,
+                  audioState,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPinnedDashboardHeader(BuildContext context, Color background) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: background.withValues(alpha: isDark ? 0.88 : 0.92),
+            border: Border(
+              bottom: BorderSide(
+                color: theme.colorScheme.outlineVariant.withValues(
+                  alpha: isDark ? 0.12 : 0.36,
+                ),
+              ),
             ),
           ),
-        ],
+          child: SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
+              child: _buildPremiumGreetingHeader(context),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -1103,33 +1133,137 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     AsyncValue<List<Quarterly>> adultAsync,
     AsyncValue<List<Quarterly>> youthAsync,
   ) {
-    final heroItems = <Quarterly>[
-      ...?adultAsync.valueOrNull,
-      ...?youthAsync.valueOrNull,
-    ];
+    final adultItems = adultAsync.valueOrNull ?? const <Quarterly>[];
+    final youthItems = youthAsync.valueOrNull ?? const <Quarterly>[];
 
-    final uniqueHeroItems = <String, Quarterly>{};
-    for (final item in heroItems) {
-      uniqueHeroItems[item.id] = item;
-    }
-
-    if (uniqueHeroItems.isNotEmpty) {
-      return _buildHeroLessonSlider(context, uniqueHeroItems.values.toList());
+    if (adultItems.isNotEmpty || youthItems.isNotEmpty) {
+      return _buildHeroLessonSlider(context, adultItems, youthItems);
     }
 
     if (adultAsync.isLoading || youthAsync.isLoading) {
       return _buildHeroSkeleton(context);
     }
 
-    return _buildHeroError(context);
+    return _buildHeroLessonSlider(
+      context,
+      adultItems,
+      youthItems,
+      offlineFallback: adultItems.isEmpty && youthItems.isEmpty,
+    );
+  }
+
+  void _showNetworkRequiredSheet(BuildContext context, String resourceTitle) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
+    showModalBottomSheet(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      backgroundColor: isDark ? const Color(0xFF101722) : Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
+      ),
+      builder: (sheetContext) {
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(24, 8, 24, 28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF0D3166), Color(0xFF46C7E8)],
+                  ),
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFF0D3166).withValues(alpha: 0.24),
+                      blurRadius: 24,
+                      offset: const Offset(0, 12),
+                    ),
+                  ],
+                ),
+                child: const Icon(
+                  Icons.wifi_off_rounded,
+                  color: Colors.white,
+                  size: 28,
+                ),
+              ),
+              const SizedBox(height: 18),
+              Text(
+                '$resourceTitle needs a connection',
+                style: GoogleFonts.poppins(
+                  fontSize: 21,
+                  height: 1.15,
+                  fontWeight: FontWeight.w800,
+                  color: theme.colorScheme.onSurface,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'This lesson is not available offline yet. Connect to the internet and try again so Advent Study Hub can load the current resource instead of guessing.',
+                style: GoogleFonts.poppins(
+                  fontSize: 13.5,
+                  height: 1.45,
+                  color: theme.colorScheme.onSurface.withValues(alpha: 0.68),
+                ),
+              ),
+              const SizedBox(height: 22),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.pop(sheetContext),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                      ),
+                      child: const Text('Not now'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: () => Navigator.pop(sheetContext),
+                      icon: const Icon(Icons.refresh_rounded),
+                      label: const Text('Try again'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF0D3166),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
   }
 
   Widget _buildHeroLessonSlider(
     BuildContext context,
-    List<dynamic> quarterlies,
-  ) {
-    final features = _heroStudyFeatures(context, quarterlies);
-    _syncHeroAutoSlide(features.length);
+    List<dynamic> adultQuarterlies,
+    List<dynamic> youthQuarterlies, {
+    bool offlineFallback = false,
+  }) {
+    final features = _heroStudyFeatures(
+      context,
+      adultQuarterlies,
+      youthQuarterlies,
+    );
+    _syncHeroAutoSlide(offlineFallback ? 0 : features.length);
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
       duration: const Duration(milliseconds: 620),
@@ -1165,19 +1299,24 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
   List<_HeroStudyFeature> _heroStudyFeatures(
     BuildContext context,
-    List<dynamic> quarterlies,
+    List<dynamic> adultQuarterlies,
+    List<dynamic> youthQuarterlies,
   ) {
-    final adult = quarterlies.isNotEmpty ? quarterlies.first : null;
-    final inverse = _findQuarterly(quarterlies, const [
+    final adult = adultQuarterlies.isNotEmpty ? adultQuarterlies.first : null;
+    final combinedQuarterlies = <dynamic>[
+      ...adultQuarterlies,
+      ...youthQuarterlies,
+    ];
+    final inverse = _findQuarterly(adultQuarterlies, const [
       'inverse',
       'invers',
       'young adult',
     ]);
-    final cornerstone = _findQuarterly(quarterlies, const [
+    final cornerstone = _findQuarterly(combinedQuarterlies, const [
       'cornerstone',
       'cornerstone connections',
     ]);
-    final realtime = _findQuarterly(quarterlies, const [
+    final realtime = _findQuarterly(combinedQuarterlies, const [
       'real time',
       'real-time',
       'realtime',
@@ -1191,14 +1330,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         subtitle: 'Deepen your connection with God through daily study.',
         cta: 'Continue Adult',
         imageUrl: _quarterlyCover(adult),
+        imageAsset: 'assets/Images/lesson.png',
         fallbackIcon: Icons.menu_book_rounded,
         gradient: const [Color(0xFF12385C), Color(0xFF45A8B8)],
         progress: progress,
         onTap: adult == null
-            ? () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const HomeScreen()),
-              )
+            ? () => _showNetworkRequiredSheet(context, 'Adult Lesson')
             : () => _handleIntelligentLessonNavigation(context, adult),
       ),
       _HeroStudyFeature(
@@ -1207,14 +1344,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         subtitle: 'A reflective study path for young adults.',
         cta: 'Open InVerse',
         imageUrl: _quarterlyCover(inverse),
+        imageAsset: 'assets/Images/lesson.png',
         fallbackIcon: Icons.auto_awesome_rounded,
         gradient: const [Color(0xFF4D2A7A), Color(0xFF4F8BFF)],
         progress: progress,
         onTap: inverse == null
-            ? () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const HomeScreen()),
-              )
+            ? () => _showNetworkRequiredSheet(context, 'InVerse Lesson')
             : () => _handleIntelligentLessonNavigation(context, inverse),
       ),
       _HeroStudyFeature(
@@ -1223,14 +1358,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         subtitle: 'Youth lessons for thoughtful Bible engagement.',
         cta: 'Study Cornerstone',
         imageUrl: _quarterlyCover(cornerstone),
+        imageAsset: 'assets/Images/kids-&-youth.png',
         fallbackIcon: Icons.foundation_rounded,
         gradient: const [Color(0xFF743B32), Color(0xFFE19B4D)],
         progress: progress,
         onTap: cornerstone == null
-            ? () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const AliveInJesusScreen()),
-              )
+            ? () => _showNetworkRequiredSheet(context, 'Cornerstone')
             : () => _handleYouthPdfLessonNavigation(context, cornerstone),
       ),
       _HeroStudyFeature(
@@ -1239,14 +1372,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         subtitle: 'Practical faith conversations for today.',
         cta: 'Open Real Time',
         imageUrl: _quarterlyCover(realtime),
+        imageAsset: 'assets/Images/kids-&-youth.png',
         fallbackIcon: Icons.bolt_rounded,
         gradient: const [Color(0xFF0F4C5C), Color(0xFF00A896)],
         progress: progress,
         onTap: realtime == null
-            ? () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const AliveInJesusScreen()),
-              )
+            ? () => _showNetworkRequiredSheet(context, 'Real Time Faith')
             : () => _handleYouthPdfLessonNavigation(context, realtime),
       ),
     ];
@@ -1321,22 +1452,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }
 
   void _syncHeroAutoSlide(int count) {
-    if (_heroFeatureCount == count && _heroAutoTimer != null) return;
-
     _heroAutoTimer?.cancel();
-    _heroFeatureCount = count;
-    if (count <= 1) return;
-
-    _heroAutoTimer = Timer.periodic(const Duration(seconds: 7), (_) {
-      if (!mounted || !_heroPageController.hasClients) return;
-      final current = (_heroPageController.page ?? 0).round();
-      final next = (current + 1) % _heroFeatureCount;
-      _heroPageController.animateToPage(
-        next,
-        duration: const Duration(milliseconds: 650),
-        curve: Curves.easeOutCubic,
-      );
-    });
+    _heroAutoTimer = null;
   }
 
   double _currentLessonWeekProgress() {
@@ -1367,13 +1484,39 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }
 
   dynamic _findQuarterly(List<dynamic> quarterlies, List<String> keywords) {
+    dynamic bestMatch;
+    var bestScore = 0;
+
     for (final quarterly in quarterlies) {
-      final haystack =
-          '${_quarterlyTitle(quarterly, '')} ${_quarterlyDescription(quarterly)} ${_quarterlyId(quarterly)} ${_quarterlyGroup(quarterly)}'
-              .toLowerCase();
-      if (keywords.any(haystack.contains)) return quarterly;
+      final title = _quarterlyTitle(quarterly, '').toLowerCase();
+      final description = _quarterlyDescription(quarterly).toLowerCase();
+      final id = _quarterlyId(quarterly).toLowerCase();
+      final group = _quarterlyGroup(quarterly).toLowerCase();
+
+      var score = 0;
+      for (final keyword in keywords.map((k) => k.toLowerCase())) {
+        if (title.contains(keyword)) score += 12;
+        if (id.contains(keyword)) score += 8;
+        if (group.contains(keyword)) score += 4;
+        if (description.contains(keyword)) score += 2;
+      }
+
+      // Short ids such as "rtf" are useful, but they must not beat a clear
+      // title match for another youth resource.
+      if (keywords.contains('real time') || keywords.contains('realtime')) {
+        if (RegExp(r'(^|[-_/])rtf?($|[-_/])').hasMatch(id)) score += 10;
+      }
+      if (keywords.contains('cornerstone')) {
+        if (RegExp(r'(^|[-_/])c[qc]?($|[-_/])').hasMatch(id)) score += 10;
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestMatch = quarterly;
+      }
     }
-    return null;
+
+    return bestScore > 0 ? bestMatch : null;
   }
 
   String _quarterlyTitle(dynamic quarterly, String fallback) {
@@ -1449,6 +1592,21 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 borderRadius: BorderRadius.circular(34),
                 fit: BoxFit.cover,
                 alignment: Alignment.center,
+              )
+            else if (feature.imageAsset.isNotEmpty)
+              Image.asset(
+                feature.imageAsset,
+                fit: BoxFit.cover,
+                alignment: Alignment.center,
+                errorBuilder: (_, __, ___) => DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: feature.gradient,
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                  ),
+                ),
               )
             else
               DecoratedBox(
@@ -2107,7 +2265,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       _ExploreData(
         'Hymns',
         Icons.music_note_rounded,
-        'assets/Images/sermons.png',
+        'assets/Images/hymns.png',
         const [Color(0xFF76313A), Color(0xFFD99045)],
         const HymnalScreen(),
       ),
@@ -2121,14 +2279,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       _ExploreData(
         'Mission Stories',
         Icons.public_rounded,
-        'assets/Images/sermons.png',
+        'assets/Images/mission-stories.png',
         const [Color(0xFF0F4C5C), Color(0xFF00A896)],
         const MissionQuarterlyLibraryScreen(),
       ),
       _ExploreData(
         'Kids & Youth',
         Icons.child_care_rounded,
-        'assets/Images/lesson.png',
+        'assets/Images/kids-&-youth.png',
         const [Color(0xFF274060), Color(0xFF78C6A3)],
         const AliveInJesusScreen(),
       ),
@@ -2244,6 +2402,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         ? (audioState.position.inMilliseconds /
                   audioState.duration.inMilliseconds)
               .clamp(0.0, 1.0)
+              .toDouble()
         : 0.0;
 
     Future<void> playTarget() async {
@@ -3372,6 +3531,7 @@ class _HeroStudyFeature {
   final String subtitle;
   final String cta;
   final String imageUrl;
+  final String imageAsset;
   final IconData fallbackIcon;
   final List<Color> gradient;
   final double progress;
@@ -3383,6 +3543,7 @@ class _HeroStudyFeature {
     required this.subtitle,
     required this.cta,
     required this.imageUrl,
+    this.imageAsset = '',
     required this.fallbackIcon,
     required this.gradient,
     required this.progress,

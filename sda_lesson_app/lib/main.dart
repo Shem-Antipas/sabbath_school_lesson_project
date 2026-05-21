@@ -41,8 +41,8 @@ void main() async {
     // 2. Initialize Audio Background
     debugPrint("🎵 Initializing Audio Background...");
     await JustAudioBackground.init(
-      androidNotificationChannelId: 'com.ryanheise.bg_demo.channel.audio',
-      androidNotificationChannelName: 'Audio Playback',
+      androidNotificationChannelId: 'adventist.study.hub.audio.playback',
+      androidNotificationChannelName: 'Hymn Playback',
       androidNotificationOngoing: true,
     );
     debugPrint("✅ Audio Background Initialized");

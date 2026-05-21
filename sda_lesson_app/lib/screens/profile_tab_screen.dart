@@ -2,8 +2,9 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-import 'login_screen.dart';
+import '../theme/app_theme.dart';
 import 'donate_screen.dart';
+import 'login_screen.dart';
 import 'profile_screen.dart';
 
 class ProfileTabScreen extends StatelessWidget {
@@ -24,106 +25,86 @@ class ProfileTabScreen extends StatelessWidget {
 
         final theme = Theme.of(context);
         final isDark = theme.brightness == Brightness.dark;
+        final background = isDark
+            ? AppTokens.brandNavy
+            : const Color(0xFFF5F8FE);
+        final surface = isDark ? AppTokens.brandSurfaceDark : Colors.white;
+
         return Scaffold(
-          backgroundColor: isDark
-              ? const Color(0xFF07111F)
-              : const Color(0xFFF5F7FC),
+          backgroundColor: background,
           body: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const SizedBox(height: 28),
-                  Text(
-                    'Profile',
-                    style: GoogleFonts.poppins(
-                      fontSize: 32,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Sign in to sync highlights, notes, and study progress across devices.',
-                    style: GoogleFonts.poppins(
-                      fontSize: 14,
-                      height: 1.45,
-                      color: theme.colorScheme.onSurface.withValues(
-                        alpha: 0.64,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 28),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(24),
+            child: Stack(
+              children: [
+                Positioned(
+                  top: -90,
+                  right: -70,
+                  child: Container(
+                    width: 220,
+                    height: 220,
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(30),
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF123D64), Color(0xFF43A6B4)],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
+                      shape: BoxShape.circle,
+                      color: AppTokens.brandBlue.withValues(alpha: 0.12),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SizedBox(height: 28),
+                      Text(
+                        'Profile',
+                        style: GoogleFonts.poppins(
+                          fontSize: 34,
+                          fontWeight: FontWeight.w900,
+                          color: theme.colorScheme.onSurface,
+                        ),
                       ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(
-                            0xFF43A6B4,
-                          ).withValues(alpha: 0.22),
-                          blurRadius: 34,
-                          offset: const Offset(0, 18),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Icon(
-                          Icons.cloud_done_rounded,
-                          color: Colors.white,
-                          size: 36,
-                        ),
-                        const SizedBox(height: 24),
-                        Text(
-                          'Your study space',
-                          style: GoogleFonts.poppins(
-                            color: Colors.white,
-                            fontSize: 24,
-                            fontWeight: FontWeight.w800,
+                      const SizedBox(height: 8),
+                      Text(
+                        'Sign in to sync highlights, notes, and study progress across devices.',
+                        style: GoogleFonts.poppins(
+                          fontSize: 14,
+                          height: 1.45,
+                          color: theme.colorScheme.onSurface.withValues(
+                            alpha: 0.64,
                           ),
                         ),
-                        const SizedBox(height: 8),
-                        Text(
-                          'Keep your spiritual reading journey close, even when you switch devices.',
-                          style: GoogleFonts.poppins(
-                            color: Colors.white.withValues(alpha: 0.78),
-                            height: 1.45,
+                      ),
+                      const SizedBox(height: 28),
+                      _StudySpaceCard(theme: theme),
+                      const SizedBox(height: 18),
+                      _SupportMinistryCard(surface: surface, isDark: isDark),
+                      const Spacer(),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 58,
+                        child: FilledButton.icon(
+                          onPressed: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const LoginScreen(),
+                              ),
+                            );
+                          },
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppTokens.brandBlue,
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(20),
+                            ),
                           ),
+                          icon: const Icon(Icons.login_rounded),
+                          label: const Text('Sign In'),
                         ),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(height: 24),
+                    ],
                   ),
-                  const SizedBox(height: 18),
-                  _SupportMinistryCard(isDark: isDark),
-                  const Spacer(),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 56,
-                    child: FilledButton.icon(
-                      onPressed: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => const LoginScreen(),
-                          ),
-                        );
-                      },
-                      icon: const Icon(Icons.login_rounded),
-                      label: const Text('Sign In'),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         );
@@ -132,10 +113,75 @@ class ProfileTabScreen extends StatelessWidget {
   }
 }
 
+class _StudySpaceCard extends StatelessWidget {
+  final ThemeData theme;
+
+  const _StudySpaceCard({required this.theme});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(30),
+        gradient: const LinearGradient(
+          colors: [AppTokens.brandBlue, AppTokens.accentCyan],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: AppTokens.accentCyan.withValues(alpha: 0.22),
+            blurRadius: 34,
+            offset: const Offset(0, 18),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 58,
+            height: 58,
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: const Icon(
+              Icons.cloud_done_rounded,
+              color: Colors.white,
+              size: 32,
+            ),
+          ),
+          const SizedBox(height: 24),
+          Text(
+            'Your study space',
+            style: GoogleFonts.poppins(
+              color: Colors.white,
+              fontSize: 24,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Keep your spiritual reading journey close, even when you switch devices.',
+            style: GoogleFonts.poppins(
+              color: Colors.white.withValues(alpha: 0.80),
+              height: 1.45,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _SupportMinistryCard extends StatelessWidget {
+  final Color surface;
   final bool isDark;
 
-  const _SupportMinistryCard({required this.isDark});
+  const _SupportMinistryCard({required this.surface, required this.isDark});
 
   @override
   Widget build(BuildContext context) {
@@ -154,13 +200,18 @@ class _SupportMinistryCard extends StatelessWidget {
           width: double.infinity,
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
-            color: isDark
-                ? Colors.white.withValues(alpha: 0.07)
-                : Colors.white.withValues(alpha: 0.92),
+            color: surface.withValues(alpha: isDark ? 0.82 : 0.96),
             borderRadius: BorderRadius.circular(26),
             border: Border.all(
               color: theme.colorScheme.primary.withValues(alpha: 0.16),
             ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isDark ? 0.24 : 0.06),
+                blurRadius: 24,
+                offset: const Offset(0, 14),
+              ),
+            ],
           ),
           child: Row(
             children: [

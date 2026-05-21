@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:audioplayers/audioplayers.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:flutter/material.dart'; // Required for debugPrint
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -338,7 +338,8 @@ class AudioNotifier extends StateNotifier<AudioState> {
       if (mounted) state = state.copyWith(duration: d);
     });
     _player.onPlayerStateChanged.listen((s) {
-      if (mounted) state = state.copyWith(isPlaying: s == PlayerState.playing);
+      if (!mounted) return;
+      state = state.copyWith(isPlaying: s == PlayerState.playing);
     });
     _player.onPlayerComplete.listen((_) {
       if (mounted) {
@@ -543,12 +544,12 @@ class AudioNotifier extends StateNotifier<AudioState> {
         return false;
       }
 
-      // 5. Clean Path for AudioPlayer (Remove 'assets/' prefix if present)
+      // 5. Play using audioplayers because it handles the bundled MIDI assets
+      // reliably on Android devices. Some media-session backends do not support
+      // .mid files, which caused hymns to stop playing.
       if (fullPath.startsWith('assets/')) {
-        fullPath = fullPath.substring(7);
+        fullPath = fullPath.substring('assets/'.length);
       }
-
-      // 6. Play
       await _player.stop();
       await _player.play(AssetSource(fullPath));
 

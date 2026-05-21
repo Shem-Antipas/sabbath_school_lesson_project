@@ -8,6 +8,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'all_highlights_screen.dart';
 import 'donate_screen.dart';
+import '../theme/app_theme.dart';
+import '../widgets/connection_error_card.dart';
 
 class ProfileScreen extends StatefulWidget {
   final bool showCloseButton;
@@ -127,23 +129,59 @@ class _ProfileScreenState extends State<ProfileScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      backgroundColor: Colors.transparent,
       showDragHandle: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       builder: (context) {
+        final theme = Theme.of(context);
+        final isDark = theme.brightness == Brightness.dark;
         final bottom = MediaQuery.of(context).viewInsets.bottom;
-        return Padding(
-          padding: EdgeInsets.fromLTRB(24, 8, 24, bottom + 24),
+        return Container(
+          margin: const EdgeInsets.all(10),
+          padding: EdgeInsets.fromLTRB(22, 8, 22, bottom + 22),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF151922) : Colors.white,
+            borderRadius: BorderRadius.circular(30),
+            border: Border.all(
+              color: theme.colorScheme.primary.withValues(alpha: 0.12),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.12),
+                blurRadius: 34,
+                offset: const Offset(0, 18),
+              ),
+            ],
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Center(
+                child: Container(
+                  width: 46,
+                  height: 5,
+                  margin: const EdgeInsets.only(bottom: 18),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.onSurface.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                ),
+              ),
               Text(
-                'Edit display name',
-                style: Theme.of(
-                  context,
-                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                'Edit your name',
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'This name appears in your profile and greeting.',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
               const SizedBox(height: 16),
               TextField(
@@ -165,13 +203,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
               const SizedBox(height: 18),
               SizedBox(
                 width: double.infinity,
-                height: 50,
-                child: FilledButton(
+                height: 52,
+                child: FilledButton.icon(
                   onPressed: () {
                     Navigator.pop(context);
                     _updateName(controller.text);
                   },
-                  child: const Text('Save changes'),
+                  icon: const Icon(Icons.check_rounded),
+                  label: const Text('Save changes'),
                 ),
               ),
             ],
@@ -193,25 +232,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _signOut() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showModernActionDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Sign out?'),
-        content: const Text(
+      title: 'Sign out?',
+      message:
           'Your local downloads stay on this device. Synced highlights remain available when you sign in again.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton.tonalIcon(
-            onPressed: () => Navigator.pop(context, true),
-            icon: const Icon(Icons.logout_rounded),
-            label: const Text('Sign out'),
-          ),
-        ],
-      ),
+      icon: Icons.logout_rounded,
+      type: ModernFeedbackType.warning,
+      primaryLabel: 'Sign out',
+      secondaryLabel: 'Stay signed in',
+      primaryValue: true,
+      secondaryValue: false,
+      destructive: true,
     );
 
     if (confirmed != true) return;
@@ -226,17 +258,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _nameController.clear();
       });
     }
-    ScaffoldMessenger.of(
+    showModernSnack(
       context,
-    ).showSnackBar(const SnackBar(content: Text('Signed out successfully.')));
+      'Signed out successfully.',
+      type: ModernFeedbackType.success,
+    );
   }
 
   void _showSnack(String message, {bool success = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: success ? Colors.green : Colors.redAccent,
-      ),
+    showModernSnack(
+      context,
+      message,
+      type: success ? ModernFeedbackType.success : ModernFeedbackType.error,
     );
   }
 
@@ -265,16 +298,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
-    final surface = isDark ? const Color(0xFF181B22) : Colors.white;
     final muted = theme.textTheme.bodyMedium?.color?.withValues(alpha: 0.68);
 
     return Scaffold(
-      backgroundColor: isDark
-          ? const Color(0xFF101216)
-          : const Color(0xFFF7F8FC),
+      backgroundColor: isDark ? AppTokens.brandNavy : const Color(0xFFF7F8FC),
       appBar: AppBar(
         centerTitle: true,
         title: const Text('My Profile'),
+        backgroundColor: isDark
+            ? AppTokens.brandSurfaceDark
+            : AppTokens.brandBlue,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        surfaceTintColor: Colors.transparent,
         leading: widget.showCloseButton
             ? IconButton(
                 icon: const Icon(Icons.close_rounded),
@@ -287,20 +323,35 @@ class _ProfileScreenState extends State<ProfileScreen> {
           : Stack(
               children: [
                 ListView(
-                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 96),
                   children: [
                     Container(
-                      padding: const EdgeInsets.all(22),
+                      padding: const EdgeInsets.all(24),
                       decoration: BoxDecoration(
-                        color: surface,
-                        borderRadius: BorderRadius.circular(28),
+                        borderRadius: BorderRadius.circular(32),
+                        gradient: LinearGradient(
+                          colors: isDark
+                              ? [
+                                  const Color(0xFF142033),
+                                  const Color(0xFF0B2F66),
+                                ]
+                              : [
+                                  const Color(0xFFFFFFFF),
+                                  const Color(0xFFEAF1FF),
+                                ],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        border: Border.all(
+                          color: colorScheme.primary.withValues(alpha: 0.14),
+                        ),
                         boxShadow: [
                           BoxShadow(
-                            color: Colors.black.withValues(
-                              alpha: isDark ? 0.18 : 0.06,
+                            color: colorScheme.primary.withValues(
+                              alpha: isDark ? 0.22 : 0.10,
                             ),
-                            blurRadius: 22,
-                            offset: const Offset(0, 10),
+                            blurRadius: 34,
+                            offset: const Offset(0, 18),
                           ),
                         ],
                       ),
@@ -311,7 +362,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             children: [
                               CircleAvatar(
                                 radius: 52,
-                                backgroundColor: colorScheme.primary.withValues(
+                                backgroundColor: Colors.white.withValues(
                                   alpha: 0.14,
                                 ),
                                 backgroundImage: _avatarImage,
@@ -322,7 +373,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                         style: TextStyle(
                                           fontSize: 34,
                                           fontWeight: FontWeight.w900,
-                                          color: colorScheme.primary,
+                                          color: isDark
+                                              ? Colors.white
+                                              : colorScheme.primary,
                                         ),
                                       )
                                     : null,
@@ -382,6 +435,44 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             user.email ?? 'No email address',
                             style: theme.textTheme.bodyLarge?.copyWith(
                               color: muted,
+                            ),
+                          ),
+                          const SizedBox(height: 18),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? Colors.white.withValues(alpha: 0.08)
+                                  : colorScheme.primary.withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(18),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  Icons.auto_awesome_rounded,
+                                  size: 18,
+                                  color: isDark
+                                      ? const Color(0xFFB9D9FF)
+                                      : colorScheme.primary,
+                                ),
+                                const SizedBox(width: 8),
+                                Flexible(
+                                  child: Text(
+                                    'Growing daily in faith.',
+                                    textAlign: TextAlign.center,
+                                    style: theme.textTheme.labelLarge?.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                      color: isDark
+                                          ? const Color(0xFFDBEAFE)
+                                          : colorScheme.primary,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ],
@@ -446,19 +537,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       trailing: null,
                     ),
                     const SizedBox(height: 24),
-                    SizedBox(
-                      height: 54,
-                      child: FilledButton.icon(
-                        onPressed: _signOut,
-                        style: FilledButton.styleFrom(
-                          backgroundColor: Colors.redAccent,
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(18),
-                          ),
-                        ),
-                        icon: const Icon(Icons.logout_rounded),
-                        label: const Text('Sign Out'),
+                    _SignOutCard(onTap: _signOut),
+                    const SizedBox(height: 10),
+                    Text(
+                      'Downloads remain on this device. Synced highlights will be restored when you sign in again.',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
                       ),
                     ),
                   ],
@@ -501,26 +586,51 @@ class _ProfileInfoCard extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(26),
         child: Ink(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(17),
           decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF181B22) : Colors.white,
-            borderRadius: BorderRadius.circular(22),
+            gradient: LinearGradient(
+              colors: isDark
+                  ? [
+                      Colors.white.withValues(alpha: 0.075),
+                      Colors.white.withValues(alpha: 0.035),
+                    ]
+                  : [Colors.white, const Color(0xFFF4F7FF)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(26),
             border: Border.all(
-              color: colorScheme.outlineVariant.withValues(
-                alpha: isDark ? 0.22 : 0.5,
+              color: colorScheme.primary.withValues(
+                alpha: isDark ? 0.12 : 0.10,
               ),
             ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isDark ? 0.20 : 0.055),
+                blurRadius: 24,
+                offset: const Offset(0, 14),
+              ),
+            ],
           ),
           child: Row(
             children: [
               Container(
-                width: 44,
-                height: 44,
+                width: 50,
+                height: 50,
                 decoration: BoxDecoration(
-                  color: colorScheme.primary.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(15),
+                  gradient: LinearGradient(
+                    colors: [
+                      colorScheme.primary.withValues(alpha: 0.22),
+                      AppTokens.accentCyan.withValues(
+                        alpha: isDark ? 0.16 : 0.10,
+                      ),
+                    ],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(18),
                 ),
                 child: Icon(icon, color: colorScheme.primary),
               ),
@@ -555,6 +665,50 @@ class _ProfileInfoCard extends StatelessWidget {
                   color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
                 ),
               ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SignOutCard extends StatelessWidget {
+  final VoidCallback onTap;
+
+  const _SignOutCard({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final danger = isDark ? const Color(0xFFFFB4AB) : const Color(0xFFB42318);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(24),
+        child: Ink(
+          height: 58,
+          decoration: BoxDecoration(
+            color: isDark
+                ? danger.withValues(alpha: 0.12)
+                : const Color(0xFFFFEDEA),
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: danger.withValues(alpha: 0.22)),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.logout_rounded, color: danger),
+              const SizedBox(width: 10),
+              Text(
+                'Sign Out',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: danger,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
             ],
           ),
         ),

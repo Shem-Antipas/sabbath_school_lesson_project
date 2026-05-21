@@ -4,6 +4,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import '../providers/data_providers.dart';
 import 'alive_in_jesus_reader_screen.dart';
 import '../models/lesson.dart';
+import '../services/pdf_lesson_cache_service.dart';
 import '../widgets/skeleton_loader.dart';
 
 class AliveInJesusDetailScreen extends ConsumerStatefulWidget {
@@ -954,58 +955,11 @@ class _AliveInJesusDetailScreenState
       delegate: SliverChildBuilderDelegate((context, index) {
         final item = items[index];
 
-        return Column(
-          children: [
-            ListTile(
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 20,
-                vertical: 8,
-              ),
-              leading: CircleAvatar(
-                backgroundColor: isDark ? Colors.white10 : Colors.grey[200],
-                child: Text(
-                  "${index + 1}",
-                  style: TextStyle(
-                    color: isDark ? Colors.white : Colors.black,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-              title: Text(
-                item.title,
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
-                ),
-              ),
-              subtitle: item.date.isNotEmpty
-                  ? Text(
-                      item.date,
-                      style: TextStyle(
-                        color: isDark ? Colors.grey[400] : Colors.grey,
-                      ),
-                    )
-                  : null,
-              trailing: Icon(
-                Icons.chevron_right,
-                size: 20,
-                color: isDark ? Colors.grey[400] : Colors.grey,
-              ),
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => AliveInJesusReaderScreen(
-                      lessonId: normalizedQuarterlyId,
-                      title: item.title,
-                      pdfUrl: item.url,
-                    ),
-                  ),
-                );
-              },
-            ),
-            const Divider(height: 1, indent: 70),
-          ],
+        return _PdfResourceTile(
+          item: item,
+          index: index,
+          normalizedQuarterlyId: normalizedQuarterlyId,
+          isDark: isDark,
         );
       }, childCount: items.length),
     );
@@ -1271,4 +1225,130 @@ class _PdfResource {
     required this.url,
     required this.date,
   });
+}
+
+class _PdfResourceTile extends StatefulWidget {
+  final _PdfResource item;
+  final int index;
+  final String normalizedQuarterlyId;
+  final bool isDark;
+
+  const _PdfResourceTile({
+    required this.item,
+    required this.index,
+    required this.normalizedQuarterlyId,
+    required this.isDark,
+  });
+
+  @override
+  State<_PdfResourceTile> createState() => _PdfResourceTileState();
+}
+
+class _PdfResourceTileState extends State<_PdfResourceTile> {
+  static const PdfLessonCacheService _cacheService = PdfLessonCacheService();
+  bool _isCached = false;
+  bool _isDownloading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkAndPrefetch();
+  }
+
+  Future<void> _checkAndPrefetch() async {
+    try {
+      final cached = await _cacheService.isCached(widget.item.url);
+      if (!mounted) return;
+      setState(() => _isCached = cached);
+      if (!cached) await _prefetchIfNeeded();
+    } catch (_) {
+      // Prefetch is opportunistic. Opening the reader still handles retry.
+    }
+  }
+
+  Future<void> _prefetchIfNeeded() async {
+    if (_isCached || _isDownloading) return;
+    setState(() => _isDownloading = true);
+    try {
+      await _cacheService.getCachedOrDownload(widget.item.url);
+      if (!mounted) return;
+      setState(() {
+        _isCached = true;
+        _isDownloading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _isDownloading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final mutedColor = widget.isDark ? Colors.grey[400] : Colors.grey;
+
+    return Column(
+      children: [
+        ListTile(
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 20,
+            vertical: 8,
+          ),
+          leading: CircleAvatar(
+            backgroundColor: widget.isDark ? Colors.white10 : Colors.grey[200],
+            child: Text(
+              "${widget.index + 1}",
+              style: TextStyle(
+                color: widget.isDark ? Colors.white : Colors.black,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+          title: Text(
+            widget.item.title,
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+          ),
+          subtitle: widget.item.date.isNotEmpty
+              ? Text(widget.item.date, style: TextStyle(color: mutedColor))
+              : null,
+          trailing: _buildTrailing(colorScheme, mutedColor),
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => AliveInJesusReaderScreen(
+                  lessonId: widget.normalizedQuarterlyId,
+                  title: widget.item.title,
+                  pdfUrl: widget.item.url,
+                ),
+              ),
+            );
+          },
+        ),
+        Divider(
+          height: 1,
+          indent: 70,
+          color: colorScheme.outlineVariant.withValues(alpha: 0.6),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTrailing(ColorScheme colorScheme, Color? mutedColor) {
+    if (_isDownloading) {
+      return SizedBox(
+        width: 20,
+        height: 20,
+        child: CircularProgressIndicator(
+          strokeWidth: 2,
+          color: colorScheme.primary,
+        ),
+      );
+    }
+    if (_isCached) {
+      return Icon(Icons.offline_pin_rounded, color: colorScheme.primary);
+    }
+    return Icon(Icons.chevron_right, size: 20, color: mutedColor);
+  }
 }

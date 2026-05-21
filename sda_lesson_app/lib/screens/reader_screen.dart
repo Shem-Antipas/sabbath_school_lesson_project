@@ -1087,8 +1087,25 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     return '01';
   }
 
-  String _weekdayLabelForIndex(int index) {
-    const labels = <String>[
+  bool _isInverseLesson() {
+    final haystack = '${widget.lessonIndex} ${widget.lessonTitle}'
+        .toLowerCase();
+    return haystack.contains('inverse') ||
+        haystack.contains('invers') ||
+        haystack.contains('young adult') ||
+        RegExp(r'(^|[-_/])cq($|[-_/])').hasMatch(haystack) ||
+        haystack.contains('-iv') ||
+        haystack.contains('-inv') ||
+        haystack.contains('invq') ||
+        haystack.contains('ivq');
+  }
+
+  bool _looksLikeInverseDays(List<reader.Day> days) {
+    return days.any((day) => _inverseDayPriority(day.title) < 50);
+  }
+
+  String _weekdayLabelForIndex(int index, {bool startsOnSunday = false}) {
+    const sabbathFirstLabels = <String>[
       'Sabbath Afternoon',
       'Sunday',
       'Monday',
@@ -1097,8 +1114,93 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       'Thursday',
       'Friday',
     ];
+    const sundayFirstLabels = <String>[
+      'Sunday',
+      'Monday',
+      'Tuesday',
+      'Wednesday',
+      'Thursday',
+      'Friday',
+      'Sabbath',
+    ];
+    final labels = startsOnSunday ? sundayFirstLabels : sabbathFirstLabels;
     if (index >= 0 && index < labels.length) return labels[index];
     return 'Day ${index + 1}';
+  }
+
+  DateTime? _parseLessonDate(String rawDate) {
+    final cleaned = _stripWeekdayPrefix(
+      rawDate,
+    ).replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (cleaned.isEmpty) return null;
+
+    final isoParsed = DateTime.tryParse(cleaned);
+    if (isoParsed != null) return isoParsed;
+
+    const patterns = <String>[
+      'dd/MM/yyyy',
+      'd/MM/yyyy',
+      'dd/M/yyyy',
+      'd/M/yyyy',
+      'yyyy-MM-dd',
+      'MMMM d, yyyy',
+      'MMM d, yyyy',
+      'd MMMM yyyy',
+      'd MMM yyyy',
+    ];
+
+    for (final pattern in patterns) {
+      try {
+        return DateFormat(pattern).parseStrict(cleaned);
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  String _weekdayLabelForDate(DateTime date, {bool inverse = false}) {
+    if (inverse && date.weekday == DateTime.saturday) {
+      return 'Sabbath';
+    }
+    return DateFormat('EEEE').format(date);
+  }
+
+  String? _inverseWeekdayLabelForTitle(String title) {
+    if (!_isInverseLesson()) return null;
+    final t = title.trim().toLowerCase();
+    if (t.isEmpty) return null;
+    if (t.contains('intro') || t.contains('introduction')) return 'Sunday';
+    if (t.contains('ingest')) return 'Monday';
+    if (t.contains('interpret')) return 'Tuesday';
+    if (t.contains('inspect')) return 'Wednesday';
+    if (t.contains('invite')) return 'Thursday';
+    if (t.contains('insight')) return 'Friday';
+    if (t.contains('inquire')) return 'Sabbath';
+    return null;
+  }
+
+  int _inverseDayPriority(String title) {
+    final t = title.trim().toLowerCase();
+    if (t.isEmpty) return 99;
+    if (t.contains('intro') || t.contains('introduction')) return 0;
+    if (t.contains('ingest')) return 1;
+    if (t.contains('interpret')) return 2;
+    if (t.contains('inspect')) return 3;
+    if (t.contains('invite')) return 4;
+    if (t.contains('insight')) return 5;
+    if (t.contains('inquire')) return 6;
+    return 99;
+  }
+
+  String _stripWeekdayPrefix(String rawDate) {
+    return rawDate
+        .replaceFirst(
+          RegExp(
+            r'^\s*(sabbath\s+afternoon|sabbath|saturday|sunday|monday|tuesday|wednesday|thursday|friday)\s*[-–—•,]?\s*',
+            caseSensitive: false,
+          ),
+          '',
+        )
+        .trim();
   }
 
   String _buildDayMetaText(reader.Day day, int index, int totalDays) {
@@ -1112,7 +1214,19 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     if (!isWeeklyLesson) return rawDate;
     if (index >= 7) return '';
 
-    final dayLabel = _weekdayLabelForIndex(index);
+    if (_isInverseLesson()) {
+      final dateOnly = _stripWeekdayPrefix(rawDate);
+      final parsedDate = _parseLessonDate(rawDate);
+      final dayLabel = parsedDate != null
+          ? _weekdayLabelForDate(parsedDate, inverse: true)
+          : (_inverseWeekdayLabelForTitle(title) ??
+                _weekdayLabelForIndex(index, startsOnSunday: true));
+      return dateOnly.isEmpty ? dayLabel : '$dayLabel • $dateOnly';
+    }
+
+    final dayLabel =
+        _inverseWeekdayLabelForTitle(title) ??
+        _weekdayLabelForIndex(index, startsOnSunday: _isInverseLesson());
     if (rawDate.isEmpty) return dayLabel;
 
     final lowerDate = rawDate.toLowerCase();
@@ -1146,7 +1260,19 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
           lower.contains('tuesday') ||
           lower.contains('wednesday') ||
           lower.contains('thursday') ||
-          lower.contains('friday');
+          lower.contains('friday') ||
+          lower.contains('saturday');
+    }
+
+    final inverseDayLabel = _inverseWeekdayLabelForTitle(dayTitle ?? '');
+    if (_isInverseLesson()) {
+      final dateOnly = _stripWeekdayPrefix(normalized);
+      final parsedDate = _parseLessonDate(normalized);
+      final dayLabel = parsedDate != null
+          ? _weekdayLabelForDate(parsedDate, inverse: true)
+          : (inverseDayLabel ??
+                _weekdayLabelForIndex(activeIndex, startsOnSunday: true));
+      return dateOnly.isEmpty ? dayLabel : '$dayLabel • $dateOnly';
     }
 
     final base = _buildDayMetaText(
@@ -1177,7 +1303,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     final weekdayIndex = parsed.weekday == DateTime.saturday
         ? 0
         : (parsed.weekday % 7);
-    final dayName = _weekdayLabelForIndex(weekdayIndex);
+    final dayName = _isInverseLesson()
+        ? DateFormat('EEEE').format(parsed)
+        : _weekdayLabelForIndex(weekdayIndex);
     return '$dayName • $normalized';
   }
 
@@ -1214,6 +1342,32 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       } else {
         mainDays.add(day);
       }
+    }
+
+    final inverseLike = _isInverseLesson() || _looksLikeInverseDays(mainDays);
+    if (inverseLike) {
+      final originalOrder = <reader.Day, int>{};
+      for (var i = 0; i < mainDays.length; i++) {
+        originalOrder[mainDays[i]] = i;
+      }
+      mainDays.sort((a, b) {
+        final aDate = _parseLessonDate(a.date);
+        final bDate = _parseLessonDate(b.date);
+        if (aDate != null && bDate != null) {
+          final byDate = aDate.compareTo(bDate);
+          if (byDate != 0) return byDate;
+        } else if (aDate != null) {
+          return -1;
+        } else if (bDate != null) {
+          return 1;
+        }
+
+        final byInverseDay = _inverseDayPriority(
+          a.title,
+        ).compareTo(_inverseDayPriority(b.title));
+        if (byInverseDay != 0) return byInverseDay;
+        return (originalOrder[a] ?? 0).compareTo(originalOrder[b] ?? 0);
+      });
     }
 
     supplementaryDays.sort((a, b) {
@@ -2583,7 +2737,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                           ),
                         ),
                         title: Text(
-                          'Talking Points Outline',
+                          'Original Layout',
                           style: TextStyle(color: textColor),
                         ),
                         onTap: () {
@@ -2594,7 +2748,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                               builder: (context) => OriginalLessonLayoutScreen(
                                 parentLessonIndex: parentLessonIndex,
                                 lessonTitle: widget.lessonTitle,
-                                initialTabTitle: 'Talking Points Outline',
+                                initialTabTitle: widget.lessonTitle,
                               ),
                             ),
                           );
@@ -2619,7 +2773,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                         ),
                       ),
                       title: Text(
-                        'Talking Points Outline',
+                        'Original Layout',
                         style: TextStyle(color: textColor),
                       ),
                       onTap: () {
@@ -2630,7 +2784,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                             builder: (context) => OriginalLessonLayoutScreen(
                               parentLessonIndex: parentLessonIndex,
                               lessonTitle: widget.lessonTitle,
-                              initialTabTitle: 'Talking Points Outline',
+                              initialTabTitle: widget.lessonTitle,
                             ),
                           ),
                         );
