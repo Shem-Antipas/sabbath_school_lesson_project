@@ -16,6 +16,7 @@ import '../services/daily_verse_service.dart';
 import '../services/greeting_service.dart';
 import '../services/notification_service.dart';
 import '../providers/data_providers.dart';
+import '../providers/app_refresh_providers.dart';
 import '../providers/hymnal_provider.dart';
 import '../models/book_meta.dart';
 import '../models/quarterly.dart';
@@ -37,6 +38,7 @@ import 'alive_in_jesus_reader_screen.dart';
 import 'mission_quarterly_library_screen.dart';
 import 'downloads_screen.dart';
 import '../providers/theme_provider.dart';
+import '../utils/egw_cover_resolver.dart';
 import '../widgets/app_ui.dart';
 
 // --- WIDGETS ---
@@ -61,6 +63,8 @@ class _ContinueReadingSnapshot {
 final _continueReadingProvider = FutureProvider<_ContinueReadingSnapshot?>((
   ref,
 ) async {
+  ref.watch(readingActivityProvider);
+
   final prefs = await SharedPreferences.getInstance();
   final cacheBox = await Hive.openBox('devotionals_cache');
   final raw = cacheBox.get('egw_library_books_en_v1');
@@ -84,7 +88,7 @@ final _continueReadingProvider = FutureProvider<_ContinueReadingSnapshot?>((
           id: id,
           title: (json['title'] ?? 'EGW Book').toString(),
           author: 'Ellen G. White',
-          coverImage: 'assets/Images/egw/$code.jpg',
+          coverImage: EgwCoverResolver.resolve(bookId: id, code: code),
           filePath: '',
           tags: [code],
         );
@@ -991,7 +995,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     asyncQuarterlies.when(
                       data: (quarterlies) => _buildTodayStudyCard(
                         context,
-                        quarterlies.isNotEmpty ? quarterlies.first : null,
+                        _findStandardAdultQuarterly(quarterlies),
                       ),
                       loading: () => _buildTodayStudyCard(context, null),
                       error: (_, __) => _buildTodayStudyCard(context, null),
@@ -1302,7 +1306,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     List<dynamic> adultQuarterlies,
     List<dynamic> youthQuarterlies,
   ) {
-    final adult = adultQuarterlies.isNotEmpty ? adultQuarterlies.first : null;
+    final adult = _findStandardAdultQuarterly(adultQuarterlies);
     final combinedQuarterlies = <dynamic>[
       ...adultQuarterlies,
       ...youthQuarterlies,
@@ -1328,7 +1332,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         label: 'Adult Lesson',
         title: _quarterlyTitle(adult, 'Growing in a Relationship with God'),
         subtitle: 'Deepen your connection with God through daily study.',
-        cta: 'Continue Adult',
+        cta: 'Continue Lesson',
         imageUrl: _quarterlyCover(adult),
         imageAsset: 'assets/Images/lesson.png',
         fallbackIcon: Icons.menu_book_rounded,
@@ -1345,7 +1349,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         cta: 'Open InVerse',
         imageUrl: _quarterlyCover(inverse),
         imageAsset: 'assets/Images/lesson.png',
-        fallbackIcon: Icons.auto_awesome_rounded,
+        fallbackIcon: Icons.menu_book_rounded,
         gradient: const [Color(0xFF4D2A7A), Color(0xFF4F8BFF)],
         progress: progress,
         onTap: inverse == null
@@ -1509,6 +1513,58 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       if (keywords.contains('cornerstone')) {
         if (RegExp(r'(^|[-_/])c[qc]?($|[-_/])').hasMatch(id)) score += 10;
       }
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestMatch = quarterly;
+      }
+    }
+
+    return bestScore > 0 ? bestMatch : null;
+  }
+
+  dynamic _findStandardAdultQuarterly(List<dynamic> quarterlies) {
+    dynamic bestMatch;
+    var bestScore = 0;
+
+    for (final quarterly in quarterlies) {
+      final title = _quarterlyTitle(quarterly, '').toLowerCase();
+      final description = _quarterlyDescription(quarterly).toLowerCase();
+      final id = _quarterlyId(quarterly).toLowerCase();
+      final group = _quarterlyGroup(quarterly).toLowerCase();
+      final haystack = '$id $title $description $group';
+
+      final isYouthOrChild =
+          haystack.contains('alive in jesus') ||
+          haystack.contains('aij') ||
+          haystack.contains('junior') ||
+          haystack.contains('powerpoint') ||
+          haystack.contains('primary') ||
+          haystack.contains('kindergarten') ||
+          haystack.contains('beginner') ||
+          haystack.contains('baby') ||
+          haystack.contains('babies') ||
+          haystack.contains('cornerstone') ||
+          haystack.contains('real time') ||
+          haystack.contains('real-time') ||
+          haystack.contains('realtime') ||
+          RegExp(r'(^|[-_/])(pr|kd|bg|bb|pp|jr|cc|rtf?)($|[-_/])').hasMatch(id);
+      if (isYouthOrChild) continue;
+
+      final isNonStandardAdult =
+          haystack.contains('easy reading') ||
+          haystack.contains('inverse') ||
+          haystack.contains('young adult') ||
+          RegExp(r'(^|[-_/])(cq|inv)($|[-_/])').hasMatch(id);
+      if (isNonStandardAdult) continue;
+
+      var score = 1;
+      if (title.contains('standard adult')) score += 12;
+      if (title.contains('adult')) score += 8;
+      if (group.contains('standard')) score += 8;
+      if (group.contains('adult')) score += 6;
+      if (RegExp(r'^\d{4}-\d{2}$').hasMatch(id.split('/').last)) score += 10;
+      if (id.contains('ss')) score += 2;
 
       if (score > bestScore) {
         bestScore = score;

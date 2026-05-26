@@ -8,6 +8,7 @@ import '../models/book_meta.dart';
 import '../services/bible_api_service.dart';
 import '../services/egw_api_service.dart';
 import '../services/highlight_sync_service.dart';
+import '../utils/egw_cover_resolver.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/skeleton_loader.dart';
 import 'bible_reader_screen.dart';
@@ -112,7 +113,7 @@ class _AllHighlightsScreenState extends State<AllHighlightsScreen> {
           id: id,
           title: (item['title'] ?? 'EGW Book').toString(),
           author: 'Ellen G. White',
-          coverImage: 'assets/Images/egw/$code.jpg',
+          coverImage: EgwCoverResolver.resolve(bookId: id, code: code),
           filePath: '',
           tags: [code],
         );
@@ -454,7 +455,7 @@ class _AllHighlightsScreenState extends State<AllHighlightsScreen> {
           id: id,
           title: (json['title'] ?? 'EGW Book').toString(),
           author: 'Ellen G. White',
-          coverImage: 'assets/Images/egw/$code.jpg',
+          coverImage: EgwCoverResolver.resolve(bookId: id, code: code),
           filePath: '',
           tags: [code],
         );

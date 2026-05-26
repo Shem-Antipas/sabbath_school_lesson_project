@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'all_highlights_screen.dart';
 import 'donate_screen.dart';
+import '../services/sync_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/connection_error_card.dart';
 
@@ -231,6 +232,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  Future<void> _sendPasswordResetEmail() async {
+    final email = _currentUser?.email?.trim();
+    if (email == null || email.isEmpty) {
+      _showSnack('No email address is linked to this account.');
+      return;
+    }
+
+    try {
+      await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
+      if (mounted) {
+        _showSnack('Password reset link sent to $email.', success: true);
+      }
+    } catch (e) {
+      if (mounted) _showSnack('Could not send password reset link: $e');
+    }
+  }
+
   Future<void> _signOut() async {
     final confirmed = await showModernActionDialog<bool>(
       context: context,
@@ -247,6 +265,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
 
     if (confirmed != true) return;
+    await SyncService.flushBeforeLogout();
     await FirebaseAuth.instance.signOut();
     if (!mounted) return;
     if (widget.popOnSignOut) {
@@ -303,7 +322,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return Scaffold(
       backgroundColor: isDark ? AppTokens.brandNavy : const Color(0xFFF7F8FC),
       appBar: AppBar(
-        centerTitle: true,
+        centerTitle: false,
         title: const Text('My Profile'),
         backgroundColor: isDark
             ? AppTokens.brandSurfaceDark
@@ -452,14 +471,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Icon(
-                                  Icons.auto_awesome_rounded,
-                                  size: 18,
-                                  color: isDark
-                                      ? const Color(0xFFB9D9FF)
-                                      : colorScheme.primary,
-                                ),
-                                const SizedBox(width: 8),
                                 Flexible(
                                   child: Text(
                                     'Growing daily in faith.',
@@ -480,7 +491,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                     const SizedBox(height: 18),
                     _ProfileInfoCard(
-                      icon: Icons.cloud_done_rounded,
+                      icon: Icons.highlight_alt_rounded,
                       title: 'My highlights',
                       subtitle:
                           'Open your saved highlights from lessons, Bible, EGW books, and devotionals.',
@@ -522,19 +533,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           ? 'Your account email is verified.'
                           : 'Verification keeps your account easier to recover.',
                       trailing: user.emailVerified
-                          ? null
+                          ? const _StatusPill(label: 'Verified')
                           : TextButton(
                               onPressed: _sendVerificationEmail,
                               child: const Text('Send'),
                             ),
+                      onTap: user.emailVerified ? null : _sendVerificationEmail,
                     ),
                     const SizedBox(height: 12),
-                    const _ProfileInfoCard(
+                    _ProfileInfoCard(
                       icon: Icons.security_rounded,
-                      title: 'Account security',
+                      title: 'Security settings',
                       subtitle:
-                          'Use a strong password and keep your email up to date.',
-                      trailing: null,
+                          'Send a password reset link and keep your account protected.',
+                      trailing: const _StatusPill(label: 'Manage'),
+                      onTap: _sendPasswordResetEmail,
                     ),
                     const SizedBox(height: 24),
                     _SignOutCard(onTap: _signOut),

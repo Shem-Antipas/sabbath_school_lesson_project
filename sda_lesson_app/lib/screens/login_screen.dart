@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
+import '../services/sync_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/connection_error_card.dart';
 import 'register_screen.dart';
@@ -29,7 +30,8 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  void _finishLoginSuccess({String message = 'Welcome back!'}) {
+  Future<void> _finishLoginSuccess({String message = 'Welcome back!'}) async {
+    await SyncService.restoreOnLogin();
     if (!mounted) return;
     showModernSnack(context, message, type: ModernFeedbackType.success);
     Navigator.of(context).pop(true);
@@ -48,194 +50,32 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  void _showResetPasswordDialog() {
-    final resetEmailController = TextEditingController(
-      text: _emailController.text.trim(),
-    );
-    String? emailError;
-    bool sending = false;
-
-    final rootContext = context;
-
-    showModalBottomSheet(
+  Future<void> _showResetPasswordDialog() async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final sent = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (sheetContext) {
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            final theme = Theme.of(context);
-            final isDark = theme.brightness == Brightness.dark;
-            final bottom = MediaQuery.of(context).viewInsets.bottom;
-            return Container(
-              margin: const EdgeInsets.all(10),
-              padding: EdgeInsets.fromLTRB(22, 12, 22, bottom + 22),
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF151922) : Colors.white,
-                borderRadius: BorderRadius.circular(30),
-                border: Border.all(
-                  color: theme.colorScheme.primary.withValues(alpha: 0.14),
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.12),
-                    blurRadius: 34,
-                    offset: const Offset(0, 18),
-                  ),
-                ],
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 48,
-                      height: 5,
-                      margin: const EdgeInsets.only(bottom: 18),
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.onSurface.withValues(
-                          alpha: 0.18,
-                        ),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                    ),
-                  ),
-                  Row(
-                    children: [
-                      Container(
-                        width: 54,
-                        height: 54,
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [
-                              theme.colorScheme.primary.withValues(alpha: 0.18),
-                              AppTokens.accentCyan.withValues(alpha: 0.12),
-                            ],
-                          ),
-                          borderRadius: BorderRadius.circular(18),
-                        ),
-                        child: Icon(
-                          Icons.lock_reset_rounded,
-                          color: theme.colorScheme.primary,
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Reset password',
-                              style: theme.textTheme.titleLarge?.copyWith(
-                                fontWeight: FontWeight.w900,
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              'We will email you a secure reset link.',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-                  TextField(
-                    controller: resetEmailController,
-                    keyboardType: TextInputType.emailAddress,
-                    textInputAction: TextInputAction.done,
-                    decoration: InputDecoration(
-                      labelText: 'Email address',
-                      hintText: 'you@example.com',
-                      prefixIcon: const Icon(Icons.mail_outline_rounded),
-                      errorText: emailError,
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: sending
-                              ? null
-                              : () => Navigator.pop(context),
-                          child: const Text('Cancel'),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: FilledButton.icon(
-                          onPressed: sending
-                              ? null
-                              : () async {
-                                  final email = resetEmailController.text
-                                      .trim();
-                                  final isValid = RegExp(
-                                    r'^[^\s@]+@[^\s@]+\.[^\s@]+$',
-                                  ).hasMatch(email);
-                                  if (!isValid) {
-                                    setSheetState(
-                                      () => emailError =
-                                          'Enter a valid email address',
-                                    );
-                                    return;
-                                  }
-                                  setSheetState(() {
-                                    sending = true;
-                                    emailError = null;
-                                  });
-                                  try {
-                                    await FirebaseAuth.instance
-                                        .sendPasswordResetEmail(email: email);
-                                    if (!mounted || !sheetContext.mounted) {
-                                      return;
-                                    }
-                                    Navigator.of(sheetContext).pop();
-                                    if (!rootContext.mounted) return;
-                                    showModernSnack(
-                                      rootContext,
-                                      'Reset link sent. Check your email inbox.',
-                                      type: ModernFeedbackType.success,
-                                    );
-                                  } on FirebaseAuthException catch (e) {
-                                    if (!context.mounted) return;
-                                    setSheetState(() {
-                                      sending = false;
-                                      emailError = _friendlyAuthMessage(e);
-                                    });
-                                  } catch (_) {
-                                    if (!context.mounted) return;
-                                    setSheetState(() {
-                                      sending = false;
-                                      emailError = 'Could not send reset link.';
-                                    });
-                                  }
-                                },
-                          icon: sending
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(Icons.send_rounded),
-                          label: const Text('Send link'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            );
-          },
+      builder: (_) => _ResetPasswordSheet(
+        initialEmail: _emailController.text.trim(),
+        authMessageFor: _friendlyAuthMessage,
+      ),
+    );
+
+    if (!mounted || sent != true) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      messenger
+        ?..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+            content: const Text('Reset link sent. Check your email inbox.'),
+          ),
         );
-      },
-    ).whenComplete(resetEmailController.dispose);
+    });
   }
 
   String _friendlyAuthMessage(FirebaseAuthException e) {
@@ -285,11 +125,13 @@ class _LoginScreenState extends State<LoginScreen> {
       );
 
       await FirebaseAuth.instance.signInWithCredential(credential);
-      _finishLoginSuccess(message: 'Welcome back! Signed in with Google.');
+      await _finishLoginSuccess(
+        message: 'Welcome back! Signed in with Google.',
+      );
     } catch (e) {
       final err = e.toString();
       if (err.contains('PigeonUserDetails') || err.contains('List<Object?>')) {
-        _finishLoginSuccess();
+        await _finishLoginSuccess();
         return;
       }
       _showAuthSnack(_friendlyGoogleError(e));
@@ -319,7 +161,7 @@ class _LoginScreenState extends State<LoginScreen> {
         await credential.user!.sendEmailVerification();
         return;
       }
-      _finishLoginSuccess();
+      await _finishLoginSuccess();
     } on FirebaseAuthException catch (e) {
       String message = 'Login failed. Please try again.';
       if (e.code == 'user-not-found') {
@@ -339,7 +181,7 @@ class _LoginScreenState extends State<LoginScreen> {
     } catch (e) {
       final err = e.toString();
       if (err.contains('List<Object?>') || err.contains('PigeonUserDetails')) {
-        _finishLoginSuccess();
+        await _finishLoginSuccess();
       } else {
         _showAuthSnack('An error occurred: $err');
       }
@@ -614,6 +456,201 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 }
 
+class _ResetPasswordSheet extends StatefulWidget {
+  final String initialEmail;
+  final String Function(FirebaseAuthException error) authMessageFor;
+
+  const _ResetPasswordSheet({
+    required this.initialEmail,
+    required this.authMessageFor,
+  });
+
+  @override
+  State<_ResetPasswordSheet> createState() => _ResetPasswordSheetState();
+}
+
+class _ResetPasswordSheetState extends State<_ResetPasswordSheet> {
+  late final TextEditingController _emailController;
+  String? _emailError;
+  bool _sending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _emailController = TextEditingController(text: widget.initialEmail);
+  }
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _sendResetLink() async {
+    final email = _emailController.text.trim();
+    final isValid = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email);
+    if (!isValid) {
+      setState(() => _emailError = 'Enter a valid email address');
+      return;
+    }
+
+    setState(() {
+      _sending = true;
+      _emailError = null;
+    });
+
+    try {
+      await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
+      if (!mounted) return;
+      // Return a result and let the parent route show feedback after this
+      // bottom sheet has fully left the tree.
+      Navigator.of(context).pop(true);
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _sending = false;
+        _emailError = widget.authMessageFor(e);
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _sending = false;
+        _emailError = 'Could not send reset link.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final bottom = MediaQuery.of(context).viewInsets.bottom;
+
+    return SafeArea(
+      top: false,
+      child: Container(
+        margin: const EdgeInsets.all(10),
+        padding: EdgeInsets.fromLTRB(22, 12, 22, bottom + 22),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF151922) : Colors.white,
+          borderRadius: BorderRadius.circular(30),
+          border: Border.all(
+            color: theme.colorScheme.primary.withValues(alpha: 0.14),
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.12),
+              blurRadius: 34,
+              offset: const Offset(0, 18),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 48,
+                height: 5,
+                margin: const EdgeInsets.only(bottom: 18),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.onSurface.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+            ),
+            Row(
+              children: [
+                Container(
+                  width: 54,
+                  height: 54,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [
+                        theme.colorScheme.primary.withValues(alpha: 0.18),
+                        AppTokens.accentCyan.withValues(alpha: 0.12),
+                      ],
+                    ),
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: Icon(
+                    Icons.lock_reset_rounded,
+                    color: theme.colorScheme.primary,
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Reset password',
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        'We will email you a secure reset link.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 20),
+            TextField(
+              controller: _emailController,
+              keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) {
+                if (!_sending) _sendResetLink();
+              },
+              decoration: InputDecoration(
+                labelText: 'Email address',
+                hintText: 'you@example.com',
+                prefixIcon: const Icon(Icons.mail_outline_rounded),
+                errorText: _emailError,
+              ),
+            ),
+            const SizedBox(height: 18),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _sending
+                        ? null
+                        : () => Navigator.of(context).maybePop(),
+                    child: const Text('Cancel'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: _sending ? null : _sendResetLink,
+                    icon: _sending
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.send_rounded),
+                    label: const Text('Send link'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _AuthBrandMark extends StatelessWidget {
   final bool isDark;
 
@@ -639,7 +676,21 @@ class _AuthBrandMark extends StatelessWidget {
           ),
         ],
       ),
-      child: const Icon(Icons.menu_book_rounded, color: Colors.white, size: 34),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(18),
+          child: Image.asset(
+            'assets/icon.png',
+            fit: BoxFit.cover,
+            errorBuilder: (_, __, ___) => const Icon(
+              Icons.menu_book_rounded,
+              color: Colors.white,
+              size: 34,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

@@ -342,6 +342,23 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
     _readingProgressNotifier.value = progress;
   }
 
+  List<Map<String, String>> _dedupeVerses(List<Map<String, String>> verses) {
+    final seenNumbers = <String>{};
+    final unique = <Map<String, String>>[];
+
+    for (final verse in verses) {
+      final number = (verse['number'] ?? '').trim();
+      final text = (verse['text'] ?? '').trim();
+      final key = number.isEmpty ? '$text-${unique.length}' : number;
+
+      if (seenNumbers.add(key)) {
+        unique.add(verse);
+      }
+    }
+
+    return unique;
+  }
+
   void _loadContent() {
     if (_isSpeaking || _isPaused) _stop(); // Stop audio if chapter changes
     _readingProgressNotifier.value = 0.0;
@@ -803,7 +820,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
             );
           }
 
-          _loadedVerses = snapshot.data!;
+          _loadedVerses = _dedupeVerses(snapshot.data!);
           if (_loadedVerses.isEmpty) {
             return const Center(child: Text("No Verses Found"));
           }
@@ -859,6 +876,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
                                   : null));
 
                   return GestureDetector(
+                    key: ValueKey('bible-verse-$verseNum'),
                     onTap: () => setState(() {
                       if (isSelected) {
                         _selectedIndices.remove(index);

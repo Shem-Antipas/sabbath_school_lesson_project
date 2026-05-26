@@ -9,6 +9,8 @@ import '../models/book_meta.dart';
 import '../services/egw_api_service.dart'; // ✅ Uses the new API Service
 import '../services/highlight_sync_service.dart';
 import '../services/analytics_service.dart';
+import '../services/sync_service.dart';
+import '../utils/egw_cover_resolver.dart';
 import 'egw_book_detail_screen.dart';
 import 'egw_toc_screen.dart';
 import '../widgets/app_ui.dart';
@@ -96,14 +98,18 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
 
   BookMeta _mapApiBookToMeta(Map<String, dynamic> json) {
     final String code = (json['code'] ?? '').toString();
-    final String coverPath = "assets/Images/egw/$code.jpg";
+    final String bookId = (json['book_id'] ?? json['id'] ?? '').toString();
+    final String coverPath = EgwCoverResolver.resolve(
+      bookId: bookId,
+      code: code,
+    );
     return BookMeta(
-      id: json['book_id'].toString(),
+      id: bookId,
       title: (json['title'] ?? 'Unknown Title').toString(),
       author: "Ellen G. White",
       coverImage: coverPath,
       filePath: "",
-      tags: [code],
+      tags: [if (code.isNotEmpty) code],
     );
   }
 
@@ -754,6 +760,7 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
         'updatedAt': DateTime.now().toIso8601String(),
       };
       await cacheBox.put('$_egwManifestPrefix${book.id}', manifest);
+      SyncService.syncNow().catchError((_) {});
       if (isComplete) {
         _downloadedBooks.add(book.id);
       } else {
@@ -883,31 +890,25 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
                   constraints: const BoxConstraints(maxWidth: 1200),
                   child: displayedBooks.isEmpty
                       ? Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                Icons.library_books,
-                                size: 60,
-                                color: Colors.grey[400],
-                              ),
-                              const SizedBox(height: 10),
-                              Text(
-                                showOnlyFavorites
-                                    ? "No favorites yet."
-                                    : "No books found.",
-                                style: const TextStyle(
-                                  fontSize: 16,
-                                  color: Colors.grey,
+                          child: showOnlyFavorites
+                              ? const AppEmptyState(
+                                  icon: Icons.bookmark_border_rounded,
+                                  title: "No favorites yet",
+                                  subtitle:
+                                      "Books you bookmark in the EGW library will appear here.",
+                                )
+                              : ConnectionErrorCard(
+                                  title: "EGW library needs internet",
+                                  message:
+                                      "We could not load the Spirit of Prophecy library and no cached library list is available on this device yet.",
+                                  actionLabel: "Retry",
+                                  onRetry: _fetchLibrary,
+                                  onCancel: () {
+                                    if (Navigator.canPop(context)) {
+                                      Navigator.pop(context);
+                                    }
+                                  },
                                 ),
-                              ),
-                              if (!showOnlyFavorites)
-                                TextButton(
-                                  onPressed: _fetchLibrary,
-                                  child: const Text("Retry Connection"),
-                                ),
-                            ],
-                          ),
                         )
                       : GridView.builder(
                           padding: const EdgeInsets.all(16),

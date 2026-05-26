@@ -12,6 +12,7 @@ import 'providers/theme_provider.dart';
 import 'utils/update_checker.dart';
 import 'services/mpesa_service.dart'; // ✅ 1. ADD THIS IMPORT
 import 'services/notification_service.dart';
+import 'services/sync_service.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'providers/data_providers.dart';
 import 'screens/main_navigation.dart';
@@ -71,6 +72,14 @@ void main() async {
     debugPrint("✅ Notifications Initialized");
   } catch (e) {
     debugPrint("❌ Notification Init Error: $e");
+  }
+
+  try {
+    debugPrint("🔄 Restoring synced downloads...");
+    await SyncService.restoreOnLogin();
+    debugPrint("✅ Download sync restored");
+  } catch (e) {
+    debugPrint("❌ Download sync restore error: $e");
   }
 
   debugPrint("🏁 Running App...");
@@ -140,9 +149,17 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) return;
+    if (state == AppLifecycleState.resumed) {
+      unawaited(
+        NotificationService().resyncAllRemindersIfNotificationsAllowed(),
+      );
+      unawaited(SyncService.restoreOnLogin());
+      return;
+    }
 
-    unawaited(NotificationService().resyncAllRemindersIfNotificationsAllowed());
+    if (state == AppLifecycleState.paused) {
+      unawaited(SyncService.syncNow());
+    }
   }
 
   Future<void> _hydrateSavedLanguage() async {

@@ -19,18 +19,32 @@ class DBHelper {
     String path = join(await getDatabasesPath(), 'library.db');
     return await openDatabase(
       path,
-      version: 1,
+      version: 2,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE quarterlies(
             id TEXT PRIMARY KEY,
             title TEXT,
             description TEXT,
+            group_name TEXT,
             human_date TEXT,
             cover TEXT,
             fullCoverUrl TEXT
           )
         ''');
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          final columns = await db.rawQuery('PRAGMA table_info(quarterlies)');
+          final hasGroup = columns.any(
+            (column) => column['name'] == 'group_name',
+          );
+          if (!hasGroup) {
+            await db.execute(
+              'ALTER TABLE quarterlies ADD COLUMN group_name TEXT',
+            );
+          }
+        }
       },
     );
   }
@@ -41,6 +55,7 @@ class DBHelper {
       'id': q.id,
       'title': q.title,
       'description': q.description,
+      'group_name': q.group,
       'human_date': q.humanDate,
       'cover': q.coverUrl,
       'fullCoverUrl': q.fullCoverUrl,
@@ -50,10 +65,11 @@ class DBHelper {
   Future<List<Quarterly>> getStoredQuarterlies() async {
     final db = await database;
     final List<Map<String, dynamic>> maps = await db.query('quarterlies');
-    final quarterlies = List.generate(
-      maps.length,
-      (i) => Quarterly.fromJson(maps[i]),
-    );
+    final quarterlies = List.generate(maps.length, (i) {
+      final row = Map<String, dynamic>.from(maps[i]);
+      row['group'] = row['group_name'] ?? row['group'] ?? '';
+      return Quarterly.fromJson(row);
+    });
     quarterlies.sort(_compareQuarterliesForLibrary);
     return quarterlies;
   }
@@ -79,7 +95,26 @@ class DBHelper {
   }
 
   int _categoryPriority(Quarterly quarterly) {
-    final value = '${quarterly.id} ${quarterly.title}'.toLowerCase();
+    final value = '${quarterly.id} ${quarterly.title} ${quarterly.group}'
+        .toLowerCase();
+    if (value.contains('alive in jesus') ||
+        value.contains('aij') ||
+        value.contains('junior') ||
+        value.contains('powerpoint') ||
+        value.contains('primary') ||
+        value.contains('kindergarten') ||
+        value.contains('beginner') ||
+        value.contains('baby') ||
+        value.contains('babies') ||
+        value.contains('cornerstone') ||
+        value.contains('real time') ||
+        value.contains('real-time') ||
+        value.contains('realtime') ||
+        RegExp(
+          r'(^|[-_/])(pr|kd|bg|bb|pp|jr|cc|rtf?)($|[-_/])',
+        ).hasMatch(quarterly.id.toLowerCase())) {
+      return 4;
+    }
     if (value.contains('easy')) return 1;
     if (value.contains('inverse') ||
         value.contains('young adult') ||

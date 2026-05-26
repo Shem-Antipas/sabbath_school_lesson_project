@@ -82,7 +82,7 @@ class LibraryHubScreen extends StatelessWidget {
       _LibraryCardData(
         title: 'Highlights',
         subtitle: 'Saved notes from every resource',
-        icon: Icons.auto_awesome_rounded,
+        icon: Icons.highlight_alt_rounded,
         imageAsset: 'assets/Images/sc_cover.png',
         gradient: const [Color(0xFF243B55), Color(0xFF6E8EF5)],
         destination: const AllHighlightsScreen(),
@@ -215,6 +215,19 @@ class _LibraryTile extends StatelessWidget {
                     ),
                   ),
                 ),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [
+                        Colors.transparent,
+                        Colors.black.withValues(alpha: 0.72),
+                      ],
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      stops: const [0.42, 1.0],
+                    ),
+                  ),
+                ),
                 Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(
@@ -280,18 +293,6 @@ class _LibraryHeader extends StatelessWidget {
       ),
       child: Stack(
         children: [
-          Positioned(
-            right: -38,
-            top: 18,
-            child: Container(
-              width: 150,
-              height: 150,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: const Color(0xFF78A6FF).withValues(alpha: 0.16),
-              ),
-            ),
-          ),
           Positioned(
             left: 24,
             right: 24,

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
+import '../services/sync_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/connection_error_card.dart';
 
@@ -61,6 +62,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       );
 
       await FirebaseAuth.instance.signInWithCredential(credential);
+      await SyncService.restoreOnLogin();
       if (mounted) {
         showModernSnack(
           context,
@@ -72,6 +74,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     } catch (e) {
       if (e.toString().contains('PigeonUserDetails') ||
           e.toString().contains('List<Object?>')) {
+        await SyncService.restoreOnLogin();
         if (mounted) Navigator.of(context).pop(true);
         return;
       }

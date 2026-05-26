@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:hive_flutter/hive_flutter.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
@@ -14,22 +16,42 @@ class MissionQuarterlyService {
   static const String adultUrl = 'https://am.adventistmission.org/mq-adult';
   static const String childrenUrl =
       'https://am.adventistmission.org/mq-children';
+  static const String _libraryCacheBox = 'mission_quarterly_cache';
+  static const String _libraryCacheKey = 'mission_quarterly_library_v1';
 
   Future<Map<MissionQuarterlyAudience, List<MissionQuarterlyIssue>>>
   fetchLibrary() async {
-    final adult = await _fetchIssuesForAudience(
-      MissionQuarterlyAudience.adultYouth,
-      adultUrl,
-    );
-    final children = await _fetchIssuesForAudience(
-      MissionQuarterlyAudience.children,
-      childrenUrl,
-    );
+    final cached = await _readCachedLibrary();
+    final connectivity = await Connectivity().checkConnectivity();
+    final isOffline = connectivity.contains(ConnectivityResult.none);
 
-    return {
-      MissionQuarterlyAudience.adultYouth: adult,
-      MissionQuarterlyAudience.children: children,
-    };
+    if (isOffline && _hasCachedLibrary(cached)) {
+      return _sortLibrary(cached);
+    }
+
+    try {
+      final adult = await _fetchIssuesForAudience(
+        MissionQuarterlyAudience.adultYouth,
+        adultUrl,
+      );
+      final children = await _fetchIssuesForAudience(
+        MissionQuarterlyAudience.children,
+        childrenUrl,
+      );
+
+      final fresh = _sortLibrary({
+        MissionQuarterlyAudience.adultYouth: adult,
+        MissionQuarterlyAudience.children: children,
+      });
+      await _writeCachedLibrary(fresh);
+      return fresh;
+    } catch (e) {
+      debugPrint('MissionQuarterlyService library fetch failed: $e');
+      if (_hasCachedLibrary(cached)) {
+        return _sortLibrary(cached);
+      }
+      throw Exception('Mission stories need an internet connection.');
+    }
   }
 
   static final Map<String, List<MissionQuarterlyTopic>> _tocCache = {};
@@ -211,12 +233,118 @@ class MissionQuarterlyService {
       return withFallbacks;
     } catch (e) {
       debugPrint('MissionQuarterlyService error ($landingUrl): $e');
-      return _fillMissingQuarters(
-        audience,
-        const <MissionQuarterlyIssue>[],
-        '',
-      );
+      rethrow;
     }
+  }
+
+  bool _hasCachedLibrary(
+    Map<MissionQuarterlyAudience, List<MissionQuarterlyIssue>> data,
+  ) {
+    return (data[MissionQuarterlyAudience.adultYouth]?.isNotEmpty ?? false) ||
+        (data[MissionQuarterlyAudience.children]?.isNotEmpty ?? false);
+  }
+
+  Map<MissionQuarterlyAudience, List<MissionQuarterlyIssue>> _sortLibrary(
+    Map<MissionQuarterlyAudience, List<MissionQuarterlyIssue>> data,
+  ) {
+    return {
+      MissionQuarterlyAudience.adultYouth: [
+        ...(data[MissionQuarterlyAudience.adultYouth] ?? const []),
+      ]..sort((a, b) => b.sortKey.compareTo(a.sortKey)),
+      MissionQuarterlyAudience.children: [
+        ...(data[MissionQuarterlyAudience.children] ?? const []),
+      ]..sort((a, b) => b.sortKey.compareTo(a.sortKey)),
+    };
+  }
+
+  Future<Map<MissionQuarterlyAudience, List<MissionQuarterlyIssue>>>
+  _readCachedLibrary() async {
+    try {
+      final box = await Hive.openBox(_libraryCacheBox);
+      final raw = box.get(_libraryCacheKey);
+      if (raw == null) return const {};
+
+      final decoded = raw is String ? jsonDecode(raw) : raw;
+      if (decoded is! Map) return const {};
+
+      List<MissionQuarterlyIssue> parseList(
+        MissionQuarterlyAudience audience,
+        dynamic value,
+      ) {
+        if (value is! List) return const <MissionQuarterlyIssue>[];
+        return value
+            .whereType<Map>()
+            .map((item) => _issueFromJson(audience, item))
+            .whereType<MissionQuarterlyIssue>()
+            .toList();
+      }
+
+      return _sortLibrary({
+        MissionQuarterlyAudience.adultYouth: parseList(
+          MissionQuarterlyAudience.adultYouth,
+          decoded['adultYouth'],
+        ),
+        MissionQuarterlyAudience.children: parseList(
+          MissionQuarterlyAudience.children,
+          decoded['children'],
+        ),
+      });
+    } catch (e) {
+      debugPrint('Mission library cache read skipped: $e');
+      return const {};
+    }
+  }
+
+  Future<void> _writeCachedLibrary(
+    Map<MissionQuarterlyAudience, List<MissionQuarterlyIssue>> data,
+  ) async {
+    try {
+      final box = await Hive.openBox(_libraryCacheBox);
+      final payload = {
+        'updatedAt': DateTime.now().toIso8601String(),
+        'adultYouth': (data[MissionQuarterlyAudience.adultYouth] ?? const [])
+            .map(_issueToJson)
+            .toList(),
+        'children': (data[MissionQuarterlyAudience.children] ?? const [])
+            .map(_issueToJson)
+            .toList(),
+      };
+      await box.put(_libraryCacheKey, jsonEncode(payload));
+    } catch (e) {
+      debugPrint('Mission library cache write skipped: $e');
+    }
+  }
+
+  Map<String, dynamic> _issueToJson(MissionQuarterlyIssue issue) {
+    return {
+      'title': issue.title,
+      'year': issue.year,
+      'quarter': issue.quarter,
+      'humanDate': issue.humanDate,
+      'pdfUrl': issue.pdfUrl,
+      'sourceUrl': issue.sourceUrl,
+      'coverUrl': issue.coverUrl,
+    };
+  }
+
+  MissionQuarterlyIssue? _issueFromJson(
+    MissionQuarterlyAudience audience,
+    Map<dynamic, dynamic> raw,
+  ) {
+    final year = int.tryParse((raw['year'] ?? '').toString()) ?? 0;
+    final quarter = int.tryParse((raw['quarter'] ?? '').toString()) ?? 0;
+    final pdfUrl = (raw['pdfUrl'] ?? '').toString();
+    if (year <= 0 || quarter <= 0 || pdfUrl.trim().isEmpty) return null;
+    return MissionQuarterlyIssue(
+      audience: audience,
+      title: (raw['title'] ?? _quarterTitle(year, quarter)).toString(),
+      year: year,
+      quarter: quarter,
+      humanDate: (raw['humanDate'] ?? _humanDate(year, quarter)).toString(),
+      pdfUrl: pdfUrl,
+      sourceUrl: (raw['sourceUrl'] ?? pdfUrl).toString(),
+      coverUrl: (raw['coverUrl'] ?? '').toString(),
+    );
   }
 
   Future<List<MissionQuarterlyTopic>> _fetchTopicsFromSourcePage(

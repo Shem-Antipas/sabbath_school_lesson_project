@@ -10,6 +10,7 @@ import 'package:flutter_tts/flutter_tts.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../models/lesson_content.dart' as reader;
 import '../models/book_meta.dart';
+import '../providers/app_refresh_providers.dart';
 import '../services/egw_api_service.dart';
 import '../services/highlight_sync_service.dart';
 import '../services/tts_voice_service.dart';
@@ -1103,6 +1104,7 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       'last_read_at_${widget.bookMeta.id}',
       DateTime.now().millisecondsSinceEpoch,
     );
+    ReadingActivityBus.notifyChanged();
   }
 
   Future<void> _loadUserHighlights() async {

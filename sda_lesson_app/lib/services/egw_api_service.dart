@@ -43,6 +43,33 @@ class EgwApiService {
     'EW', // Early Writings
     'DD', // Darkness Before Dawn
   ];
+
+  static const Set<String> _libraryBookIds = {
+    '20', // Counsels on Health
+    '21', // Counsels on Sabbath School Work
+    '25', // Country Living
+    '27', // Daughters of God
+    '30', // Evangelism
+    '31', // Faith and Works
+    '41', // Life Sketches of Ellen G. White
+    '42', // Life Sketches of James White and Ellen G. White (1880 ed.)
+    '43', // Life Sketches of James White and Ellen G. White (1888 ed.)
+    '77', // Mind, Character, and Personality, vol. 1
+    '78', // Mind, Character, and Personality, vol. 2
+    '87', // Prayer
+    '133', // The Great Controversy (1888 ed.)
+    '138', // The Sanctified Life
+    '145', // The Story of Redemption
+    '146', // The Truth About Angels
+    '384', // Counsels on Diet and Foods
+    '387', // The Health Food Ministry
+    '388', // Healthful Living
+    '390', // The Publishing Ministry
+    '1445', // A Word to the Little Flock
+    '12320', // The Great Hope (Condensed)
+    '14648', // The Three Angels' Messages
+  };
+
   // 💾 CACHE
   String? _accessToken;
   DateTime? _tokenExpiry;
@@ -105,7 +132,8 @@ class EgwApiService {
 
       final filteredBooks = allBooks.where((book) {
         final code = (book['code'] ?? '').toString().toUpperCase();
-        return allowedCodes.contains(code);
+        final bookId = (book['book_id'] ?? book['id'] ?? '').toString();
+        return allowedCodes.contains(code) || _libraryBookIds.contains(bookId);
       }).toList();
 
       print(

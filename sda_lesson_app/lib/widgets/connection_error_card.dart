@@ -208,17 +208,21 @@ Future<T?> showModernActionDialog<T>({
 
 class ConnectionErrorCard extends StatelessWidget {
   final VoidCallback onRetry;
+  final VoidCallback? onCancel;
   final String title;
   final String message;
   final String actionLabel;
+  final String cancelLabel;
 
   const ConnectionErrorCard({
     super.key,
     required this.onRetry,
+    this.onCancel,
     this.title = 'Connection needed',
     this.message =
         'We could not reach the study library. Check your connection and try again.',
     this.actionLabel = 'Try again',
+    this.cancelLabel = 'Cancel',
   });
 
   @override
@@ -283,26 +287,49 @@ class ConnectionErrorCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 22),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: onRetry,
-                style: FilledButton.styleFrom(
-                  backgroundColor: accent,
-                  foregroundColor: isDark
-                      ? const Color(0xFF06101A)
-                      : Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
+            Row(
+              children: [
+                if (onCancel != null) ...[
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: onCancel,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: colorScheme.onSurface,
+                        side: BorderSide(color: colorScheme.outlineVariant),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        padding: const EdgeInsets.symmetric(vertical: 15),
+                      ),
+                      child: Text(
+                        cancelLabel,
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                    ),
                   ),
-                  padding: const EdgeInsets.symmetric(vertical: 15),
+                  const SizedBox(width: 10),
+                ],
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: onRetry,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: accent,
+                      foregroundColor: isDark
+                          ? const Color(0xFF06101A)
+                          : Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      padding: const EdgeInsets.symmetric(vertical: 15),
+                    ),
+                    icon: const Icon(Icons.refresh_rounded),
+                    label: Text(
+                      actionLabel,
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
                 ),
-                icon: const Icon(Icons.refresh_rounded),
-                label: Text(
-                  actionLabel,
-                  style: const TextStyle(fontWeight: FontWeight.w800),
-                ),
-              ),
+              ],
             ),
           ],
         ),

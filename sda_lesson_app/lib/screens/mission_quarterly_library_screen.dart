@@ -6,6 +6,7 @@ import '../services/mission_quarterly_service.dart';
 import 'mission_quarterly_reader_screen.dart';
 import '../widgets/skeleton_loader.dart';
 import '../widgets/app_ui.dart';
+import '../widgets/connection_error_card.dart';
 import '../theme/app_theme.dart';
 
 class MissionQuarterlyLibraryScreen extends StatefulWidget {
@@ -97,13 +98,17 @@ class _MissionQuarterlyLibraryScreenState
             );
           }
           if (snapshot.hasError) {
-            return AppEmptyState(
-              icon: Icons.cloud_off_rounded,
-              title: "Couldn't Load Mission Quarterlies",
-              subtitle:
-                  "Check your internet connection and retry fetching mission issues.",
-              ctaLabel: "Retry",
-              onPressed: _refresh,
+            return ConnectionErrorCard(
+              title: "Mission stories need internet",
+              message:
+                  "We could not load Mission Quarterly issues and there is no cached mission library on this device yet.",
+              actionLabel: "Retry",
+              onRetry: _refresh,
+              onCancel: () {
+                if (Navigator.canPop(context)) {
+                  Navigator.pop(context);
+                }
+              },
             );
           }
 

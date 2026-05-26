@@ -6,6 +6,8 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:hive/hive.dart';
 
 import '../models/book_meta.dart';
+import '../providers/app_refresh_providers.dart';
+import '../utils/egw_cover_resolver.dart';
 import 'donate_screen.dart';
 import 'devotional_daily_list_screen.dart';
 import 'devotionals_library_screen.dart';
@@ -57,7 +59,9 @@ class DownloadSummary {
   int get total => egwBooks + devotionals;
 
   String get compactLabel {
-    if (total == 0) return 'No downloaded resources yet';
+    if (total == 0) {
+      return 'EGW books and devotionals you save will appear below.';
+    }
     return '$egwBooks EGW Books • $devotionals Devotionals';
   }
 
@@ -65,12 +69,14 @@ class DownloadSummary {
     const expectedPersonalLibrarySize = 20;
     final capped = total.clamp(0, expectedPersonalLibrarySize);
     return capped == 0
-        ? 0.08
+        ? 0
         : (capped / expectedPersonalLibrarySize).clamp(0.08, 1.0);
   }
 }
 
 final downloadsSummaryProvider = FutureProvider<DownloadSummary>((ref) async {
+  ref.watch(downloadRegistryChangesProvider);
+
   final cacheBox = await Hive.openBox(_downloadBoxName);
   final egwBooksById = await _loadCachedEgwBooks(cacheBox);
   final devotionalsById = await _loadCachedDevotionals();
@@ -139,6 +145,26 @@ final downloadsSummaryProvider = FutureProvider<DownloadSummary>((ref) async {
   );
 });
 
+final downloadRegistryChangesProvider = StreamProvider<int>((ref) async* {
+  final cacheBox = await Hive.openBox(_downloadBoxName);
+  var version = 0;
+  yield version;
+
+  await for (final event in cacheBox.watch()) {
+    final key = event.key.toString();
+    final isDownloadManifest =
+        key.startsWith(_egwManifestPrefix) ||
+        key.startsWith(_devotionalManifestPrefix);
+    final isLibraryMetadata =
+        key == _egwLibraryCacheKey || key == _devotionalLibraryCacheKey;
+
+    if (isDownloadManifest || isLibraryMetadata) {
+      yield ++version;
+      ReadingActivityBus.notifyChanged();
+    }
+  }
+});
+
 Future<Map<String, BookMeta>> _loadCachedEgwBooks(Box cacheBox) async {
   final raw = cacheBox.get(_egwLibraryCacheKey);
   final decoded = _decodeList(raw);
@@ -154,9 +180,7 @@ Future<Map<String, BookMeta>> _loadCachedEgwBooks(Box cacheBox) async {
       id: id,
       title: (data['title'] ?? 'Unknown Title').toString(),
       author: 'Ellen G. White',
-      coverImage: code.isEmpty
-          ? 'assets/Images/egw.png'
-          : 'assets/Images/egw/$code.jpg',
+      coverImage: EgwCoverResolver.resolve(bookId: id, code: code),
       filePath: '',
       tags: code.isEmpty ? const [] : [code],
     );
@@ -209,6 +233,9 @@ Map<String, dynamic> _asStringMap(dynamic value) {
 bool _isCompletedManifest(dynamic value) {
   final map = _asStringMap(value);
   if (map.isEmpty) return false;
+  if (map['needsRedownload'] == true && map['cloudIsComplete'] == true) {
+    return true;
+  }
   final downloaded = (map['downloadedCount'] as num?)?.toInt() ?? 0;
   final failed = (map['failedCount'] as num?)?.toInt() ?? 0;
   final stopped = map['stopped'] == true;
@@ -216,6 +243,7 @@ bool _isCompletedManifest(dynamic value) {
 }
 
 double _manifestProgress(Map<String, dynamic> manifest) {
+  if (manifest['needsRedownload'] == true) return 0.08;
   final downloaded = (manifest['downloadedCount'] as num?)?.toDouble() ?? 0;
   final total = (manifest['totalChapters'] as num?)?.toDouble() ?? 0;
   if (total <= 0) return 1.0;
@@ -227,6 +255,9 @@ String _downloadStatusLabel(
   String fallbackType, {
   String unitLabel = 'chapters',
 }) {
+  if (manifest['needsRedownload'] == true) {
+    return 'Saved to your account • tap to download again';
+  }
   final downloaded = (manifest['downloadedCount'] as num?)?.toInt() ?? 0;
   final total = (manifest['totalChapters'] as num?)?.toInt() ?? 0;
   if (downloaded > 0 && total > 0) {
@@ -532,16 +563,18 @@ class _StorageSummary extends StatelessWidget {
               fontWeight: FontWeight.w600,
             ),
           ),
-          const SizedBox(height: 20),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(999),
-            child: LinearProgressIndicator(
-              value: summary?.progress ?? 0.18,
-              minHeight: 8,
-              backgroundColor: Colors.white.withValues(alpha: 0.18),
-              valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
+          if (summary == null || summary!.total > 0) ...[
+            const SizedBox(height: 20),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(999),
+              child: LinearProgressIndicator(
+                value: summary?.progress,
+                minHeight: 8,
+                backgroundColor: Colors.white.withValues(alpha: 0.18),
+                valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );

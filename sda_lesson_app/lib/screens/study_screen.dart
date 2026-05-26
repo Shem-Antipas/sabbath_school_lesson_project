@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -10,6 +11,7 @@ import '../models/book_meta.dart';
 import '../models/lesson.dart';
 import '../models/quarterly.dart';
 import '../providers/data_providers.dart';
+import '../utils/egw_cover_resolver.dart';
 import 'alive_in_jesus_reader_screen.dart';
 import 'alive_in_jesus_screen.dart';
 import 'bible_screen.dart';
@@ -23,29 +25,39 @@ import 'mission_quarterly_library_screen.dart';
 
 final _monthlyGuidedBooksProvider =
     FutureProvider<List<_MonthlyBookRecommendation>>((ref) async {
+      ref.watch(_guidedPathCacheChangesProvider);
       final now = DateTime.now();
       final recommendations = <_MonthlyBookRecommendation>[];
+      final egwBooks = <BookMeta>[];
+      final devotionalBooks = <_CachedDevotionalBook>[];
 
       try {
         final egwBox = await Hive.openBox('devotionals_cache');
         final raw = egwBox.get('egw_library_books_en_v1');
         final decoded = _decodeCachedList(raw);
-        final egwBooks = decoded
-            .whereType<Map>()
-            .map((item) {
-              final data = Map<String, dynamic>.from(item);
-              final code = (data['code'] ?? '').toString();
-              return BookMeta(
-                id: (data['book_id'] ?? data['id'] ?? '').toString(),
-                title: (data['title'] ?? 'EGW Book').toString(),
-                author: 'Ellen G. White',
-                coverImage: 'assets/Images/egw/$code.jpg',
-                filePath: '',
-                tags: [if (code.isNotEmpty) code],
-              );
-            })
-            .where((book) => book.id.isNotEmpty && book.title.trim().isNotEmpty)
-            .toList();
+        egwBooks.addAll(
+          decoded
+              .whereType<Map>()
+              .map((item) {
+                final data = Map<String, dynamic>.from(item);
+                final code = (data['code'] ?? '').toString();
+                return BookMeta(
+                  id: (data['book_id'] ?? data['id'] ?? '').toString(),
+                  title: (data['title'] ?? 'EGW Book').toString(),
+                  author: 'Ellen G. White',
+                  coverImage: EgwCoverResolver.resolve(
+                    bookId: (data['book_id'] ?? data['id'] ?? '').toString(),
+                    code: code,
+                  ),
+                  filePath: '',
+                  tags: [if (code.isNotEmpty) code],
+                );
+              })
+              .where(
+                (book) => book.id.isNotEmpty && book.title.trim().isNotEmpty,
+              )
+              .toList(),
+        );
 
         if (egwBooks.isNotEmpty) {
           final first = egwBooks[(now.month - 1) % egwBooks.length];
@@ -77,20 +89,24 @@ final _monthlyGuidedBooksProvider =
         final devotionalBox = await Hive.openBox('library_list_box');
         final raw = devotionalBox.get('cached_devotional_books_list');
         final decoded = _decodeCachedList(raw);
-        final devotionalBooks = decoded
-            .whereType<Map>()
-            .map((item) {
-              final data = Map<String, dynamic>.from(item);
-              final code = (data['code'] ?? '').toString();
-              return _CachedDevotionalBook(
-                id: (data['id'] ?? data['book_id'] ?? '').toString(),
-                title: (data['title'] ?? 'Devotional').toString(),
-                code: code,
-                coverAsset: _devotionalCoverAsset(code),
-              );
-            })
-            .where((book) => book.id.isNotEmpty && book.title.trim().isNotEmpty)
-            .toList();
+        devotionalBooks.addAll(
+          decoded
+              .whereType<Map>()
+              .map((item) {
+                final data = Map<String, dynamic>.from(item);
+                final code = (data['code'] ?? '').toString();
+                return _CachedDevotionalBook(
+                  id: (data['id'] ?? data['book_id'] ?? '').toString(),
+                  title: (data['title'] ?? 'Devotional').toString(),
+                  code: code,
+                  coverAsset: _devotionalCoverAsset(code),
+                );
+              })
+              .where(
+                (book) => book.id.isNotEmpty && book.title.trim().isNotEmpty,
+              )
+              .toList(),
+        );
 
         if (devotionalBooks.isNotEmpty) {
           final selected =
@@ -110,8 +126,74 @@ final _monthlyGuidedBooksProvider =
         // Keep the section graceful if the devotional cache is unavailable.
       }
 
+      final usedTitles = recommendations
+          .map((item) => item.title.trim().toLowerCase())
+          .toSet();
+      final monthName = DateFormat('MMMM').format(now);
+
+      for (var i = 0; recommendations.length < 4 && i < egwBooks.length; i++) {
+        final book = egwBooks[(now.month + 8 + i) % egwBooks.length];
+        if (!usedTitles.add(book.title.trim().toLowerCase())) continue;
+        recommendations.add(
+          _MonthlyBookRecommendation.egw(
+            title: book.title,
+            subtitle: i.isEven
+                ? '$monthName Spirit of Prophecy focus'
+                : 'Recommended EGW companion book',
+            coverAsset: book.coverImage,
+            book: book,
+          ),
+        );
+      }
+
+      for (
+        var i = 0;
+        recommendations.length < 4 && i < devotionalBooks.length;
+        i++
+      ) {
+        final book =
+            devotionalBooks[(now.month + 5 + i) % devotionalBooks.length];
+        if (!usedTitles.add(book.title.trim().toLowerCase())) continue;
+        recommendations.add(
+          _MonthlyBookRecommendation.devotional(
+            title: book.title,
+            subtitle: '$monthName devotional path',
+            coverAsset: book.coverAsset,
+            book: book,
+            monthIndex: now.month,
+            monthName: monthName,
+          ),
+        );
+      }
+
       return recommendations.take(4).toList();
     });
+
+final _guidedPathCacheChangesProvider = StreamProvider<int>((ref) async* {
+  var version = 0;
+  yield version;
+
+  final controller = StreamController<int>();
+  final egwBox = await Hive.openBox('devotionals_cache');
+  final devotionalBox = await Hive.openBox('library_list_box');
+
+  void bump(_) {
+    if (!controller.isClosed) controller.add(++version);
+  }
+
+  final egwSub = egwBox.watch(key: 'egw_library_books_en_v1').listen(bump);
+  final devotionalSub = devotionalBox
+      .watch(key: 'cached_devotional_books_list')
+      .listen(bump);
+
+  ref.onDispose(() {
+    egwSub.cancel();
+    devotionalSub.cancel();
+    controller.close();
+  });
+
+  yield* controller.stream;
+});
 
 List<dynamic> _decodeCachedList(dynamic raw) {
   if (raw is List) return raw;
@@ -390,7 +472,7 @@ class _StudyScreenState extends ConsumerState<StudyScreen> {
           activeInverse,
           'Reflective study for young adults and small groups.',
         ),
-        icon: Icons.auto_awesome_rounded,
+        icon: Icons.menu_book_rounded,
         imageAsset: 'assets/Images/lesson.png',
         imageUrl: activeInverse?.fullCoverUrl ?? '',
         gradient: const [Color(0xFF4D2A7A), Color(0xFF4F8BFF)],
@@ -1309,7 +1391,7 @@ class _EmptyMonthlyPathCard extends StatelessWidget {
               ),
               borderRadius: BorderRadius.circular(18),
             ),
-            child: const Icon(Icons.auto_awesome_rounded, color: Colors.white),
+            child: const Icon(Icons.local_library_rounded, color: Colors.white),
           ),
           const SizedBox(width: 14),
           Expanded(

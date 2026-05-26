@@ -10,6 +10,18 @@ import '../screens/all_highlights_screen.dart';
 import '../services/notification_service.dart';
 import '../theme/app_theme.dart';
 
+Color _settingsAccentColor(BuildContext context) {
+  return Theme.of(context).brightness == Brightness.dark
+      ? const Color(0xFF62B7FF)
+      : AppTokens.brandBlue;
+}
+
+Color _settingsSelectedColor(BuildContext context) {
+  return Theme.of(context).brightness == Brightness.dark
+      ? const Color(0xFF0E5DB8)
+      : AppTokens.brandBlue;
+}
+
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
@@ -222,7 +234,7 @@ class SettingsScreen extends ConsumerWidget {
           ),
           _SettingsSection(
             title: "Highlights & Notes",
-            icon: Icons.auto_awesome_outlined,
+            icon: Icons.highlight_alt_rounded,
             children: [
               _SettingsActionRow(
                 icon: Icons.highlight_alt_rounded,
@@ -490,15 +502,16 @@ class _SettingsHero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       padding: const EdgeInsets.all(22),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: isDarkMode
               ? [
-                  const Color(0xFF0B1A33),
-                  const Color(0xFF123A76).withValues(alpha: 0.82),
+                  const Color(0xFF07111F),
+                  const Color(0xFF0B2D66),
+                  const Color(0xFF0E5DB8),
                 ]
               : [AppTokens.brandBlue, AppTokens.accentCyan],
           begin: Alignment.topLeft,
@@ -548,7 +561,7 @@ class _SettingsHero extends StatelessWidget {
                 Text(
                   subtitle,
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onPrimary.withValues(alpha: 0.78),
+                    color: Colors.white.withValues(alpha: isDark ? 0.82 : 0.78),
                     height: 1.35,
                   ),
                 ),
@@ -575,6 +588,7 @@ class _SettingsSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final accent = _settingsAccentColor(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Column(
@@ -584,7 +598,7 @@ class _SettingsSection extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(4, 4, 4, 10),
             child: Row(
               children: [
-                Icon(icon, color: AppTokens.brandBlue, size: 20),
+                Icon(icon, color: accent, size: 20),
                 const SizedBox(width: 8),
                 Text(
                   title,
@@ -706,6 +720,9 @@ class _SettingsSwitchRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final effectiveActiveColor = Theme.of(context).brightness == Brightness.dark
+        ? _settingsSelectedColor(context)
+        : activeColor;
     return Padding(
       padding: const EdgeInsets.all(14),
       child: Row(
@@ -735,7 +752,8 @@ class _SettingsSwitchRow extends StatelessWidget {
           ),
           Switch(
             value: value,
-            activeThumbColor: activeColor,
+            activeThumbColor: effectiveActiveColor,
+            activeTrackColor: effectiveActiveColor.withValues(alpha: 0.36),
             onChanged: onChanged,
           ),
         ],
@@ -753,7 +771,7 @@ class _SettingsIconTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = enabled
-        ? AppTokens.brandBlue
+        ? _settingsAccentColor(context)
         : Theme.of(context).disabledColor;
     return Container(
       width: 48,
@@ -827,6 +845,7 @@ class _ThemeOption extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final selectedColor = _settingsSelectedColor(context);
     return Expanded(
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
@@ -835,12 +854,12 @@ class _ThemeOption extends StatelessWidget {
           duration: const Duration(milliseconds: 180),
           padding: const EdgeInsets.symmetric(vertical: 12),
           decoration: BoxDecoration(
-            color: selected ? AppTokens.brandBlue : Colors.transparent,
+            color: selected ? selectedColor : Colors.transparent,
             borderRadius: BorderRadius.circular(14),
             boxShadow: selected
                 ? [
                     BoxShadow(
-                      color: AppTokens.brandBlue.withValues(alpha: 0.24),
+                      color: selectedColor.withValues(alpha: 0.28),
                       blurRadius: 12,
                       offset: const Offset(0, 6),
                     ),
