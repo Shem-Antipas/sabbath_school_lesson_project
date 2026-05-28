@@ -7,6 +7,8 @@ import '../services/bible_api_service.dart';
 import '../services/highlight_sync_service.dart';
 import '../providers/bible_provider.dart';
 import '../services/tts_voice_service.dart';
+import '../services/bible_notes_service.dart';
+import '../widgets/bible_notes_sheet.dart';
 import '../widgets/vertical_reading_progress_bar.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/skeleton_loader.dart';
@@ -43,6 +45,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
   final Set<int> _selectedIndices = {};
   final Set<int> _persistedHighlights = {};
   List<Map<String, String>> _loadedVerses = [];
+  List<BibleNote> _notes = [];
 
   late String _currentChapterId;
   late String _currentReference;
@@ -227,6 +230,63 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
     await _savePersistedHighlights(version);
   }
 
+  Future<void> _loadNotes() async {
+    try {
+      final notes = await BibleNotesService.loadNotesForChapter(
+        chapterId: _currentChapterId,
+        reference: _currentReference,
+      );
+      if (!mounted) return;
+      setState(() => _notes = notes);
+    } catch (e) {
+      debugPrint("Bible notes load error: $e");
+    }
+  }
+
+  String _selectedReferenceLabel() {
+    if (_selectedIndices.isEmpty || _loadedVerses.isEmpty) {
+      return _currentReference;
+    }
+    final sorted = _selectedIndices.toList()..sort();
+    final first = _loadedVerses[sorted.first]['number'] ?? '';
+    final last = _loadedVerses[sorted.last]['number'] ?? first;
+    final base = _currentReference.split(':').first;
+    return first == last ? '$base:$first' : '$base:$first-$last';
+  }
+
+  String _selectedNoteSeed() {
+    if (_selectedIndices.isEmpty || _loadedVerses.isEmpty) return '';
+    final buffer = StringBuffer('${_selectedReferenceLabel()}\n\n');
+    for (final index in (_selectedIndices.toList()..sort())) {
+      final verse = _loadedVerses[index];
+      final number = verse['number'] ?? '';
+      final text = verse['text'] ?? '';
+      buffer.writeln('$number. $text');
+    }
+    buffer.writeln();
+    return buffer.toString();
+  }
+
+  Future<void> _showNotesSheet({String initialText = ''}) async {
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) => BibleNotesSheet(
+        chapterId: _currentChapterId,
+        reference: _currentReference,
+        version: ref.read(bibleVersionProvider),
+        initialTitle: initialText.isEmpty ? '' : _selectedReferenceLabel(),
+        initialText: initialText,
+      ),
+    );
+    await _loadNotes();
+  }
+
   // ✅ PREPARE TEXT AND CACHE IT FOR TTS
   void _prepareAudioText() {
     if (_loadedVerses.isEmpty) return;
@@ -342,6 +402,23 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
     _readingProgressNotifier.value = progress;
   }
 
+  List<Map<String, String>> _dedupeVerses(List<Map<String, String>> verses) {
+    final seenNumbers = <String>{};
+    final unique = <Map<String, String>>[];
+
+    for (final verse in verses) {
+      final number = (verse['number'] ?? '').trim();
+      final text = (verse['text'] ?? '').trim();
+      final key = number.isEmpty ? '$text-${unique.length}' : number;
+
+      if (seenNumbers.add(key)) {
+        unique.add(verse);
+      }
+    }
+
+    return unique;
+  }
+
   void _loadContent() {
     if (_isSpeaking || _isPaused) _stop(); // Stop audio if chapter changes
     _readingProgressNotifier.value = 0.0;
@@ -369,6 +446,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
       version: versionToUse,
     );
     _loadPersistedHighlights(versionToUse);
+    _loadNotes();
   }
 
   // ... (Navigation Helpers and Sheets remain unchanged) ...
@@ -762,6 +840,23 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
                 }
               },
             ),
+          if (!hasSelection)
+            IconButton(
+              icon: Badge(
+                isLabelVisible: _notes.isNotEmpty,
+                label: Text(_notes.length.toString()),
+                child: const Icon(Icons.note_alt_outlined),
+              ),
+              tooltip: "Notes",
+              onPressed: _showNotesSheet,
+            ),
+          if (hasSelection)
+            IconButton(
+              icon: const Icon(Icons.note_add_outlined),
+              tooltip: "Add note",
+              onPressed: () =>
+                  _showNotesSheet(initialText: _selectedNoteSeed()),
+            ),
           if (hasSelection)
             IconButton(
               icon: const Icon(Icons.copy),
@@ -803,7 +898,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
             );
           }
 
-          _loadedVerses = snapshot.data!;
+          _loadedVerses = _dedupeVerses(snapshot.data!);
           if (_loadedVerses.isEmpty) {
             return const Center(child: Text("No Verses Found"));
           }
@@ -859,6 +954,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
                                   : null));
 
                   return GestureDetector(
+                    key: ValueKey('bible-verse-$verseNum'),
                     onTap: () => setState(() {
                       if (isSelected) {
                         _selectedIndices.remove(index);

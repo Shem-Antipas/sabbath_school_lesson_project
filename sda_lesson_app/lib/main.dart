@@ -12,6 +12,8 @@ import 'providers/theme_provider.dart';
 import 'utils/update_checker.dart';
 import 'services/mpesa_service.dart'; // ✅ 1. ADD THIS IMPORT
 import 'services/notification_service.dart';
+import 'services/sync_service.dart';
+import 'services/bible_api_service.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'providers/data_providers.dart';
 import 'screens/main_navigation.dart';
@@ -41,8 +43,8 @@ void main() async {
     // 2. Initialize Audio Background
     debugPrint("🎵 Initializing Audio Background...");
     await JustAudioBackground.init(
-      androidNotificationChannelId: 'com.ryanheise.bg_demo.channel.audio',
-      androidNotificationChannelName: 'Audio Playback',
+      androidNotificationChannelId: 'adventist.study.hub.audio.playback',
+      androidNotificationChannelName: 'Hymn Playback',
       androidNotificationOngoing: true,
     );
     debugPrint("✅ Audio Background Initialized");
@@ -73,6 +75,14 @@ void main() async {
     debugPrint("❌ Notification Init Error: $e");
   }
 
+  try {
+    debugPrint("🔄 Restoring synced downloads...");
+    await SyncService.restoreOnLogin();
+    debugPrint("✅ Download sync restored");
+  } catch (e) {
+    debugPrint("❌ Download sync restore error: $e");
+  }
+
   debugPrint("🏁 Running App...");
   runApp(const ProviderScope(child: MyApp()));
 }
@@ -95,6 +105,7 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _hydrateSavedLanguage();
+    unawaited(_warmUpBibleVersionsInBackground());
 
     _notificationTapSub = NotificationService().notificationTapStream.listen((
       payload,
@@ -140,9 +151,17 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) return;
+    if (state == AppLifecycleState.resumed) {
+      unawaited(
+        NotificationService().resyncAllRemindersIfNotificationsAllowed(),
+      );
+      unawaited(SyncService.restoreOnLogin());
+      return;
+    }
 
-    unawaited(NotificationService().resyncAllRemindersIfNotificationsAllowed());
+    if (state == AppLifecycleState.paused) {
+      unawaited(SyncService.syncNow());
+    }
   }
 
   Future<void> _hydrateSavedLanguage() async {
@@ -154,6 +173,22 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
       }
     } catch (e) {
       debugPrint("Language hydration error: $e");
+    }
+  }
+
+  Future<void> _warmUpBibleVersionsInBackground() async {
+    const warmupKey = 'bible_versions_background_warmup_complete_v1';
+    try {
+      await Future.delayed(const Duration(seconds: 3));
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(warmupKey) == true) return;
+
+      debugPrint("📖 Warming up Bible versions in background...");
+      await BibleApiService().warmUpAllVersions();
+      await prefs.setBool(warmupKey, true);
+      debugPrint("✅ Bible versions warmed up");
+    } catch (e) {
+      debugPrint("❌ Bible version warmup error: $e");
     }
   }
 

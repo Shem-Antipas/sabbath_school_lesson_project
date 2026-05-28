@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:audioplayers/audioplayers.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:flutter/material.dart'; // Required for debugPrint
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -99,10 +101,197 @@ class Hymn {
     String stripped = spaced.replaceAll(exp, '');
     return stripped.replaceAll(RegExp(r'\s+'), ' ').trim();
   }
+
+  List<HymnSection> get sections =>
+      HymnSection.parse(htmlContent.trim().isNotEmpty ? htmlContent : lyrics);
+}
+
+class HymnSection {
+  final String label;
+  final List<String> lines;
+  final bool isChorus;
+
+  const HymnSection({
+    required this.label,
+    required this.lines,
+    this.isChorus = false,
+  });
+
+  static List<HymnSection> parse(String rawContent) {
+    final text = _plainTextWithBreaks(rawContent);
+    final blocks = text
+        .split(RegExp(r'\n\s*\n+'))
+        .map((block) => block.trim())
+        .where((block) => block.isNotEmpty)
+        .toList();
+    final sections = <HymnSection>[];
+
+    for (final block in blocks) {
+      final lines = block
+          .split('\n')
+          .map((line) => line.trim())
+          .where((line) => line.isNotEmpty)
+          .toList();
+      if (lines.isEmpty) continue;
+
+      final first = lines.first;
+      final stanzaNumber = RegExp(r'^\d+$').firstMatch(first);
+      final chorus = RegExp(
+        r'^(chorus|refrain)$',
+        caseSensitive: false,
+      ).hasMatch(first);
+
+      if (stanzaNumber != null && lines.length > 1) {
+        sections.add(
+          HymnSection(
+            label: 'Stanza ${stanzaNumber.group(0)}',
+            lines: lines.skip(1).toList(),
+          ),
+        );
+      } else if (chorus && lines.length > 1) {
+        sections.add(
+          HymnSection(
+            label: _labelCase(first),
+            lines: lines.skip(1).toList(),
+            isChorus: true,
+          ),
+        );
+      } else {
+        final previousStanzas = sections
+            .where((section) => section.label.startsWith('Stanza '))
+            .length;
+        sections.add(
+          HymnSection(label: 'Stanza ${previousStanzas + 1}', lines: lines),
+        );
+      }
+    }
+
+    return sections;
+  }
+
+  static String _plainTextWithBreaks(String value) {
+    var text = value;
+    text = text.replaceAll(
+      RegExp(r'<h1[^>]*>.*?</h1>', caseSensitive: false, dotAll: true),
+      '',
+    );
+    text = text.replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n');
+    text = text.replaceAll(RegExp(r'</(p|div)>', caseSensitive: false), '\n\n');
+    text = text.replaceAll(RegExp(r'<[^>]*>'), '');
+    text = text.replaceAll(RegExp(r'[ \t]+'), ' ');
+    text = text.replaceAll(RegExp(r'\n{3,}'), '\n\n');
+    return text.trim();
+  }
+
+  static String _labelCase(String value) {
+    final lower = value.toLowerCase();
+    return lower.isEmpty
+        ? value
+        : '${lower[0].toUpperCase()}${lower.substring(1)}';
+  }
 }
 
 String _hymnEditKey(HymnLanguage language, int hymnId) =>
     'hymn_edit_${language.name}_$hymnId';
+
+const String hymnFavoritesPreferencePrefix = 'hymn_favorites_';
+const String defaultHymnCollectionName = 'Favourites';
+
+String _hymnCollectionsKey(HymnLanguage language) =>
+    '$hymnFavoritesPreferencePrefix${language.name}_collections';
+
+final hymnCollectionsRefreshProvider = StateProvider<int>((ref) => 0);
+
+final hymnCollectionsProvider = FutureProvider<Map<String, List<int>>>((
+  ref,
+) async {
+  ref.watch(hymnCollectionsRefreshProvider);
+  final language = ref.watch(hymnLanguageProvider);
+  return loadHymnCollections(language);
+});
+
+Future<Map<String, List<int>>> loadHymnCollections(
+  HymnLanguage language,
+) async {
+  final prefs = await SharedPreferences.getInstance();
+  final raw = prefs.getString(_hymnCollectionsKey(language));
+  if (raw == null || raw.trim().isEmpty) return const {};
+
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) return const {};
+    final result = <String, List<int>>{};
+    for (final entry in decoded.entries) {
+      final name = entry.key.toString().trim();
+      if (name.isEmpty || entry.value is! List) continue;
+      final ids =
+          (entry.value as List)
+              .map((value) => int.tryParse(value.toString()))
+              .whereType<int>()
+              .where((id) => id > 0)
+              .toSet()
+              .toList()
+            ..sort();
+      result[name] = ids;
+    }
+    return result;
+  } catch (_) {
+    return const {};
+  }
+}
+
+Future<void> saveHymnCollections(
+  HymnLanguage language,
+  Map<String, List<int>> collections,
+) async {
+  final prefs = await SharedPreferences.getInstance();
+  final normalized = <String, List<int>>{};
+  for (final entry in collections.entries) {
+    final name = entry.key.trim();
+    if (name.isEmpty) continue;
+    final ids = entry.value.where((id) => id > 0).toSet().toList()..sort();
+    normalized[name] = ids;
+  }
+  await prefs.setString(_hymnCollectionsKey(language), jsonEncode(normalized));
+}
+
+Future<void> toggleHymnInCollection({
+  required HymnLanguage language,
+  required int hymnId,
+  String collectionName = defaultHymnCollectionName,
+}) async {
+  final collections = Map<String, List<int>>.from(
+    await loadHymnCollections(language),
+  );
+  final name = collectionName.trim().isEmpty
+      ? defaultHymnCollectionName
+      : collectionName.trim();
+  final ids = collections[name]?.toSet() ?? <int>{};
+  if (ids.contains(hymnId)) {
+    ids.remove(hymnId);
+  } else {
+    ids.add(hymnId);
+  }
+  if (ids.isEmpty) {
+    collections.remove(name);
+  } else {
+    collections[name] = ids.toList()..sort();
+  }
+  await saveHymnCollections(language, collections);
+}
+
+Future<void> addHymnCollection({
+  required HymnLanguage language,
+  required String collectionName,
+}) async {
+  final name = collectionName.trim();
+  if (name.isEmpty) return;
+  final collections = Map<String, List<int>>.from(
+    await loadHymnCollections(language),
+  );
+  collections.putIfAbsent(name, () => <int>[]);
+  await saveHymnCollections(language, collections);
+}
 
 Future<void> saveHymnUserEdit({
   required HymnLanguage language,
@@ -168,10 +357,12 @@ final allHymnsProvider = FutureProvider<List<Hymn>>((ref) async {
   final selectedLanguage = ref.watch(hymnLanguageProvider);
 
   try {
-    final String response = await rootBundle.loadString(
-      selectedLanguage.assetPath,
+    final List<dynamic> data = await _loadHymnData(selectedLanguage);
+    unawaited(
+      _refreshHymnCorrections(selectedLanguage).then((didUpdate) {
+        if (didUpdate) ref.invalidateSelf();
+      }),
     );
-    final List<dynamic> data = json.decode(response);
     final hymns = data.map((json) => Hymn.fromJson(json)).toList();
     final prefs = await SharedPreferences.getInstance();
 
@@ -203,20 +394,159 @@ final allHymnsProvider = FutureProvider<List<Hymn>>((ref) async {
   }
 });
 
+String _hymnCorrectionDataKey(HymnLanguage language) =>
+    'hymn_corrections_${language.name}_data';
+
+String _hymnCorrectionHashKey(HymnLanguage language) =>
+    'hymn_corrections_${language.name}_hash';
+
+Future<List<dynamic>> _loadHymnData(HymnLanguage language) async {
+  final prefs = await SharedPreferences.getInstance();
+  final cachedCorrection = prefs.getString(_hymnCorrectionDataKey(language));
+  if (cachedCorrection != null && cachedCorrection.trim().isNotEmpty) {
+    try {
+      final decoded = jsonDecode(cachedCorrection);
+      if (decoded is List) return decoded;
+    } catch (_) {
+      await prefs.remove(_hymnCorrectionDataKey(language));
+      await prefs.remove(_hymnCorrectionHashKey(language));
+    }
+  }
+
+  final String response = await rootBundle.loadString(language.assetPath);
+  final decoded = jsonDecode(response);
+  return decoded is List ? decoded : const [];
+}
+
+Future<bool> _refreshHymnCorrections(HymnLanguage language) async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final storage = FirebaseStorage.instance;
+    final basePath = 'hymns/${language.name}';
+
+    final manifestBytes = await storage
+        .ref('$basePath/manifest.json')
+        .getData(64 * 1024);
+    if (manifestBytes == null || manifestBytes.isEmpty) return false;
+
+    final manifest = jsonDecode(utf8.decode(manifestBytes));
+    if (manifest is! Map) return false;
+
+    final remoteHash =
+        (manifest['hash'] ?? manifest['versionHash'] ?? manifest['version'])
+            ?.toString()
+            .trim();
+    if (remoteHash == null || remoteHash.isEmpty) return false;
+    if (prefs.getString(_hymnCorrectionHashKey(language)) == remoteHash) {
+      return false;
+    }
+
+    final dataPath = manifest['dataPath']?.toString().trim().replaceAll(
+      RegExp(r'^/+'),
+      '',
+    );
+    final remoteDataPath = dataPath == null || dataPath.isEmpty
+        ? '$basePath/data.json'
+        : dataPath;
+    final dataBytes = await storage
+        .ref(remoteDataPath)
+        .getData(10 * 1024 * 1024);
+    if (dataBytes == null || dataBytes.isEmpty) return false;
+
+    final rawData = utf8.decode(dataBytes);
+    final decoded = jsonDecode(rawData);
+    if (decoded is! List) return false;
+
+    await prefs.setString(_hymnCorrectionDataKey(language), rawData);
+    await prefs.setString(_hymnCorrectionHashKey(language), remoteHash);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+final dailyHymnProvider = FutureProvider<Hymn?>((ref) async {
+  final hymns = await ref.watch(allHymnsProvider.future);
+  if (hymns.isEmpty) return null;
+
+  // Favor well-known hymns that commonly have bundled MIDI, then fall back to
+  // a deterministic daily pick if the current language does not contain one.
+  const preferredIds = <int>[
+    1,
+    4,
+    10,
+    12,
+    15,
+    86,
+    100,
+    108,
+    109,
+    183,
+    229,
+    245,
+    249,
+    272,
+    290,
+    309,
+    334,
+    341,
+    422,
+    478,
+    483,
+    499,
+    516,
+    528,
+    547,
+    590,
+    608,
+    618,
+    620,
+  ];
+
+  final now = DateTime.now();
+  final dayOfYear = now.difference(DateTime(now.year)).inDays + 1;
+  final targetId = preferredIds[(dayOfYear - 1) % preferredIds.length];
+
+  for (final offset in List<int>.generate(preferredIds.length, (i) => i)) {
+    final candidateId =
+        preferredIds[(preferredIds.indexOf(targetId) + offset) %
+            preferredIds.length];
+    for (final hymn in hymns) {
+      if (hymn.id == candidateId) return hymn;
+    }
+  }
+
+  return hymns[(dayOfYear - 1) % hymns.length];
+});
+
 // --- 3. LOGIC PROVIDER ---
 final filteredHymnsProvider = Provider<AsyncValue<List<Hymn>>>((ref) {
   final allHymnsAsync = ref.watch(allHymnsProvider);
   final search = ref.watch(hymnSearchProvider).toLowerCase();
   final sortMode = ref.watch(hymnSortModeProvider);
+  final collections = ref.watch(hymnCollectionsProvider).valueOrNull;
 
   return allHymnsAsync.whenData((hymns) {
+    final favoriteIds =
+        collections?.values.expand((ids) => ids).toSet() ?? const <int>{};
+
     List<Hymn> filtered = hymns.where((h) {
+      if (sortMode == 'Favourites' && !favoriteIds.contains(h.id)) {
+        return false;
+      }
       return h.id.toString().contains(search) ||
           h.title.toLowerCase().contains(search) ||
           h.lyrics.toLowerCase().contains(search);
     }).toList();
 
-    if (sortMode == 'Alphabet') {
+    if (RegExp(r'^\d+$').hasMatch(search)) {
+      final target = int.tryParse(search);
+      filtered.sort((a, b) {
+        if (target != null && a.id == target) return -1;
+        if (target != null && b.id == target) return 1;
+        return a.id.compareTo(b.id);
+      });
+    } else if (sortMode == 'Alphabet') {
       filtered.sort((a, b) => a.title.compareTo(b.title));
     } else if (sortMode == 'Numerical') {
       filtered.sort((a, b) => a.id.compareTo(b.id));
@@ -234,6 +564,7 @@ final filteredHymnsProvider = Provider<AsyncValue<List<Hymn>>>((ref) {
 
 // --- 4. HARDWARE PROVIDER ---
 final keepScreenOnProvider = StateProvider<bool>((ref) {
+  // ignore: deprecated_member_use
   ref.listenSelf((previous, next) {
     if (next) {
       WakelockPlus.enable();
@@ -284,7 +615,8 @@ class AudioNotifier extends StateNotifier<AudioState> {
       if (mounted) state = state.copyWith(duration: d);
     });
     _player.onPlayerStateChanged.listen((s) {
-      if (mounted) state = state.copyWith(isPlaying: s == PlayerState.playing);
+      if (!mounted) return;
+      state = state.copyWith(isPlaying: s == PlayerState.playing);
     });
     _player.onPlayerComplete.listen((_) {
       if (mounted) {
@@ -489,12 +821,12 @@ class AudioNotifier extends StateNotifier<AudioState> {
         return false;
       }
 
-      // 5. Clean Path for AudioPlayer (Remove 'assets/' prefix if present)
+      // 5. Play using audioplayers because it handles the bundled MIDI assets
+      // reliably on Android devices. Some media-session backends do not support
+      // .mid files, which caused hymns to stop playing.
       if (fullPath.startsWith('assets/')) {
-        fullPath = fullPath.substring(7);
+        fullPath = fullPath.substring('assets/'.length);
       }
-
-      // 6. Play
       await _player.stop();
       await _player.play(AssetSource(fullPath));
 

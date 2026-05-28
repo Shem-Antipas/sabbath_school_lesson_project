@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
@@ -31,6 +32,7 @@ class BibleApiService {
   BibleApiService._internal();
 
   static Database? _database;
+  static final Set<BibleVersion> _ensuredVersions = <BibleVersion>{};
   static Map<String, String> get englishNames => _englishNames;
   static Map<String, String> get swahiliNames => _swahiliNames;
   static Map<String, String> get luoNames => _luoNames;
@@ -407,6 +409,13 @@ class BibleApiService {
     return _database!;
   }
 
+  Future<void> warmUpAllVersions() async {
+    final db = await _db;
+    for (final version in BibleVersion.values) {
+      await _ensureVersionImported(db, version);
+    }
+  }
+
   Future<Database> _initDatabase() async {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, "bible.db");
@@ -414,7 +423,7 @@ class BibleApiService {
     final exists = await databaseExists(path);
 
     if (!exists) {
-      print("Creating new copy of database from assets...");
+      debugPrint("Creating new copy of database from assets...");
       try {
         await Directory(dirname(path)).create(recursive: true);
       } catch (_) {}
@@ -425,52 +434,52 @@ class BibleApiService {
         data.lengthInBytes,
       );
       await File(path).writeAsBytes(bytes, flush: true);
-      print("Database copied successfully!");
+      debugPrint("Database copied successfully!");
     }
 
-    final db = await openDatabase(path, version: 1, readOnly: false);
-    await _checkAndImportVersions(db);
-    return db;
+    return openDatabase(path, version: 1, readOnly: false);
   }
 
-  Future<void> _checkAndImportVersions(Database db) async {
-    for (var version in BibleVersion.values) {
-      if (version == BibleVersion.kjv) continue;
+  Future<void> _ensureVersionImported(Database db, BibleVersion version) async {
+    if (version == BibleVersion.kjv || _ensuredVersions.contains(version)) {
+      return;
+    }
 
-      await db.execute(
-        'CREATE TABLE IF NOT EXISTS ${version.tableName} (book TEXT, chapter INTEGER, verse INTEGER, content TEXT)',
-      );
+    await db.execute(
+      'CREATE TABLE IF NOT EXISTS ${version.tableName} (book TEXT, chapter INTEGER, verse INTEGER, content TEXT)',
+    );
 
-      final countResult = await db.rawQuery(
-        'SELECT COUNT(*) as count FROM ${version.tableName}',
-      );
-      final int count = Sqflite.firstIntValue(countResult) ?? 0;
+    final countResult = await db.rawQuery(
+      'SELECT COUNT(*) as count FROM ${version.tableName}',
+    );
+    final int count = Sqflite.firstIntValue(countResult) ?? 0;
 
-      if (count == 0) {
-        print("Importing ${version.label}...");
-        try {
-          final String jsonString = await rootBundle.loadString(
-            version.assetPath,
-          );
-          final dynamic decodedData = json.decode(jsonString);
-          final batch = db.batch();
+    if (count > 0) {
+      _ensuredVersions.add(version);
+      return;
+    }
 
-          if (decodedData is Map<String, dynamic> &&
-              decodedData.containsKey('BIBLEBOOK') &&
-              decodedData['BIBLEBOOK'] is List) {
-            _parseListStructure(decodedData, batch, version.tableName);
-          } else if (decodedData is Map<String, dynamic>) {
-            _parseMapStructure(decodedData, batch, version.tableName);
-          } else {
-            print("❌ Unknown JSON format for ${version.label}");
-          }
+    debugPrint("Importing ${version.label}...");
+    try {
+      final String jsonString = await rootBundle.loadString(version.assetPath);
+      final dynamic decodedData = json.decode(jsonString);
+      final batch = db.batch();
 
-          await batch.commit(noResult: true);
-          print("✅ Imported ${version.label} successfully!");
-        } catch (e) {
-          print("❌ Error importing ${version.label}: $e");
-        }
+      if (decodedData is Map<String, dynamic> &&
+          decodedData.containsKey('BIBLEBOOK') &&
+          decodedData['BIBLEBOOK'] is List) {
+        _parseListStructure(decodedData, batch, version.tableName);
+      } else if (decodedData is Map<String, dynamic>) {
+        _parseMapStructure(decodedData, batch, version.tableName);
+      } else {
+        debugPrint("Unknown JSON format for ${version.label}");
       }
+
+      await batch.commit(noResult: true);
+      _ensuredVersions.add(version);
+      debugPrint("Imported ${version.label} successfully!");
+    } catch (e) {
+      debugPrint("Error importing ${version.label}: $e");
     }
   }
 
@@ -637,6 +646,7 @@ class BibleApiService {
     BibleVersion version = BibleVersion.kjv,
   }) async {
     final db = await _db;
+    await _ensureVersionImported(db, version);
     final List<Map<String, dynamic>> rawMaps = await db.rawQuery(
       'SELECT DISTINCT book FROM bible',
     );
@@ -699,6 +709,7 @@ class BibleApiService {
     bookName = _getStandardBookId(bookName);
 
     final db = await _db;
+    await _ensureVersionImported(db, version);
     final List<Map<String, dynamic>> maps = await db.query(
       version.tableName,
       columns: ['verse', 'content'],
@@ -722,6 +733,7 @@ class BibleApiService {
     String testament = 'ALL', // Options: 'ALL', 'OT', 'NT'
   }) async {
     final db = await _db;
+    await _ensureVersionImported(db, version);
 
     String cleanQuery = query.replaceAll(RegExp(r'[^\w\s]'), '').trim();
     if (cleanQuery.isEmpty) return [];

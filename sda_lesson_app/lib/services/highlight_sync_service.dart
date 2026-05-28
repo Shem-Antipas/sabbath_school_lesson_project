@@ -18,7 +18,11 @@ class HighlightSyncService {
       if (data == null || data.isEmpty) return;
       final cloudValue = utf8.decode(data);
       if (cloudValue.trim().isEmpty) return;
-      await prefs.setString(localKey, cloudValue);
+      final localValue = prefs.getString(localKey);
+      await prefs.setString(
+        localKey,
+        _mergeJsonArrayStrings(localValue, cloudValue),
+      );
     } catch (_) {
       // Best-effort background refresh only.
     }
@@ -39,7 +43,11 @@ class HighlightSyncService {
       if (decoded is! List) return;
       final cloudList = decoded.map((e) => e.toString()).toList();
       if (cloudList.isEmpty) return;
-      await prefs.setStringList(localKey, cloudList);
+      final localList = prefs.getStringList(localKey) ?? const <String>[];
+      await prefs.setStringList(
+        localKey,
+        _mergeStringLists(localList, cloudList),
+      );
     } catch (_) {
       // Best-effort background refresh only.
     }
@@ -203,5 +211,37 @@ class HighlightSyncService {
     } catch (_) {
       // Local cache remains valid even when cloud sync is unavailable.
     }
+  }
+
+  static String _mergeJsonArrayStrings(String? localValue, String cloudValue) {
+    if (localValue == null || localValue.trim().isEmpty) return cloudValue;
+
+    try {
+      final localDecoded = jsonDecode(localValue);
+      final cloudDecoded = jsonDecode(cloudValue);
+      if (localDecoded is! List || cloudDecoded is! List) return cloudValue;
+
+      final seen = <String>{};
+      final merged = <dynamic>[];
+      for (final item in [...localDecoded, ...cloudDecoded]) {
+        final key = jsonEncode(item);
+        if (seen.add(key)) merged.add(item);
+      }
+      return jsonEncode(merged);
+    } catch (_) {
+      return localValue;
+    }
+  }
+
+  static List<String> _mergeStringLists(
+    List<String> localList,
+    List<String> cloudList,
+  ) {
+    final seen = <String>{};
+    final merged = <String>[];
+    for (final value in [...localList, ...cloudList]) {
+      if (seen.add(value)) merged.add(value);
+    }
+    return merged;
   }
 }

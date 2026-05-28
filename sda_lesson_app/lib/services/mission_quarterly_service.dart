@@ -1,10 +1,14 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:hive_flutter/hive_flutter.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
 import 'package:image/image.dart' as img;
+import 'package:path_provider/path_provider.dart';
 import 'package:syncfusion_flutter_pdf/pdf.dart';
 import '../models/mission_quarterly.dart';
 
@@ -12,22 +16,42 @@ class MissionQuarterlyService {
   static const String adultUrl = 'https://am.adventistmission.org/mq-adult';
   static const String childrenUrl =
       'https://am.adventistmission.org/mq-children';
+  static const String _libraryCacheBox = 'mission_quarterly_cache';
+  static const String _libraryCacheKey = 'mission_quarterly_library_v1';
 
   Future<Map<MissionQuarterlyAudience, List<MissionQuarterlyIssue>>>
   fetchLibrary() async {
-    final adult = await _fetchIssuesForAudience(
-      MissionQuarterlyAudience.adultYouth,
-      adultUrl,
-    );
-    final children = await _fetchIssuesForAudience(
-      MissionQuarterlyAudience.children,
-      childrenUrl,
-    );
+    final cached = await _readCachedLibrary();
+    final connectivity = await Connectivity().checkConnectivity();
+    final isOffline = connectivity.contains(ConnectivityResult.none);
 
-    return {
-      MissionQuarterlyAudience.adultYouth: adult,
-      MissionQuarterlyAudience.children: children,
-    };
+    if (isOffline && _hasCachedLibrary(cached)) {
+      return _sortLibrary(cached);
+    }
+
+    try {
+      final adult = await _fetchIssuesForAudience(
+        MissionQuarterlyAudience.adultYouth,
+        adultUrl,
+      );
+      final children = await _fetchIssuesForAudience(
+        MissionQuarterlyAudience.children,
+        childrenUrl,
+      );
+
+      final fresh = _sortLibrary({
+        MissionQuarterlyAudience.adultYouth: adult,
+        MissionQuarterlyAudience.children: children,
+      });
+      await _writeCachedLibrary(fresh);
+      return fresh;
+    } catch (e) {
+      debugPrint('MissionQuarterlyService library fetch failed: $e');
+      if (_hasCachedLibrary(cached)) {
+        return _sortLibrary(cached);
+      }
+      throw Exception('Mission stories need an internet connection.');
+    }
   }
 
   static final Map<String, List<MissionQuarterlyTopic>> _tocCache = {};
@@ -39,6 +63,12 @@ class MissionQuarterlyService {
     }
 
     try {
+      final cached = await _readCachedCoverImage(issue);
+      if (cached != null && cached.isNotEmpty) {
+        _coverImageCache[issue.pdfUrl] = cached;
+        return cached;
+      }
+
       final partialResponse = await http.get(
         Uri.parse(issue.pdfUrl),
         headers: const {'Range': 'bytes=0-3200000'},
@@ -51,22 +81,24 @@ class MissionQuarterlyService {
         );
         if (partialImage != null && partialImage.isNotEmpty) {
           _coverImageCache[issue.pdfUrl] = partialImage;
+          await _writeCachedCoverImage(issue, partialImage);
           return partialImage;
         }
       }
 
       final fullResponse = await http.get(Uri.parse(issue.pdfUrl));
       if (fullResponse.statusCode != 200 || fullResponse.bodyBytes.isEmpty) {
-        _coverImageCache[issue.pdfUrl] = null;
         return null;
       }
 
       final image = await _extractLikelyCoverImage(fullResponse.bodyBytes);
       _coverImageCache[issue.pdfUrl] = image;
+      if (image != null && image.isNotEmpty) {
+        await _writeCachedCoverImage(issue, image);
+      }
       return image;
     } catch (e) {
       debugPrint('Mission cover extraction failed: $e');
-      _coverImageCache[issue.pdfUrl] = null;
       return null;
     }
   }
@@ -94,7 +126,7 @@ class MissionQuarterlyService {
       final PdfTextExtractor extractor = PdfTextExtractor(doc);
       final int pageCount = doc.pages.count;
       final int scanEnd = pageCount > 0
-          ? (pageCount - 1 < 4 ? pageCount - 1 : 4)
+          ? (pageCount - 1 < 8 ? pageCount - 1 : 8)
           : 0;
       String scanText = '';
       if (pageCount > 0) {
@@ -201,12 +233,118 @@ class MissionQuarterlyService {
       return withFallbacks;
     } catch (e) {
       debugPrint('MissionQuarterlyService error ($landingUrl): $e');
-      return _fillMissingQuarters(
-        audience,
-        const <MissionQuarterlyIssue>[],
-        '',
-      );
+      rethrow;
     }
+  }
+
+  bool _hasCachedLibrary(
+    Map<MissionQuarterlyAudience, List<MissionQuarterlyIssue>> data,
+  ) {
+    return (data[MissionQuarterlyAudience.adultYouth]?.isNotEmpty ?? false) ||
+        (data[MissionQuarterlyAudience.children]?.isNotEmpty ?? false);
+  }
+
+  Map<MissionQuarterlyAudience, List<MissionQuarterlyIssue>> _sortLibrary(
+    Map<MissionQuarterlyAudience, List<MissionQuarterlyIssue>> data,
+  ) {
+    return {
+      MissionQuarterlyAudience.adultYouth: [
+        ...(data[MissionQuarterlyAudience.adultYouth] ?? const []),
+      ]..sort((a, b) => b.sortKey.compareTo(a.sortKey)),
+      MissionQuarterlyAudience.children: [
+        ...(data[MissionQuarterlyAudience.children] ?? const []),
+      ]..sort((a, b) => b.sortKey.compareTo(a.sortKey)),
+    };
+  }
+
+  Future<Map<MissionQuarterlyAudience, List<MissionQuarterlyIssue>>>
+  _readCachedLibrary() async {
+    try {
+      final box = await Hive.openBox(_libraryCacheBox);
+      final raw = box.get(_libraryCacheKey);
+      if (raw == null) return const {};
+
+      final decoded = raw is String ? jsonDecode(raw) : raw;
+      if (decoded is! Map) return const {};
+
+      List<MissionQuarterlyIssue> parseList(
+        MissionQuarterlyAudience audience,
+        dynamic value,
+      ) {
+        if (value is! List) return const <MissionQuarterlyIssue>[];
+        return value
+            .whereType<Map>()
+            .map((item) => _issueFromJson(audience, item))
+            .whereType<MissionQuarterlyIssue>()
+            .toList();
+      }
+
+      return _sortLibrary({
+        MissionQuarterlyAudience.adultYouth: parseList(
+          MissionQuarterlyAudience.adultYouth,
+          decoded['adultYouth'],
+        ),
+        MissionQuarterlyAudience.children: parseList(
+          MissionQuarterlyAudience.children,
+          decoded['children'],
+        ),
+      });
+    } catch (e) {
+      debugPrint('Mission library cache read skipped: $e');
+      return const {};
+    }
+  }
+
+  Future<void> _writeCachedLibrary(
+    Map<MissionQuarterlyAudience, List<MissionQuarterlyIssue>> data,
+  ) async {
+    try {
+      final box = await Hive.openBox(_libraryCacheBox);
+      final payload = {
+        'updatedAt': DateTime.now().toIso8601String(),
+        'adultYouth': (data[MissionQuarterlyAudience.adultYouth] ?? const [])
+            .map(_issueToJson)
+            .toList(),
+        'children': (data[MissionQuarterlyAudience.children] ?? const [])
+            .map(_issueToJson)
+            .toList(),
+      };
+      await box.put(_libraryCacheKey, jsonEncode(payload));
+    } catch (e) {
+      debugPrint('Mission library cache write skipped: $e');
+    }
+  }
+
+  Map<String, dynamic> _issueToJson(MissionQuarterlyIssue issue) {
+    return {
+      'title': issue.title,
+      'year': issue.year,
+      'quarter': issue.quarter,
+      'humanDate': issue.humanDate,
+      'pdfUrl': issue.pdfUrl,
+      'sourceUrl': issue.sourceUrl,
+      'coverUrl': issue.coverUrl,
+    };
+  }
+
+  MissionQuarterlyIssue? _issueFromJson(
+    MissionQuarterlyAudience audience,
+    Map<dynamic, dynamic> raw,
+  ) {
+    final year = int.tryParse((raw['year'] ?? '').toString()) ?? 0;
+    final quarter = int.tryParse((raw['quarter'] ?? '').toString()) ?? 0;
+    final pdfUrl = (raw['pdfUrl'] ?? '').toString();
+    if (year <= 0 || quarter <= 0 || pdfUrl.trim().isEmpty) return null;
+    return MissionQuarterlyIssue(
+      audience: audience,
+      title: (raw['title'] ?? _quarterTitle(year, quarter)).toString(),
+      year: year,
+      quarter: quarter,
+      humanDate: (raw['humanDate'] ?? _humanDate(year, quarter)).toString(),
+      pdfUrl: pdfUrl,
+      sourceUrl: (raw['sourceUrl'] ?? pdfUrl).toString(),
+      coverUrl: (raw['coverUrl'] ?? '').toString(),
+    );
   }
 
   Future<List<MissionQuarterlyTopic>> _fetchTopicsFromSourcePage(
@@ -214,6 +352,9 @@ class MissionQuarterlyService {
   ) async {
     final sourceUrl = issue.sourceUrl.trim();
     if (sourceUrl.isEmpty || !sourceUrl.startsWith('http')) {
+      return const <MissionQuarterlyTopic>[];
+    }
+    if (Uri.tryParse(sourceUrl)?.path.toLowerCase().endsWith('.pdf') ?? false) {
       return const <MissionQuarterlyTopic>[];
     }
 
@@ -228,15 +369,24 @@ class MissionQuarterlyService {
       final topics = <MissionQuarterlyTopic>[];
       final seen = <String>{};
 
+      final storiesFromQuarterSection = _parseStoriesFromQuarterSection(
+        doc,
+        issue,
+      );
+      if (storiesFromQuarterSection.isNotEmpty) {
+        return _orderedMissionTopics(storiesFromQuarterSection);
+      }
+
       void addTopic({
         required String title,
         required int page,
         String subtitle = '',
       }) {
-        final cleanTitle = title.trim();
+        final cleanTitle = _cleanMissionTopicTitle(title);
         final cleanSubtitle = subtitle.trim();
         if (cleanTitle.isEmpty || page <= 0) return;
         if (_isMissionOfferingBankText(cleanTitle)) return;
+        if (_isBadMissionTopicTitle(cleanTitle)) return;
         final key = '$page|${cleanTitle.toLowerCase()}';
         if (!seen.add(key)) return;
         topics.add(
@@ -291,12 +441,108 @@ class MissionQuarterlyService {
         }
       }
 
-      topics.sort((a, b) => a.page.compareTo(b.page));
-      return topics;
+      return _orderedMissionTopics(topics);
     } catch (e) {
       debugPrint('Mission source TOC parse failed ($sourceUrl): $e');
       return const <MissionQuarterlyTopic>[];
     }
+  }
+
+  List<MissionQuarterlyTopic> _parseStoriesFromQuarterSection(
+    dom.Document doc,
+    MissionQuarterlyIssue issue,
+  ) {
+    final body = doc.body;
+    if (body == null) return const <MissionQuarterlyTopic>[];
+
+    final topicNodes = <MissionQuarterlyTopic>[];
+    final flatNodes = body.querySelectorAll('h1, h2, h3, h4, p, a');
+    bool inTargetQuarter = false;
+    int syntheticPage = 4;
+
+    String? pendingTitle;
+    String? pendingDate;
+
+    void flushPending() {
+      final title = pendingTitle?.trim() ?? '';
+      if (title.isEmpty) return;
+      if (_isBadMissionTopicTitle(title) || _isMissionOfferingBankText(title)) {
+        pendingTitle = null;
+        pendingDate = null;
+        return;
+      }
+      topicNodes.add(
+        MissionQuarterlyTopic(
+          title: title,
+          page: syntheticPage,
+          subtitle: pendingDate?.trim() ?? '',
+        ),
+      );
+      syntheticPage += 2;
+      pendingTitle = null;
+      pendingDate = null;
+    }
+
+    for (final node in flatNodes) {
+      final text = node.text
+          .replaceAll('\u00a0', ' ')
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim();
+      if (text.isEmpty) continue;
+
+      final quarter = _parseQuarterLabel(text);
+      if (quarter != null) {
+        flushPending();
+        inTargetQuarter =
+            quarter.$1 == issue.year && quarter.$2 == issue.quarter;
+        continue;
+      }
+
+      if (!inTargetQuarter) continue;
+      final lower = text.toLowerCase();
+      if (lower.contains('archive of older issues') ||
+          lower.contains('portuguese version') ||
+          lower.contains('spanish version') ||
+          lower.contains('bahasa version') ||
+          lower.contains('download now') ||
+          lower.contains('download this issue') ||
+          lower.contains('view story list')) {
+        flushPending();
+        if (lower.contains('archive of older issues')) break;
+        continue;
+      }
+
+      if (node.localName == 'h2' ||
+          node.localName == 'h3' ||
+          node.localName == 'h4') {
+        final anchor = node.querySelector('a[href]');
+        final title = _cleanMissionTopicTitle(anchor?.text ?? text);
+        if (title.isEmpty ||
+            _isBadMissionTopicTitle(title) ||
+            _isMissionOfferingBankText(title)) {
+          continue;
+        }
+        flushPending();
+        pendingTitle = title;
+        pendingDate = null;
+        continue;
+      }
+
+      if (pendingTitle != null && _looksLikeMissionDate(text)) {
+        pendingDate = text;
+        flushPending();
+      }
+    }
+
+    flushPending();
+    return topicNodes;
+  }
+
+  bool _looksLikeMissionDate(String text) {
+    return RegExp(
+      r'^(January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},\s+\d{4}$',
+      caseSensitive: false,
+    ).hasMatch(text.trim());
   }
 
   List<MissionQuarterlyIssue> _fillMissingQuarters(
@@ -345,6 +591,35 @@ class MissionQuarterlyService {
     final plain = <MissionQuarterlyTopic>[];
     final seen = <String>{};
 
+    void addTopic(
+      List<MissionQuarterlyTopic> bucket, {
+      required String title,
+      required int page,
+      String subtitle = '',
+    }) {
+      final cleanTitle = _cleanMissionTopicTitle(title);
+      if (page <= 0 || cleanTitle.isEmpty) return;
+      final lower = cleanTitle.toLowerCase();
+      final isSectionHeader =
+          RegExp(r'^[A-Z][A-Z\s\-\|]+$').hasMatch(cleanTitle) ||
+          lower.contains('adventist mission') ||
+          lower == 'contents' ||
+          lower.contains('printable mission offering bank') ||
+          lower.contains('mission offering bank') ||
+          lower.contains('offering bank');
+      if (isSectionHeader || _isBadMissionTopicTitle(cleanTitle)) return;
+
+      final key = '$page|$lower';
+      if (!seen.add(key)) return;
+      bucket.add(
+        MissionQuarterlyTopic(
+          title: cleanTitle,
+          page: page,
+          subtitle: subtitle.trim(),
+        ),
+      );
+    }
+
     for (final line in lines) {
       // Typical MQ line:
       // " 4 My Brand-New Life | January 3"
@@ -355,18 +630,7 @@ class MissionQuarterlyService {
         final page = int.tryParse(withDate.group(1) ?? '') ?? 0;
         final title = (withDate.group(2) ?? '').trim();
         final subtitle = (withDate.group(3) ?? '').trim();
-        if (page > 0 && title.isNotEmpty) {
-          final key = '$page|$title';
-          if (seen.add(key)) {
-            dated.add(
-              MissionQuarterlyTopic(
-                title: title,
-                page: page,
-                subtitle: subtitle,
-              ),
-            );
-          }
-        }
+        addTopic(dated, title: title, page: page, subtitle: subtitle);
         continue;
       }
 
@@ -376,26 +640,70 @@ class MissionQuarterlyService {
       if (plainMatch != null) {
         final page = int.tryParse(plainMatch.group(1) ?? '') ?? 0;
         final title = (plainMatch.group(2) ?? '').trim();
-        final lower = title.toLowerCase();
-        final isSectionHeader =
-            RegExp(r'^[A-Z][A-Z\s\-\|]+$').hasMatch(title) ||
-            lower.contains('adventist mission') ||
-            lower == 'contents' ||
-            lower.contains('printable mission offering bank') ||
-            lower.contains('mission offering bank') ||
-            lower.contains('offering bank');
-        if (page > 0 && title.isNotEmpty && !isSectionHeader) {
-          final key = '$page|$title';
-          if (seen.add(key)) {
-            plain.add(MissionQuarterlyTopic(title: title, page: page));
-          }
-        }
+        addTopic(plain, title: title, page: page);
+        continue;
+      }
+
+      // Some Adventist Mission PDFs extract TOC rows as:
+      // "Happy Butterflies 4" or "Prayer of Faith .... 6".
+      final trailingPage = RegExp(
+        r'^\s*(.+?)\s*(?:\.{2,}|\s)\s(\d{1,3})\s*$',
+      ).firstMatch(line);
+      if (trailingPage != null) {
+        final title = (trailingPage.group(1) ?? '').trim();
+        final page = int.tryParse(trailingPage.group(2) ?? '') ?? 0;
+        addTopic(plain, title: title, page: page);
       }
     }
 
     final out = dated.isNotEmpty ? dated : plain;
-    out.sort((a, b) => a.page.compareTo(b.page));
-    return out;
+    return _orderedMissionTopics(out);
+  }
+
+  List<MissionQuarterlyTopic> _orderedMissionTopics(
+    List<MissionQuarterlyTopic> input,
+  ) {
+    final byKey = <String, MissionQuarterlyTopic>{};
+    for (final topic in input) {
+      final cleanTitle = _cleanMissionTopicTitle(topic.title);
+      if (cleanTitle.isEmpty || _isBadMissionTopicTitle(cleanTitle)) continue;
+      final key = '${topic.page}|${cleanTitle.toLowerCase()}';
+      byKey[key] = MissionQuarterlyTopic(
+        title: cleanTitle,
+        page: topic.page,
+        subtitle: topic.subtitle,
+      );
+    }
+
+    final ordered = byKey.values.toList()
+      ..sort((a, b) {
+        final byPage = a.page.compareTo(b.page);
+        if (byPage != 0) return byPage;
+        return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+      });
+    return ordered;
+  }
+
+  String _cleanMissionTopicTitle(String raw) {
+    return raw
+        .replaceAll('\u00a0', ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .replaceAll(RegExp(r'\.{2,}'), ' ')
+        .trim()
+        .replaceFirst(RegExp(r'^[\-\–—•]+\s*'), '')
+        .trim();
+  }
+
+  bool _isBadMissionTopicTitle(String title) {
+    final lower = title.trim().toLowerCase();
+    if (lower.length < 4) return true;
+    if (lower == 'contents') return true;
+    if (lower.contains('view story list')) return true;
+    if (lower.contains('download this issue')) return true;
+    if (lower.contains('quarter') && lower.contains('mission')) return true;
+    if (lower.contains('and then') && lower.contains('asked when')) return true;
+    if (RegExp(r'^\d+$').hasMatch(lower)) return true;
+    return false;
   }
 
   String? _extractFirstQuarterLabel(dom.Document doc) {
@@ -579,6 +887,47 @@ class MissionQuarterlyService {
       }
     }
     return null;
+  }
+
+  Future<File> _coverCacheFile(MissionQuarterlyIssue issue) async {
+    final dir = await getApplicationSupportDirectory();
+    final folder = Directory('${dir.path}/mission_covers');
+    if (!await folder.exists()) {
+      await folder.create(recursive: true);
+    }
+    return File('${folder.path}/${_stableCacheKey(issue.pdfUrl)}.png');
+  }
+
+  Future<Uint8List?> _readCachedCoverImage(MissionQuarterlyIssue issue) async {
+    try {
+      final file = await _coverCacheFile(issue);
+      if (!await file.exists()) return null;
+      return await file.readAsBytes();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _writeCachedCoverImage(
+    MissionQuarterlyIssue issue,
+    Uint8List bytes,
+  ) async {
+    try {
+      final file = await _coverCacheFile(issue);
+      await file.writeAsBytes(bytes, flush: false);
+    } catch (_) {
+      // Cover caching should never block the library.
+    }
+  }
+
+  String _stableCacheKey(String value) {
+    const int fnvPrime = 0x01000193;
+    int hash = 0x811C9DC5;
+    for (final codeUnit in value.codeUnits) {
+      hash ^= codeUnit;
+      hash = (hash * fnvPrime) & 0xFFFFFFFF;
+    }
+    return hash.toRadixString(16).padLeft(8, '0');
   }
 
   List<_ScoredImageCandidate> _extractLikelyJpegCandidates(Uint8List bytes) {

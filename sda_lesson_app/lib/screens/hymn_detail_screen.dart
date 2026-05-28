@@ -103,7 +103,7 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
                           color: inputNumber.isNotEmpty
-                              ? const Color(0xFF7D2D3B)
+                              ? const Color(0xFF082A5C)
                               : Colors.transparent,
                           width: 2,
                         ),
@@ -114,7 +114,7 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                           style: const TextStyle(
                             fontSize: 36,
                             fontWeight: FontWeight.bold,
-                            color: Color(0xFF7D2D3B),
+                            color: Color(0xFF082A5C),
                             letterSpacing: 4,
                           ),
                         ),
@@ -158,7 +158,7 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                               alignment: Alignment.center,
                               decoration: BoxDecoration(
                                 color: isGo
-                                    ? const Color(0xFF7D2D3B)
+                                    ? const Color(0xFF082A5C)
                                     : (isDark
                                           ? Colors.grey[800]!
                                           : Colors.white),
@@ -166,14 +166,16 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                                 border: isGo
                                     ? null
                                     : Border.all(
-                                        color: Colors.grey.withOpacity(0.3),
+                                        color: Colors.grey.withValues(
+                                          alpha: 0.3,
+                                        ),
                                       ),
                                 boxShadow: isGo
                                     ? [
                                         BoxShadow(
                                           color: const Color(
-                                            0xFF7D2D3B,
-                                          ).withOpacity(0.4),
+                                            0xFF082A5C,
+                                          ).withValues(alpha: 0.4),
                                           blurRadius: 8,
                                           offset: const Offset(0, 4),
                                         ),
@@ -288,13 +290,17 @@ Shared from Advent Study Hub
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bgColor = isDark ? const Color(0xFF121212) : Colors.white;
     final textColor = isDark ? Colors.white : Colors.black;
-    final iconColor = isDark ? Colors.white : const Color(0xFF7D2D3B);
+    final iconColor = isDark ? Colors.white : const Color(0xFF082A5C);
 
     final currentHymn = _hymns[_currentIndex];
     final audioState = ref.watch(audioProvider);
     final bool isCurrentPlayingHymn =
         audioState.currentHymn?.id == currentHymn.id;
     final bool isPlaying = isCurrentPlayingHymn && audioState.isPlaying;
+    final currentLanguage = ref.watch(hymnLanguageProvider);
+    final collections = ref.watch(hymnCollectionsProvider).valueOrNull;
+    final isFavourite =
+        collections?.values.any((ids) => ids.contains(currentHymn.id)) ?? false;
 
     return Scaffold(
       backgroundColor: bgColor,
@@ -310,6 +316,29 @@ Shared from Advent Study Hub
           style: TextStyle(color: textColor, fontWeight: FontWeight.bold),
         ),
         actions: [
+          IconButton(
+            icon: Icon(
+              isFavourite
+                  ? Icons.bookmark_rounded
+                  : Icons.bookmark_border_rounded,
+              color: iconColor,
+            ),
+            tooltip: isFavourite
+                ? "Remove from favourites"
+                : "Add to favourites",
+            onPressed: () async {
+              await toggleHymnInCollection(
+                language: currentLanguage,
+                hymnId: currentHymn.id,
+              );
+              ref.read(hymnCollectionsRefreshProvider.notifier).state++;
+            },
+          ),
+          IconButton(
+            icon: Icon(Icons.playlist_add_rounded, color: iconColor),
+            tooltip: "Collections",
+            onPressed: () => _showCollectionsSheet(currentHymn),
+          ),
           IconButton(
             icon: Icon(Icons.copy, color: iconColor),
             tooltip: "Copy to Clipboard",
@@ -332,17 +361,15 @@ Shared from Advent Study Hub
         ],
       ),
 
-      // ✅ FLOATING SEARCH BUTTON
       floatingActionButton: Padding(
         padding: const EdgeInsets.only(bottom: 90.0),
         child: FloatingActionButton(
           onPressed: _showHymnSearchDialog,
-          backgroundColor: const Color(0xFF7D2D3B),
+          backgroundColor: const Color(0xFF082A5C),
           elevation: 4,
           child: const Icon(Icons.search, color: Colors.white, size: 28),
         ),
       ),
-
       body: SelectionArea(
         child: PageView.builder(
           controller: _pageController,
@@ -380,7 +407,7 @@ Shared from Advent Study Hub
                       ? Icons.pause_circle_filled
                       : Icons.play_circle_fill,
                   size: 34,
-                  color: const Color(0xFF7D2D3B),
+                  color: const Color(0xFF082A5C),
                 ),
                 onPressed: () async {
                   if (isCurrentPlayingHymn) {
@@ -418,6 +445,7 @@ Shared from Advent Study Hub
 
   Widget _buildHymnContent(Hymn hymn, double fontSize, bool isDark) {
     bool isHtml = hymn.htmlContent.contains("<");
+    final sections = hymn.sections;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
@@ -425,12 +453,14 @@ Shared from Advent Study Hub
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Text(
-            Hymn.cleanTitle(hymn.title).toUpperCase(),
+            'HYMN ${hymn.id} • ${Hymn.cleanTitle(hymn.title).toUpperCase()}',
             textAlign: TextAlign.center,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: 24,
               fontWeight: FontWeight.w900,
-              color: isDark ? Colors.white : const Color(0xFF7D2D3B),
+              color: isDark ? Colors.white : const Color(0xFF082A5C),
               letterSpacing: 1.5,
             ),
           ),
@@ -445,12 +475,39 @@ Shared from Advent Study Hub
           ),
           const Divider(height: 40, thickness: 1, indent: 50, endIndent: 50),
 
-          isHtml
+          sections.length > 1 || sections.any((section) => section.isChorus)
+              ? _buildStructuredContent(sections, fontSize, isDark)
+              : isHtml
               ? _buildHtmlContent(hymn.htmlContent, fontSize, isDark)
               : _buildPlainContent(hymn.htmlContent, fontSize, isDark),
 
           const SizedBox(height: 120),
         ],
+      ),
+    );
+  }
+
+  Future<void> _showCollectionsSheet(Hymn hymn) async {
+    final language = ref.read(hymnLanguageProvider);
+    final collections = Map<String, List<int>>.from(
+      await loadHymnCollections(language),
+    ).map((key, value) => MapEntry(key, List<int>.from(value)));
+    collections.putIfAbsent(defaultHymnCollectionName, () => <int>[]);
+
+    if (!mounted) return;
+
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _HymnCollectionsSheet(
+        hymn: hymn,
+        language: language,
+        initialCollections: collections,
+        onChanged: () {
+          if (!mounted) return;
+          ref.read(hymnCollectionsRefreshProvider.notifier).state++;
+        },
       ),
     );
   }
@@ -462,6 +519,7 @@ Shared from Advent Study Hub
         builder: (_) => HymnPresentationScreen(
           hymn: hymn,
           plainLyrics: _formatForClipboard(hymn.htmlContent),
+          allHymns: _hymns,
         ),
       ),
     );
@@ -504,6 +562,62 @@ Shared from Advent Study Hub
         if (element.localName == 'h1') return {'display': 'none'};
         return null;
       },
+    );
+  }
+
+  Widget _buildStructuredContent(
+    List<HymnSection> sections,
+    double fontSize,
+    bool isDark,
+  ) {
+    final labelColor = isDark ? Colors.white70 : const Color(0xFF082A5C);
+    return Column(
+      children: sections.map((section) {
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 24),
+          child: Column(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: section.isChorus
+                      ? const Color(0xFF082A5C).withValues(alpha: 0.12)
+                      : labelColor.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  section.label.toUpperCase(),
+                  style: TextStyle(
+                    color: section.isChorus
+                        ? const Color(0xFF082A5C)
+                        : labelColor,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.8,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                section.lines.join('\n'),
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: fontSize,
+                  height: 1.6,
+                  fontFamily: 'Serif',
+                  fontStyle: section.isChorus
+                      ? FontStyle.italic
+                      : FontStyle.normal,
+                  color: isDark ? Colors.white : Colors.black87,
+                ),
+              ),
+            ],
+          ),
+        );
+      }).toList(),
     );
   }
 
@@ -551,7 +665,7 @@ Shared from Advent Study Hub
                     Icon(Icons.format_size, size: 16, color: Colors.grey[400]),
                     Expanded(
                       child: Slider(
-                        activeColor: const Color(0xFF7D2D3B),
+                        activeColor: const Color(0xFF082A5C),
                         inactiveColor: isDark
                             ? Colors.grey[700]
                             : Colors.grey[300],
@@ -565,7 +679,7 @@ Shared from Advent Study Hub
                     const Icon(
                       Icons.format_size,
                       size: 32,
-                      color: Color(0xFF7D2D3B),
+                      color: Color(0xFF082A5C),
                     ),
                   ],
                 ),
@@ -573,6 +687,168 @@ Shared from Advent Study Hub
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+class _HymnCollectionsSheet extends StatefulWidget {
+  final Hymn hymn;
+  final HymnLanguage language;
+  final Map<String, List<int>> initialCollections;
+  final VoidCallback onChanged;
+
+  const _HymnCollectionsSheet({
+    required this.hymn,
+    required this.language,
+    required this.initialCollections,
+    required this.onChanged,
+  });
+
+  @override
+  State<_HymnCollectionsSheet> createState() => _HymnCollectionsSheetState();
+}
+
+class _HymnCollectionsSheetState extends State<_HymnCollectionsSheet> {
+  late final TextEditingController _controller;
+  late Map<String, List<int>> _collections;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController();
+    _collections = widget.initialCollections.map(
+      (key, value) => MapEntry(key, List<int>.from(value)..sort()),
+    );
+    _collections.putIfAbsent(defaultHymnCollectionName, () => <int>[]);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _persist() async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    await saveHymnCollections(widget.language, _collections);
+    widget.onChanged();
+    if (mounted) setState(() => _saving = false);
+  }
+
+  Future<void> _toggleCollection(String name, bool selected) async {
+    final ids = _collections[name] ?? <int>[];
+    final next = ids.toSet();
+    if (selected) {
+      next.add(widget.hymn.id);
+    } else {
+      next.remove(widget.hymn.id);
+    }
+
+    setState(() => _collections[name] = next.toList()..sort());
+    await _persist();
+  }
+
+  Future<void> _addCollection() async {
+    final name = _controller.text.trim();
+    if (name.isEmpty) return;
+
+    setState(() {
+      _collections.putIfAbsent(name, () => <int>[]);
+      _collections[name] = {..._collections[name]!, widget.hymn.id}.toList()
+        ..sort();
+      _controller.clear();
+    });
+    await _persist();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final names = _collections.keys.toList()..sort();
+
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          8,
+          20,
+          20 + MediaQuery.of(context).viewInsets.bottom,
+        ),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(context).size.height * 0.72,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Add Hymn ${widget.hymn.id} to collections',
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 12),
+              Flexible(
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: names.length,
+                  itemBuilder: (context, index) {
+                    final name = names[index];
+                    final ids = _collections[name] ?? <int>[];
+                    final selected = ids.contains(widget.hymn.id);
+                    return CheckboxListTile(
+                      value: selected,
+                      activeColor: const Color(0xFF082A5C),
+                      title: Text(name),
+                      subtitle: Text('${ids.length} hymns'),
+                      onChanged: _saving
+                          ? null
+                          : (checked) =>
+                                _toggleCollection(name, checked == true),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _controller,
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (_) => _saving ? null : _addCollection(),
+                      decoration: InputDecoration(
+                        hintText: 'New collection name',
+                        filled: true,
+                        fillColor: isDark
+                            ? Colors.white10
+                            : const Color(0xFFF2F2F2),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  FilledButton(
+                    onPressed: _saving ? null : _addCollection,
+                    child: _saving
+                        ? const SizedBox.square(
+                            dimension: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Text('Add'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -988,11 +1264,13 @@ class _EditToolButton extends StatelessWidget {
 class HymnPresentationScreen extends StatefulWidget {
   final Hymn hymn;
   final String plainLyrics;
+  final List<Hymn> allHymns;
 
   const HymnPresentationScreen({
     super.key,
     required this.hymn,
     required this.plainLyrics,
+    required this.allHymns,
   });
 
   @override
@@ -1002,7 +1280,8 @@ class HymnPresentationScreen extends StatefulWidget {
 class _HymnPresentationScreenState extends State<HymnPresentationScreen> {
   late final PageController _pageController;
   late final FocusNode _focusNode;
-  late final List<String> _slides;
+  late Hymn _currentHymn;
+  late List<String> _slides;
   Timer? _timer;
   int _index = 0;
   bool _autoAdvance = false;
@@ -1014,6 +1293,7 @@ class _HymnPresentationScreenState extends State<HymnPresentationScreen> {
     super.initState();
     _pageController = PageController();
     _focusNode = FocusNode(debugLabel: 'Hymn presentation shortcuts');
+    _currentHymn = widget.hymn;
     _slides = _buildSlides(widget.plainLyrics);
     _enterPresentationMode();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1095,76 +1375,233 @@ class _HymnPresentationScreenState extends State<HymnPresentationScreen> {
     }
   }
 
-  void _showSlidePicker() {
-    showModalBottomSheet(
+  String _plainLyricsFor(Hymn hymn) {
+    return hymn.htmlContent
+        .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
+        .replaceAll(RegExp(r'</p\s*>', caseSensitive: false), '\n\n')
+        .replaceAll(RegExp(r'<[^>]+>'), '')
+        .replaceAll('&nbsp;', ' ')
+        .replaceAll('&amp;', '&')
+        .trim();
+  }
+
+  Future<void> _showHymnNumberPicker() async {
+    String digits = '';
+    final result = await showDialog<int>(
       context: context,
-      backgroundColor: const Color(0xFF0A0E16),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+      barrierColor: Colors.black.withValues(alpha: 0.72),
       builder: (context) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(22, 18, 22, 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Jump to slide',
-                  style: TextStyle(
-                    color: Color(0xFFF6F8FF),
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                  ),
+        final screen = MediaQuery.sizeOf(context);
+        final isLandscape =
+            MediaQuery.orientationOf(context) == Orientation.landscape;
+        final maxWidth = isLandscape
+            ? (screen.width * 0.34).clamp(280.0, 360.0)
+            : (screen.width * 0.84).clamp(300.0, 420.0);
+        final maxHeight = isLandscape
+            ? (screen.height * 0.88).clamp(250.0, 330.0)
+            : screen.height * 0.82;
+
+        Widget key(String label, {VoidCallback? onTap, IconData? icon}) {
+          return FilledButton(
+            style: FilledButton.styleFrom(
+              padding: EdgeInsets.zero,
+              backgroundColor: Colors.white.withValues(alpha: 0.08),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(isLandscape ? 13 : 16),
+              ),
+            ),
+            onPressed: onTap,
+            child: icon == null
+                ? Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: isLandscape ? 18 : 22,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  )
+                : Icon(icon, size: isLandscape ? 20 : 24),
+          );
+        }
+
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            void addDigit(String digit) {
+              if (digits.length >= 3) return;
+              setSheetState(() => digits += digit);
+            }
+
+            void backspace() {
+              if (digits.isEmpty) return;
+              setSheetState(
+                () => digits = digits.substring(0, digits.length - 1),
+              );
+            }
+
+            void submit() {
+              final number = int.tryParse(digits);
+              if (number != null) Navigator.pop(context, number);
+            }
+
+            return Dialog(
+              insetPadding: const EdgeInsets.symmetric(
+                horizontal: 18,
+                vertical: 14,
+              ),
+              backgroundColor: const Color(0xFF05070B),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(24),
+              ),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: maxWidth,
+                  maxHeight: maxHeight,
                 ),
-                const SizedBox(height: 16),
-                GridView.builder(
-                  shrinkWrap: true,
-                  itemCount: _pageCount,
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 5,
-                    mainAxisSpacing: 10,
-                    crossAxisSpacing: 10,
-                    childAspectRatio: 1.35,
+                child: SingleChildScrollView(
+                  padding: EdgeInsets.fromLTRB(
+                    isLandscape ? 12 : 18,
+                    isLandscape ? 10 : 18,
+                    isLandscape ? 12 : 18,
+                    isLandscape ? 10 : 20,
                   ),
-                  itemBuilder: (context, index) {
-                    final selected = index == _index;
-                    return FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: selected
-                            ? const Color(0xFF2F80ED)
-                            : const Color(0xFF171D2A),
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Open hymn number',
+                              style: TextStyle(
+                                color: const Color(0xFFF6F8FF),
+                                fontSize: isLandscape ? 16 : 18,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () => Navigator.pop(context),
+                            icon: const Icon(
+                              Icons.close_rounded,
+                              color: Colors.white70,
+                            ),
+                          ),
+                        ],
+                      ),
+                      SizedBox(height: isLandscape ? 6 : 14),
+                      Container(
+                        width: double.infinity,
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: isLandscape ? 6 : 16,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        child: Text(
+                          digits.isEmpty ? 'Enter hymn number' : digits,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: digits.isEmpty
+                                ? Colors.white.withValues(alpha: 0.45)
+                                : Colors.white,
+                            fontSize: isLandscape ? 16 : 24,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
                       ),
-                      onPressed: () {
-                        Navigator.pop(context);
-                        _pageController.animateToPage(
-                          index,
-                          duration: const Duration(milliseconds: 260),
-                          curve: Curves.easeOutCubic,
-                        );
-                      },
-                      child: Text(index == 0 ? 'Title' : '$index'),
-                    );
-                  },
+                      SizedBox(height: isLandscape ? 8 : 16),
+                      GridView.count(
+                        crossAxisCount: 3,
+                        mainAxisSpacing: isLandscape ? 6 : 8,
+                        crossAxisSpacing: isLandscape ? 6 : 8,
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        childAspectRatio: isLandscape ? 3.15 : 1.65,
+                        children: [
+                          for (final digit in [
+                            '1',
+                            '2',
+                            '3',
+                            '4',
+                            '5',
+                            '6',
+                            '7',
+                            '8',
+                            '9',
+                          ])
+                            key(digit, onTap: () => addDigit(digit)),
+                          key(
+                            'Clear',
+                            onTap: () => setSheetState(() => digits = ''),
+                          ),
+                          key('0', onTap: () => addDigit('0')),
+                          key(
+                            '',
+                            icon: Icons.backspace_rounded,
+                            onTap: backspace,
+                          ),
+                        ],
+                      ),
+                      SizedBox(height: isLandscape ? 8 : 16),
+                      SizedBox(
+                        width: double.infinity,
+                        height: isLandscape ? 36 : 48,
+                        child: FilledButton.icon(
+                          onPressed: digits.isEmpty ? null : submit,
+                          icon: const Icon(Icons.search_rounded),
+                          label: const Text('Open Hymn'),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         );
       },
-    ).whenComplete(() {
-      if (mounted) _focusNode.requestFocus();
+    );
+
+    if (!mounted) return;
+    if (result == null) {
+      _focusNode.requestFocus();
+      return;
+    }
+
+    final target = widget.allHymns
+        .where((hymn) => hymn.id == result)
+        .cast<Hymn?>()
+        .firstWhere((hymn) => hymn != null, orElse: () => null);
+
+    if (target == null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Hymn $result was not found.')));
+      _focusNode.requestFocus();
+      return;
+    }
+
+    _timer?.cancel();
+    setState(() {
+      _currentHymn = target;
+      _slides = _buildSlides(_plainLyricsFor(target));
+      _index = 0;
+      _autoAdvance = false;
     });
+    if (_pageController.hasClients) {
+      _pageController.jumpToPage(0);
+    }
+    await _enterPresentationMode();
+    _focusNode.requestFocus();
   }
 
   @override
   Widget build(BuildContext context) {
-    final title = Hymn.cleanTitle(widget.hymn.title);
+    final title = Hymn.cleanTitle(_currentHymn.title);
     const bgColor = Color(0xFF05070B);
     const textColor = Color(0xFFF6F8FF);
     const mutedTextColor = Color(0xFFB8C0D4);
@@ -1209,9 +1646,9 @@ class _HymnPresentationScreenState extends State<HymnPresentationScreen> {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Text(
-                                    '${widget.hymn.id} - $title',
+                                    '${_currentHymn.id} - $title',
                                     textAlign: TextAlign.center,
-                                    style: TextStyle(
+                                    style: const TextStyle(
                                       color: textColor,
                                       fontSize: 42,
                                       height: 1.12,
@@ -1220,9 +1657,9 @@ class _HymnPresentationScreenState extends State<HymnPresentationScreen> {
                                   ),
                                   const SizedBox(height: 12),
                                   Text(
-                                    widget.hymn.topic,
+                                    _currentHymn.topic,
                                     textAlign: TextAlign.center,
-                                    style: TextStyle(
+                                    style: const TextStyle(
                                       color: mutedTextColor,
                                       fontSize: 27,
                                       height: 1.2,
@@ -1235,7 +1672,7 @@ class _HymnPresentationScreenState extends State<HymnPresentationScreen> {
                                 key: ValueKey('slide-$index'),
                                 _slides[index - 1],
                                 textAlign: TextAlign.center,
-                                style: TextStyle(
+                                style: const TextStyle(
                                   color: textColor,
                                   fontSize: 34,
                                   height: 1.32,
@@ -1260,8 +1697,8 @@ class _HymnPresentationScreenState extends State<HymnPresentationScreen> {
                     icon: const Icon(Icons.close_rounded, color: textColor),
                   ),
                   Text(
-                    '${widget.hymn.id}',
-                    style: TextStyle(
+                    '${_currentHymn.id}',
+                    style: const TextStyle(
                       color: textColor,
                       fontSize: 20,
                       fontWeight: FontWeight.w700,
@@ -1292,9 +1729,9 @@ class _HymnPresentationScreenState extends State<HymnPresentationScreen> {
                   ),
                   const SizedBox(width: 8),
                   IconButton(
-                    tooltip: 'Slides',
-                    onPressed: _showSlidePicker,
-                    icon: const Icon(Icons.apps_rounded, color: textColor),
+                    tooltip: 'Open hymn number',
+                    onPressed: _showHymnNumberPicker,
+                    icon: const Icon(Icons.dialpad_rounded, color: textColor),
                   ),
                 ],
               ),

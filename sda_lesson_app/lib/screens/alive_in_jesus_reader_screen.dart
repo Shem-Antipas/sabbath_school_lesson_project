@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:syncfusion_flutter_pdf/pdf.dart';
 import '../providers/data_providers.dart';
 import '../models/lesson_content.dart';
+import '../services/pdf_lesson_cache_service.dart';
 import '../widgets/skeleton_loader.dart';
 import '../widgets/vertical_reading_progress_bar.dart';
 import 'package:path_provider/path_provider.dart';
@@ -41,6 +42,10 @@ class _AliveInJesusReaderScreenState
   String? _lastProgressKey;
   String? _pdfTextUrl;
   Future<LessonContent>? _pdfTextFuture;
+  String? _pdfFileUrl;
+  Future<File>? _pdfFileFuture;
+  double _pdfDownloadProgress = 0;
+  final PdfLessonCacheService _pdfCacheService = const PdfLessonCacheService();
 
   @override
   void initState() {
@@ -81,16 +86,14 @@ class _AliveInJesusReaderScreenState
     final total = (totalPages ?? _pdfTotalPages).clamp(0, 10000);
     final current = (page ?? _pdfCurrentPage).clamp(0, 10000);
     if (!mounted) return;
-    setState(() {
-      _pdfTotalPages = total;
-      _pdfCurrentPage = current;
-      if (_pdfTotalPages <= 0) {
-        _readingProgressNotifier.value = 0.0;
-      } else {
-        _readingProgressNotifier.value =
-            ((_pdfCurrentPage + 1) / _pdfTotalPages).clamp(0.0, 1.0);
-      }
-    });
+    _pdfTotalPages = total;
+    _pdfCurrentPage = current;
+    if (_pdfTotalPages <= 0) {
+      _readingProgressNotifier.value = 0.0;
+    } else {
+      _readingProgressNotifier.value = ((_pdfCurrentPage + 1) / _pdfTotalPages)
+          .clamp(0.0, 1.0);
+    }
   }
 
   bool _isDayOrSegmentRequest(String lessonId) {
@@ -193,13 +196,27 @@ class _AliveInJesusReaderScreenState
     }
   }
 
-  String _stableCacheKey(String value) {
-    var hash = 0x811c9dc5;
-    for (final unit in value.codeUnits) {
-      hash ^= unit;
-      hash = (hash * 0x01000193) & 0xffffffff;
+  String _stableCacheKey(String value) =>
+      _pdfCacheService.stableCacheKey(value);
+
+  Future<File> _cachedPdfFileFuture(String pdfUrl) {
+    if (_pdfFileUrl == pdfUrl && _pdfFileFuture != null) {
+      return _pdfFileFuture!;
     }
-    return hash.toUnsigned(32).toRadixString(16);
+    _pdfFileUrl = pdfUrl;
+    _pdfDownloadProgress = 0;
+    _pdfFileFuture = _getCachedOrDownloadPdf(pdfUrl);
+    return _pdfFileFuture!;
+  }
+
+  Future<File> _getCachedOrDownloadPdf(String pdfUrl) async {
+    return _pdfCacheService.getCachedOrDownload(
+      pdfUrl,
+      onProgress: (progress) {
+        if (!mounted) return;
+        setState(() => _pdfDownloadProgress = progress);
+      },
+    );
   }
 
   Future<LessonContent?> _readCachedPdfText(String pdfUrl) async {
@@ -1016,20 +1033,91 @@ class _AliveInJesusReaderScreenState
 
     return Stack(
       children: [
-        PDF(
-          enableSwipe: true,
-          swipeHorizontal: false,
-          autoSpacing: true,
-          pageFling: true,
-          onRender: (pages) => _updatePdfProgress(0, pages),
-          onPageChanged: (page, total) => _updatePdfProgress(page, total),
-        ).fromUrl(
-          url,
-          placeholder: (progress) => Center(
-            child: Text('Loading PDF: ${progress.toStringAsFixed(0)}%'),
-          ),
-          errorWidget: (error) =>
-              const Center(child: Text("Could not load PDF.")),
+        FutureBuilder<File>(
+          future: _cachedPdfFileFuture(url),
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              final progress = _pdfDownloadProgress.clamp(0.0, 1.0);
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 36),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.picture_as_pdf_rounded,
+                        size: 52,
+                        color: Theme.of(
+                          context,
+                        ).colorScheme.primary.withValues(alpha: 0.46),
+                      ),
+                      const SizedBox(height: 18),
+                      Text(
+                        progress > 0
+                            ? 'Preparing PDF: ${(progress * 100).toStringAsFixed(0)}%'
+                            : 'Preparing PDF...',
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                      const SizedBox(height: 12),
+                      LinearProgressIndicator(
+                        value: progress > 0 ? progress : null,
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+
+            if (snapshot.hasError || !snapshot.hasData) {
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.error_outline_rounded, size: 44),
+                      const SizedBox(height: 12),
+                      Text(
+                        'Could not load this PDF lesson.',
+                        style: Theme.of(context).textTheme.titleMedium,
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        '${snapshot.error ?? ''}',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: 16),
+                      FilledButton.icon(
+                        onPressed: () {
+                          setState(() {
+                            _pdfFileUrl = null;
+                            _pdfFileFuture = null;
+                            _pdfDownloadProgress = 0;
+                          });
+                        },
+                        icon: const Icon(Icons.refresh_rounded),
+                        label: const Text('Try again'),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+
+            return KeyedSubtree(
+              key: ValueKey('aij-pdf-file-${snapshot.data!.path}'),
+              child: PDF(
+                enableSwipe: true,
+                swipeHorizontal: false,
+                autoSpacing: true,
+                pageFling: true,
+                onRender: (pages) => _updatePdfProgress(0, pages),
+                onPageChanged: (page, total) => _updatePdfProgress(page, total),
+              ).fromPath(snapshot.data!.path),
+            );
+          },
         ),
         Positioned(
           right: 2,

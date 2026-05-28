@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 class AppTokens {
   static const double spaceXs = 6;
@@ -15,7 +16,10 @@ class AppTokens {
   static const double cardElevation = 4;
 
   static const Color brandBlue = Color(0xFF06275C);
+  static const Color brandNavy = Color(0xFF07111F);
+  static const Color brandSurfaceDark = Color(0xFF111827);
   static const Color accentMaroon = Color(0xFF7D2D3B);
+  static const Color accentCyan = Color(0xFF42A6B8);
 }
 
 class AppTheme {
@@ -25,15 +29,28 @@ class AppTheme {
       brightness: Brightness.light,
     );
 
+    final baseTextTheme = GoogleFonts.poppinsTextTheme(
+      ThemeData.light().textTheme,
+    );
+
     return ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
+      textTheme: baseTextTheme,
+      primaryTextTheme: GoogleFonts.poppinsTextTheme(
+        ThemeData.light().primaryTextTheme,
+      ),
       scaffoldBackgroundColor: const Color(0xFFF7F8FB),
-      appBarTheme: const AppBarTheme(
+      appBarTheme: AppBarTheme(
         backgroundColor: AppTokens.brandBlue,
         foregroundColor: Colors.white,
         centerTitle: true,
         elevation: 0,
+        titleTextStyle: baseTextTheme.titleLarge?.copyWith(
+          color: Colors.white,
+          fontWeight: FontWeight.w800,
+          fontSize: 20,
+        ),
       ),
       cardTheme: CardThemeData(
         elevation: AppTokens.cardElevation,
@@ -65,6 +82,9 @@ class AppTheme {
           );
         }),
       ),
+      iconButtonTheme: IconButtonThemeData(
+        style: IconButton.styleFrom(foregroundColor: scheme.onSurface),
+      ),
       dialogTheme: DialogThemeData(
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
@@ -86,7 +106,11 @@ class AppTheme {
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           minimumSize: const Size(48, 46),
-          textStyle: const TextStyle(fontWeight: FontWeight.w800),
+          backgroundColor: AppTokens.brandBlue,
+          foregroundColor: Colors.white,
+          textStyle: baseTextTheme.labelLarge?.copyWith(
+            fontWeight: FontWeight.w800,
+          ),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppTokens.radiusMd),
           ),
@@ -95,7 +119,10 @@ class AppTheme {
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(48, 46),
-          textStyle: const TextStyle(fontWeight: FontWeight.w700),
+          foregroundColor: AppTokens.brandBlue,
+          textStyle: baseTextTheme.labelLarge?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppTokens.radiusMd),
           ),
@@ -110,15 +137,28 @@ class AppTheme {
       brightness: Brightness.dark,
     );
 
+    final baseTextTheme = GoogleFonts.poppinsTextTheme(
+      ThemeData.dark().textTheme,
+    );
+
     return ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
-      scaffoldBackgroundColor: const Color(0xFF0E1117),
-      appBarTheme: const AppBarTheme(
-        backgroundColor: Color(0xFF111827),
+      textTheme: baseTextTheme,
+      primaryTextTheme: GoogleFonts.poppinsTextTheme(
+        ThemeData.dark().primaryTextTheme,
+      ),
+      scaffoldBackgroundColor: AppTokens.brandNavy,
+      appBarTheme: AppBarTheme(
+        backgroundColor: AppTokens.brandSurfaceDark,
         foregroundColor: Colors.white,
         centerTitle: true,
         elevation: 0,
+        titleTextStyle: baseTextTheme.titleLarge?.copyWith(
+          color: Colors.white,
+          fontWeight: FontWeight.w800,
+          fontSize: 20,
+        ),
       ),
       cardTheme: CardThemeData(
         elevation: AppTokens.cardElevation,
@@ -140,7 +180,7 @@ class AppTheme {
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: const Color(0xFF111827),
+        backgroundColor: AppTokens.brandSurfaceDark,
         indicatorColor: Colors.white.withValues(alpha: 0.12),
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final bool selected = states.contains(WidgetState.selected);
@@ -149,6 +189,9 @@ class AppTheme {
             color: selected ? Colors.white : Colors.grey.shade500,
           );
         }),
+      ),
+      iconButtonTheme: IconButtonThemeData(
+        style: IconButton.styleFrom(foregroundColor: Colors.white),
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: const Color(0xFF151922),
@@ -171,7 +214,11 @@ class AppTheme {
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           minimumSize: const Size(48, 46),
-          textStyle: const TextStyle(fontWeight: FontWeight.w800),
+          backgroundColor: AppTokens.brandBlue,
+          foregroundColor: Colors.white,
+          textStyle: baseTextTheme.labelLarge?.copyWith(
+            fontWeight: FontWeight.w800,
+          ),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppTokens.radiusMd),
           ),
@@ -180,7 +227,10 @@ class AppTheme {
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(48, 46),
-          textStyle: const TextStyle(fontWeight: FontWeight.w700),
+          foregroundColor: Colors.white,
+          textStyle: baseTextTheme.labelLarge?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppTokens.radiusMd),
           ),

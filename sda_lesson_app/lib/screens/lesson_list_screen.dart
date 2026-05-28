@@ -6,6 +6,7 @@ import '../services/analytics_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/skeleton_loader.dart';
+import 'alive_in_jesus_reader_screen.dart';
 import 'reader_screen.dart';
 
 class LessonListScreen extends ConsumerStatefulWidget {
@@ -39,10 +40,26 @@ class _LessonListScreenState extends ConsumerState<LessonListScreen> {
     return lessonId.padLeft(2, '0');
   }
 
+  bool _isPdfStyleQuarterly() {
+    final qid = widget.quarterlyId.toLowerCase();
+    final title = widget.quarterlyTitle.toLowerCase();
+    return qid.contains('-cc') ||
+        title.contains('cornerstone') ||
+        qid.contains('-rt') ||
+        title.contains('real time') ||
+        title.contains('real-time') ||
+        qid.contains('-pp') ||
+        title.contains('powerpoint') ||
+        title.contains('junior');
+  }
+
   String _lessonIndexForDay(dynamic lesson, int index, int day) {
     final lang = ref.read(languageProvider);
     final cleanQuarterlyId = _normalizedQuarterlyId();
     final lessonId = _normalizedLessonId(lesson, index);
+    if (_isPdfStyleQuarterly()) {
+      return '$lang/$cleanQuarterlyId/$lessonId';
+    }
     return '$lang/$cleanQuarterlyId/$lessonId/${day.toString().padLeft(2, '0')}';
   }
 
@@ -53,6 +70,19 @@ class _LessonListScreenState extends ConsumerState<LessonListScreen> {
     );
 
     if (!mounted) return;
+    if (_isPdfStyleQuarterly()) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => AliveInJesusReaderScreen(
+            lessonId: _lessonIndexForDay(lesson, index, 1),
+            title: lesson.title ?? 'Lesson ${index + 1}',
+          ),
+        ),
+      );
+      return;
+    }
+
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -78,8 +108,9 @@ class _LessonListScreenState extends ConsumerState<LessonListScreen> {
       ),
     );
 
+    final int totalItems = _isPdfStyleQuarterly() ? 1 : 7;
     int successCount = 0;
-    for (int day = 1; day <= 7; day++) {
+    for (int day = 1; day <= totalItems; day++) {
       try {
         await ref.read(
           specificDayContentProvider(
@@ -98,9 +129,9 @@ class _LessonListScreenState extends ConsumerState<LessonListScreen> {
       SnackBar(
         backgroundColor: successCount == 7 ? Colors.green : Colors.orange,
         content: Text(
-          successCount == 7
+          successCount == totalItems
               ? 'Saved full week for offline reading.'
-              : 'Saved $successCount of 7 days for offline reading.',
+              : 'Saved $successCount of $totalItems items for offline reading.',
         ),
       ),
     );
@@ -131,6 +162,18 @@ class _LessonListScreenState extends ConsumerState<LessonListScreen> {
     switch (action) {
       case 'read':
         if (!mounted) return;
+        if (_isPdfStyleQuarterly()) {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => AliveInJesusReaderScreen(
+                lessonId: _lessonIndexForDay(lesson, index, 1),
+                title: lesson.title ?? 'Lesson ${index + 1}',
+              ),
+            ),
+          );
+          break;
+        }
         Navigator.push(
           context,
           MaterialPageRoute(

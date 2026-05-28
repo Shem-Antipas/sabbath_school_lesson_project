@@ -4,6 +4,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../services/egw_api_service.dart';
 import '../services/highlight_sync_service.dart';
+import '../services/sync_service.dart';
 import 'devotional_daily_list_screen.dart';
 import 'devotional_reader_screen.dart'
     show DevotionalHighlight, DevotionalReaderScreen;
@@ -1116,6 +1117,7 @@ class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
         'updatedAt': DateTime.now().toIso8601String(),
       };
       await cacheBox.put('$_downloadManifestPrefix${book.id}', manifest);
+      SyncService.syncNow().catchError((_) {});
 
       if (isComplete) {
         _downloadedBooks.add(book.id);
@@ -1215,11 +1217,17 @@ class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
       body: _isLoading
           ? const AppSkeletonLoader(layout: SkeletonLayout.cards, itemCount: 6)
           : _books.isEmpty
-          ? Center(
-              child: TextButton(
-                onPressed: _fetchDevotionals,
-                child: const Text("Retry"),
-              ),
+          ? ConnectionErrorCard(
+              title: "Devotionals need internet",
+              message:
+                  "We could not load devotional books and no cached devotional library is available on this device yet.",
+              actionLabel: "Retry",
+              onRetry: _fetchDevotionals,
+              onCancel: () {
+                if (Navigator.canPop(context)) {
+                  Navigator.pop(context);
+                }
+              },
             )
           : GridView.builder(
               padding: const EdgeInsets.all(16),

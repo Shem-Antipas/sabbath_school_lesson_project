@@ -181,7 +181,7 @@ class OriginalLessonLayoutScreen extends ConsumerWidget {
     if (hasTalking || resourceLinks['talkingPoints'] != null) {
       tabs.add(
         _OriginalLayoutTab(
-          title: 'Talking Points Outline',
+          title: 'Original Layout',
           pdfUrl:
               resourceLinks['talkingPoints'] ??
               _fallbackTalkingPointsPdfUrl(parentLessonIndex),

@@ -2,8 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:hive/hive.dart';
 import 'package:intl/intl.dart'; // ✅ Added for Date Logic
 import 'dart:async';
+import 'dart:convert';
+import 'dart:ui';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -12,26 +16,118 @@ import '../services/daily_verse_service.dart';
 import '../services/greeting_service.dart';
 import '../services/notification_service.dart';
 import '../providers/data_providers.dart';
+import '../providers/app_refresh_providers.dart';
+import '../providers/hymnal_provider.dart';
+import '../models/book_meta.dart';
+import '../models/quarterly.dart';
 
 // --- SCREENS ---
 import 'settings_screen.dart';
 import 'bible_screen.dart';
 import 'bible_reader_screen.dart';
+import 'egw_book_detail_screen.dart';
 import 'egw_library_screen.dart';
 import 'home_screen.dart';
+import 'hymnal_screen.dart';
 import 'lesson_list_screen.dart';
-import 'login_screen.dart';
-import 'profile_screen.dart';
 import 'devotionals_library_screen.dart';
 import 'donate_screen.dart'; // ✅ NEW: Import Donate Screen
 import 'reader_screen.dart'; // ✅ NEW: Import Reader Screen (Ensure filename matches)
 import 'alive_in_jesus_screen.dart'; // ✅ Add this import
+import 'alive_in_jesus_reader_screen.dart';
 import 'mission_quarterly_library_screen.dart';
+import 'downloads_screen.dart';
 import '../providers/theme_provider.dart';
+import '../theme/app_theme.dart';
+import '../utils/egw_cover_resolver.dart';
 import '../widgets/app_ui.dart';
 
 // --- WIDGETS ---
 import 'package:sda_lesson_app/widgets/simple_error_view.dart';
+
+class _ContinueReadingSnapshot {
+  final BookMeta book;
+  final int chapterIndex;
+  final int scrollIndex;
+  final double progress;
+  final int lastReadAt;
+
+  const _ContinueReadingSnapshot({
+    required this.book,
+    required this.chapterIndex,
+    required this.scrollIndex,
+    required this.progress,
+    required this.lastReadAt,
+  });
+}
+
+final _continueReadingProvider = FutureProvider<_ContinueReadingSnapshot?>((
+  ref,
+) async {
+  ref.watch(readingActivityProvider);
+
+  final prefs = await SharedPreferences.getInstance();
+  final cacheBox = await Hive.openBox('devotionals_cache');
+  final raw = cacheBox.get('egw_library_books_en_v1');
+  if (raw == null) return null;
+
+  List<dynamic> decoded = [];
+  if (raw is String) {
+    final parsed = jsonDecode(raw);
+    if (parsed is List) decoded = parsed;
+  } else if (raw is List) {
+    decoded = raw;
+  }
+
+  final books = decoded
+      .whereType<Map>()
+      .map((item) {
+        final json = Map<String, dynamic>.from(item);
+        final code = (json['code'] ?? '').toString();
+        final id = (json['book_id'] ?? json['id'] ?? '').toString();
+        return BookMeta(
+          id: id,
+          title: (json['title'] ?? 'EGW Book').toString(),
+          author: 'Ellen G. White',
+          coverImage: EgwCoverResolver.resolve(bookId: id, code: code),
+          filePath: '',
+          tags: [code],
+        );
+      })
+      .where((book) => book.id.isNotEmpty)
+      .toList();
+
+  if (books.isEmpty) return null;
+
+  final candidates = <_ContinueReadingSnapshot>[];
+
+  for (final book in books) {
+    final chapter = prefs.getInt('last_read_chapter_${book.id}');
+    final scroll = prefs.getInt('last_read_scroll_${book.id}');
+    if (chapter != null || scroll != null) {
+      final chapterIndex = chapter ?? 0;
+      final scrollIndex = scroll ?? 0;
+      final progress = ((chapterIndex + 1) / 90).clamp(0.05, 0.95);
+      final lastReadAt = prefs.getInt('last_read_at_${book.id}') ?? 0;
+      candidates.add(
+        _ContinueReadingSnapshot(
+          book: book,
+          chapterIndex: chapterIndex,
+          scrollIndex: scrollIndex,
+          progress: progress,
+          lastReadAt: lastReadAt,
+        ),
+      );
+    }
+  }
+
+  candidates.sort((a, b) {
+    final recent = b.lastReadAt.compareTo(a.lastReadAt);
+    if (recent != 0) return recent;
+    return b.progress.compareTo(a.progress);
+  });
+  return candidates.isEmpty ? null : candidates.first;
+});
 
 class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
@@ -46,15 +142,23 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     text: "Loading verse...",
     reference: "",
   );
+  bool _dailyVerseBookmarked = false;
 
   bool _isLessonLoading = false;
   DateTime _now = DateTime.now();
   Timer? _clockTicker;
+  Timer? _heroAutoTimer;
+  late final ScrollController _dashboardScrollController = ScrollController(
+    keepScrollOffset: false,
+  );
+  late final PageController _heroPageController = PageController(
+    viewportFraction: 0.91,
+  );
 
   @override
   void initState() {
     super.initState();
-    _clockTicker = Timer.periodic(const Duration(minutes: 1), (_) {
+    _clockTicker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) {
         setState(() {
           _now = DateTime.now();
@@ -72,8 +176,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       final verse = await DailyVerseService.getTodayVerse();
 
       if (mounted) {
+        final prefs = await SharedPreferences.getInstance();
+        final bookmarked =
+            prefs.getBool(_dailyVerseBookmarkKey(verse)) ?? false;
         setState(() {
           _todayVerse = verse;
+          _dailyVerseBookmarked = bookmarked;
         });
       }
     });
@@ -112,6 +220,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   @override
   void dispose() {
     _clockTicker?.cancel();
+    _heroAutoTimer?.cancel();
+    _dashboardScrollController.dispose();
+    _heroPageController.dispose();
     super.dispose();
   }
 
@@ -162,7 +273,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
         // Clean URL Logic
         String cleanQId = quarterly.id.replaceAll('quarterlies/', '');
-        if (!cleanQId.startsWith('en/')) cleanQId = "en/$cleanQId";
+        if (!cleanQId.startsWith('en/') && !cleanQId.startsWith('sw/')) {
+          final lang = ref.read(languageProvider);
+          cleanQId = "$lang/$cleanQId";
+        }
 
         String lessonIndex = matchedLesson.id;
         if (lessonIndex.contains('/')) {
@@ -607,184 +721,327 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (context) {
         return Consumer(
           builder: (context, ref, _) {
             final themeMode = ref.watch(themeProvider);
-            final isDark = Theme.of(context).brightness == Brightness.dark;
-            final bgColor = isDark ? const Color(0xFF1E1E1E) : Colors.white;
-            final titleColor = isDark ? Colors.white : Colors.black87;
-            final subtitleColor = isDark ? Colors.grey[400] : Colors.grey[600];
+            final theme = Theme.of(context);
+            final colorScheme = theme.colorScheme;
+            final isDark = theme.brightness == Brightness.dark;
+            final accent = isDark
+                ? const Color(0xFF8AB4D6)
+                : AppTokens.brandBlue;
 
-            Widget modeChip({
-              required ThemeMode mode,
-              required String label,
+            Widget iconTile(IconData icon, {bool enabled = true}) {
+              final color = enabled ? accent : theme.disabledColor;
+              return Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: enabled ? 0.12 : 0.07),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Icon(icon, color: color, size: 22),
+              );
+            }
+
+            Widget section({
+              required String title,
               required IconData icon,
+              required List<Widget> children,
             }) {
-              final selected = themeMode == mode;
-              return Expanded(
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: () => ref.read(themeProvider.notifier).setTheme(mode),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 12,
-                    ),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(12),
-                      color: selected
-                          ? Theme.of(
-                              context,
-                            ).colorScheme.primary.withValues(alpha: 0.16)
-                          : (isDark ? Colors.grey[900] : Colors.grey[100]),
-                      border: Border.all(
-                        color: selected
-                            ? Theme.of(context).colorScheme.primary
-                            : Colors.transparent,
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 4, 4, 10),
+                      child: Row(
+                        children: [
+                          Icon(icon, color: accent, size: 20),
+                          const SizedBox(width: 8),
+                          Text(
+                            title,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              color: colorScheme.onSurface,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          icon,
-                          size: 20,
-                          color: selected
-                              ? Theme.of(context).colorScheme.primary
-                              : (isDark ? Colors.grey[400] : Colors.grey[700]),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          label,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: selected
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                            color: selected
-                                ? Theme.of(context).colorScheme.primary
-                                : titleColor,
+                    Container(
+                      decoration: BoxDecoration(
+                        color: colorScheme.surface,
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(
+                          color: colorScheme.outlineVariant.withValues(
+                            alpha: 0.65,
                           ),
                         ),
-                      ],
+                      ),
+                      child: Column(children: children),
                     ),
+                  ],
+                ),
+              );
+            }
+
+            Widget actionRow({
+              required IconData icon,
+              required String title,
+              required String subtitle,
+              required VoidCallback onTap,
+              IconData trailingIcon = Icons.chevron_right_rounded,
+            }) {
+              return InkWell(
+                borderRadius: BorderRadius.circular(24),
+                onTap: onTap,
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Row(
+                    children: [
+                      iconTile(icon),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              title,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                color: colorScheme.onSurface,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              subtitle,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colorScheme.onSurface.withValues(
+                                  alpha: 0.62,
+                                ),
+                                height: 1.35,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(
+                        trailingIcon,
+                        color: colorScheme.onSurface.withValues(alpha: 0.5),
+                      ),
+                    ],
                   ),
                 ),
               );
             }
 
-            return SafeArea(
-              child: Container(
-                margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-                decoration: BoxDecoration(
-                  color: bgColor,
-                  borderRadius: BorderRadius.circular(20),
+            Widget themeOption({
+              required ThemeMode mode,
+              required String label,
+              required IconData icon,
+            }) {
+              final selected = themeMode == mode;
+              return InkWell(
+                borderRadius: BorderRadius.circular(18),
+                onTap: () => ref.read(themeProvider.notifier).setTheme(mode),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: selected
+                        ? accent.withValues(alpha: 0.14)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: selected
+                          ? accent
+                          : colorScheme.outlineVariant.withValues(alpha: 0.65),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        icon,
+                        color: selected
+                            ? accent
+                            : colorScheme.onSurface.withValues(alpha: 0.62),
+                        size: 20,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          label,
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: selected ? accent : colorScheme.onSurface,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      if (selected)
+                        Icon(
+                          Icons.check_circle_rounded,
+                          color: accent,
+                          size: 18,
+                        ),
+                    ],
+                  ),
                 ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              );
+            }
+
+            return DraggableScrollableSheet(
+              expand: false,
+              initialChildSize: 0.78,
+              minChildSize: 0.45,
+              maxChildSize: 0.94,
+              builder: (context, scrollController) => Container(
+                decoration: BoxDecoration(
+                  color: colorScheme.surface,
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(30),
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(
+                        alpha: isDark ? 0.45 : 0.18,
+                      ),
+                      blurRadius: 32,
+                      offset: const Offset(0, -12),
+                    ),
+                  ],
+                ),
+                child: ListView(
+                  controller: scrollController,
+                  padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
                   children: [
                     Center(
                       child: Container(
-                        width: 42,
-                        height: 4,
+                        width: 52,
+                        height: 5,
                         decoration: BoxDecoration(
-                          color: isDark ? Colors.grey[700] : Colors.grey[300],
+                          color: colorScheme.onSurface.withValues(alpha: 0.18),
                           borderRadius: BorderRadius.circular(999),
                         ),
                       ),
                     ),
-                    const SizedBox(height: 14),
-                    Text(
-                      "Dashboard Settings",
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                        color: titleColor,
+                    const SizedBox(height: 18),
+                    Container(
+                      padding: const EdgeInsets.all(18),
+                      decoration: BoxDecoration(
+                        color: colorScheme.primary.withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(26),
+                      ),
+                      child: Row(
+                        children: [
+                          iconTile(Icons.settings_rounded),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  "Dashboard Settings",
+                                  style: theme.textTheme.titleLarge?.copyWith(
+                                    fontWeight: FontWeight.w900,
+                                    color: colorScheme.onSurface,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  "Quick controls for appearance, support, and app sharing.",
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: colorScheme.onSurface.withValues(
+                                      alpha: 0.64,
+                                    ),
+                                    height: 1.35,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      "Theme Switcher",
-                      style: TextStyle(fontSize: 13, color: subtitleColor),
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
+                    const SizedBox(height: 18),
+                    section(
+                      title: "Appearance",
+                      icon: Icons.palette_outlined,
                       children: [
-                        modeChip(
-                          mode: ThemeMode.system,
-                          label: "System",
-                          icon: Icons.brightness_auto,
-                        ),
-                        const SizedBox(width: 10),
-                        modeChip(
-                          mode: ThemeMode.light,
-                          label: "Light",
-                          icon: Icons.light_mode,
-                        ),
-                        const SizedBox(width: 10),
-                        modeChip(
-                          mode: ThemeMode.dark,
-                          label: "Dark",
-                          icon: Icons.dark_mode,
+                        Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            children: [
+                              themeOption(
+                                mode: ThemeMode.system,
+                                label: "System",
+                                icon: Icons.brightness_auto_rounded,
+                              ),
+                              const SizedBox(height: 10),
+                              themeOption(
+                                mode: ThemeMode.light,
+                                label: "Light",
+                                icon: Icons.light_mode_rounded,
+                              ),
+                              const SizedBox(height: 10),
+                              themeOption(
+                                mode: ThemeMode.dark,
+                                label: "Dark",
+                                icon: Icons.dark_mode_rounded,
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 14),
-                    Text(
-                      "Support",
-                      style: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 14,
-                        color: titleColor,
-                      ),
+                    section(
+                      title: "Support",
+                      icon: Icons.support_agent_rounded,
+                      children: [
+                        actionRow(
+                          icon: Icons.help_outline_rounded,
+                          title: "Help & Feedback",
+                          subtitle: "Email: antipasshem@gmail.com",
+                          onTap: () => _launchHelpFeedbackEmail(context),
+                        ),
+                        actionRow(
+                          icon: Icons.privacy_tip_outlined,
+                          title: "Privacy Policy",
+                          subtitle:
+                              "Read how app data and privacy are handled.",
+                          trailingIcon: Icons.open_in_new_rounded,
+                          onTap: () => _openPrivacyPolicy(context),
+                        ),
+                      ],
                     ),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.help_outline),
-                      title: const Text("Help & Feedback"),
-                      subtitle: const Text("Email: antipasshem@gmail.com"),
-                      trailing: const Icon(Icons.arrow_forward_ios, size: 14),
-                      onTap: () => _launchHelpFeedbackEmail(context),
+                    section(
+                      title: "Community",
+                      icon: Icons.favorite_border_rounded,
+                      children: [
+                        actionRow(
+                          icon: Icons.share_outlined,
+                          title: "Share App",
+                          subtitle:
+                              "Invite friends and family to study with you.",
+                          onTap: () => _shareAppFromDashboard(context),
+                        ),
+                        actionRow(
+                          icon: Icons.star_rate_rounded,
+                          title: "Rate & Review",
+                          subtitle: "Leave a Play Store review.",
+                          trailingIcon: Icons.open_in_new_rounded,
+                          onTap: () => _rateAndReview(context),
+                        ),
+                      ],
                     ),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.privacy_tip_outlined),
-                      title: const Text("Privacy Policy"),
-                      trailing: const Icon(Icons.open_in_new, size: 16),
-                      onTap: () => _openPrivacyPolicy(context),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      "Community",
-                      style: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 14,
-                        color: titleColor,
-                      ),
-                    ),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.share_outlined),
-                      title: const Text("Share App"),
-                      onTap: () => _shareAppFromDashboard(context),
-                    ),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.star_rate_rounded),
-                      title: const Text("Rate & Review"),
-                      onTap: () => _rateAndReview(context),
-                    ),
-                    const SizedBox(height: 4),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.tune),
-                      title: const Text("Open Full Settings"),
-                      trailing: const Icon(Icons.arrow_forward_ios, size: 14),
+                    actionRow(
+                      icon: Icons.tune_rounded,
+                      title: "Open Full Settings",
+                      subtitle:
+                          "Reminders, reading experience, highlights, and app info.",
                       onTap: () {
                         Navigator.pop(context);
                         Navigator.push(
@@ -809,151 +1066,1807 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   Widget build(BuildContext context) {
     final todayVerse = _todayVerse;
     final asyncQuarterlies = ref.watch(quarterlyListProvider);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
+    final aliveInJesusAsync = ref.watch(aliveInJesusResourcesProvider);
+    final downloadSummaryAsync = ref.watch(downloadsSummaryProvider);
+    final dailyHymnAsync = ref.watch(dailyHymnProvider);
+    final continueReadingAsync = ref.watch(_continueReadingProvider);
+    final audioState = ref.watch(audioProvider);
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     final backgroundColor = isDark
-        ? const Color(0xFF121212)
-        : const Color(0xFFFBFBFD);
-    final textColor = isDark ? Colors.white : Colors.black87;
-    final iconColor = isDark ? Colors.white : Colors.black87;
-    final avatarBg = isDark ? Colors.grey[800] : Colors.grey[200];
+        ? const Color(0xFF06101D)
+        : const Color(0xFFF3F7FC);
 
     return Scaffold(
       backgroundColor: backgroundColor,
-      body: CustomScrollView(
-        slivers: [
-          SliverAppBar(
-            expandedHeight: 92.0,
-            floating: true,
-            pinned: true,
-            elevation: 0,
-            backgroundColor: backgroundColor,
-            centerTitle: false,
-            title: StreamBuilder<User?>(
-              stream: FirebaseAuth.instance.userChanges(),
-              builder: (context, snapshot) {
-                final user = snapshot.data;
-                return Padding(
-                  padding: const EdgeInsets.only(top: 14),
-                  child: Text(
-                    _getGreeting(user),
-                    style: TextStyle(
-                      color: textColor,
-                      fontSize: 25,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                );
-              },
-            ),
-            actions: [
-              Padding(
-                padding: const EdgeInsets.only(top: 14),
-                child: IconButton(
-                  icon: Icon(Icons.settings, color: iconColor),
-                  tooltip: "Settings",
-                  onPressed: () => _showDashboardSettingsSheet(context),
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: isDark
+                      ? const [
+                          Color(0xFF06101D),
+                          Color(0xFF081A2B),
+                          Color(0xFF06101D),
+                        ]
+                      : const [
+                          Color(0xFFF3F7FC),
+                          Color(0xFFEAF4FF),
+                          Color(0xFFF9FBFF),
+                        ],
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.only(right: 16, top: 14),
-                child: InkWell(
-                  onTap: () {
-                    final user = FirebaseAuth.instance.currentUser;
-                    if (user != null) {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => const ProfileScreen(),
+            ),
+          ),
+          CustomScrollView(
+            controller: _dashboardScrollController,
+            physics: const BouncingScrollPhysics(),
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 136, 20, 120),
+                sliver: SliverList(
+                  delegate: SliverChildListDelegate([
+                    _buildHeroStudySection(
+                      context,
+                      asyncQuarterlies,
+                      aliveInJesusAsync,
+                    ),
+                    const SizedBox(height: 18),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: _buildPremiumVerseCard(context, todayVerse),
                         ),
-                      ).then((_) {
-                        _refreshUser();
-                      });
-                    } else {
-                      Navigator.push(
+                        const SizedBox(width: 14),
+                        Expanded(child: _buildPremiumSabbathCountdown(context)),
+                      ],
+                    ),
+                    const SizedBox(height: 24),
+                    _PremiumSectionTitle(
+                      title: 'Continue Reading',
+                      color: theme.colorScheme.onSurface,
+                    ),
+                    const SizedBox(height: 12),
+                    _buildContinueReadingCard(context, continueReadingAsync),
+                    const SizedBox(height: 24),
+                    _PremiumSectionTitle(
+                      title: 'Today\'s Study',
+                      color: theme.colorScheme.onSurface,
+                    ),
+                    const SizedBox(height: 12),
+                    asyncQuarterlies.when(
+                      data: (quarterlies) => _buildTodayStudyCard(
                         context,
-                        MaterialPageRoute(
-                          builder: (context) => const LoginScreen(),
-                        ),
-                      ).then((_) {
-                        _refreshUser();
-                      });
-                    }
-                  },
-                  borderRadius: BorderRadius.circular(50),
-                  child: CircleAvatar(
-                    backgroundColor: avatarBg,
-                    child: Icon(Icons.person_outline, color: iconColor),
-                  ),
+                        _findStandardAdultQuarterly(quarterlies),
+                      ),
+                      loading: () => _buildTodayStudyCard(context, null),
+                      error: (_, __) => _buildTodayStudyCard(context, null),
+                    ),
+                    const SizedBox(height: 24),
+                    _PremiumSectionTitle(
+                      title: 'Explore',
+                      color: theme.colorScheme.onSurface,
+                    ),
+                    const SizedBox(height: 12),
+                    _buildExploreCategories(context),
+                    const SizedBox(height: 24),
+                    _buildDownloadsSummaryCard(context, downloadSummaryAsync),
+                  ]),
                 ),
               ),
             ],
           ),
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            child: _buildPinnedDashboardHeader(context, backgroundColor),
+          ),
+          if (audioState.currentHymn == null)
+            Positioned(
+              left: 18,
+              right: 18,
+              bottom: 14,
+              child: SafeArea(
+                top: false,
+                child: _buildMiniAudioPlayer(
+                  context,
+                  dailyHymnAsync,
+                  audioState,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.all(20.0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _buildSabbathCountdownCard(isDark),
-                  const SizedBox(height: 14),
-                  _buildDailyVerseCard(todayVerse),
-
-                  const SizedBox(height: 32),
-                  const AppSectionHeader(title: "Current Study"),
-
-                  asyncQuarterlies.when(
-                    data: (quarterlies) {
-                      if (quarterlies.isEmpty) {
-                        return Text(
-                          "No lessons available.",
-                          style: TextStyle(color: textColor),
-                        );
-                      }
-                      final currentQuarterly = quarterlies.first;
-                      // ✅ 3. USE THE SINGLE CORRECT BUILDER HERE
-                      return _buildSabbathSchoolCard(
-                        context,
-                        currentQuarterly,
-                        isDark,
-                      );
-                    },
-                    loading: () => const Center(
-                      child: Padding(
-                        padding: EdgeInsets.all(20.0),
-                        child: CircularProgressIndicator(),
-                      ),
-                    ),
-                    error: (err, stack) => Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4.0),
-                      child: SimpleErrorView(
-                        onRetry: () => ref.refresh(quarterlyListProvider),
-                      ),
-                    ),
-                  ),
-
-                  const SizedBox(height: 16),
-                  const AppSectionHeader(title: "Quick Study"),
-                  _buildQuickStudyGrid(context),
-
-                  const SizedBox(height: 16),
-                  const AppSectionHeader(title: "More Resources"),
-                  _buildMissionQuarterlyTile(context),
-
-                  const SizedBox(height: 16),
-                  _buildAliveInJesusTile(context),
-
-                  // ✅ NEW: DONATE CARD SECTION
-                  const SizedBox(height: 24),
-                  _buildDonateCard(context, isDark),
-
-                  const SizedBox(height: 50),
-                ],
+  Widget _buildPinnedDashboardHeader(BuildContext context, Color background) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: background.withValues(alpha: isDark ? 0.88 : 0.92),
+            border: Border(
+              bottom: BorderSide(
+                color: theme.colorScheme.outlineVariant.withValues(
+                  alpha: isDark ? 0.12 : 0.36,
+                ),
               ),
             ),
           ),
+          child: SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
+              child: _buildPremiumGreetingHeader(context),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPremiumGreetingHeader(BuildContext context) {
+    final theme = Theme.of(context);
+    return StreamBuilder<User?>(
+      stream: FirebaseAuth.instance.userChanges(),
+      builder: (context, snapshot) {
+        final user = snapshot.data;
+        final displayName = _firstName(user);
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(begin: 0, end: 1),
+                duration: const Duration(milliseconds: 520),
+                curve: Curves.easeOutCubic,
+                builder: (context, value, child) {
+                  return Opacity(
+                    opacity: value,
+                    child: Transform.translate(
+                      offset: Offset(0, 12 * (1 - value)),
+                      child: child,
+                    ),
+                  );
+                },
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${_timeGreeting()}, $displayName',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.poppins(
+                        fontSize: 28,
+                        height: 1.08,
+                        fontWeight: FontWeight.w800,
+                        color: theme.colorScheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 7),
+                    Text(
+                      'Continue growing in faith today.',
+                      style: GoogleFonts.poppins(
+                        fontSize: 14,
+                        color: theme.colorScheme.onSurface.withValues(
+                          alpha: 0.62,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 14),
+            _GlassIconButton(
+              icon: Icons.settings_rounded,
+              tooltip: 'Settings',
+              onTap: () => _showDashboardSettingsSheet(context),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildHeroStudySection(
+    BuildContext context,
+    AsyncValue<List<Quarterly>> adultAsync,
+    AsyncValue<List<Quarterly>> youthAsync,
+  ) {
+    final adultItems = adultAsync.valueOrNull ?? const <Quarterly>[];
+    final youthItems = youthAsync.valueOrNull ?? const <Quarterly>[];
+    final isRefreshingCachedData =
+        (adultAsync.isLoading && adultAsync.hasValue) ||
+        (youthAsync.isLoading && youthAsync.hasValue);
+
+    if (isRefreshingCachedData) {
+      return _buildHeroSkeleton(context);
+    }
+
+    if (adultItems.isNotEmpty || youthItems.isNotEmpty) {
+      return _buildHeroLessonSlider(context, adultItems, youthItems);
+    }
+
+    if (adultAsync.isLoading || youthAsync.isLoading) {
+      return _buildHeroSkeleton(context);
+    }
+
+    return _buildHeroLessonSlider(
+      context,
+      adultItems,
+      youthItems,
+      offlineFallback: adultItems.isEmpty && youthItems.isEmpty,
+    );
+  }
+
+  void _showNetworkRequiredSheet(BuildContext context, String resourceTitle) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
+    showModalBottomSheet(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      backgroundColor: isDark ? const Color(0xFF101722) : Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
+      ),
+      builder: (sheetContext) {
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(24, 8, 24, 28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF0D3166), Color(0xFF46C7E8)],
+                  ),
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFF0D3166).withValues(alpha: 0.24),
+                      blurRadius: 24,
+                      offset: const Offset(0, 12),
+                    ),
+                  ],
+                ),
+                child: const Icon(
+                  Icons.wifi_off_rounded,
+                  color: Colors.white,
+                  size: 28,
+                ),
+              ),
+              const SizedBox(height: 18),
+              Text(
+                '$resourceTitle needs a connection',
+                style: GoogleFonts.poppins(
+                  fontSize: 21,
+                  height: 1.15,
+                  fontWeight: FontWeight.w800,
+                  color: theme.colorScheme.onSurface,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'This lesson is not available offline yet. Connect to the internet and try again so Advent Study Hub can load the current resource instead of guessing.',
+                style: GoogleFonts.poppins(
+                  fontSize: 13.5,
+                  height: 1.45,
+                  color: theme.colorScheme.onSurface.withValues(alpha: 0.68),
+                ),
+              ),
+              const SizedBox(height: 22),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.pop(sheetContext),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                      ),
+                      child: const Text('Not now'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: () => Navigator.pop(sheetContext),
+                      icon: const Icon(Icons.refresh_rounded),
+                      label: const Text('Try again'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF0D3166),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildHeroLessonSlider(
+    BuildContext context,
+    List<dynamic> adultQuarterlies,
+    List<dynamic> youthQuarterlies, {
+    bool offlineFallback = false,
+  }) {
+    final features = _heroStudyFeatures(
+      context,
+      adultQuarterlies,
+      youthQuarterlies,
+    );
+    _syncHeroAutoSlide(offlineFallback ? 0 : features.length);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 620),
+      curve: Curves.easeOutCubic,
+      builder: (context, value, child) {
+        return Opacity(
+          opacity: value,
+          child: Transform.translate(
+            offset: Offset(0, 22 * (1 - value)),
+            child: child,
+          ),
+        );
+      },
+      child: SizedBox(
+        height: 306,
+        child: PageView.builder(
+          controller: _heroPageController,
+          clipBehavior: Clip.none,
+          physics: const BouncingScrollPhysics(),
+          itemCount: features.length,
+          itemBuilder: (context, index) {
+            return Padding(
+              padding: EdgeInsets.only(
+                right: index == features.length - 1 ? 0 : 14,
+              ),
+              child: _buildHeroFeatureCard(context, features[index]),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  List<_HeroStudyFeature> _heroStudyFeatures(
+    BuildContext context,
+    List<dynamic> adultQuarterlies,
+    List<dynamic> youthQuarterlies,
+  ) {
+    final adult = _findStandardAdultQuarterly(adultQuarterlies);
+    final combinedQuarterlies = <dynamic>[
+      ...adultQuarterlies,
+      ...youthQuarterlies,
+    ];
+    final inverse = _findQuarterly(adultQuarterlies, const [
+      'inverse',
+      'invers',
+      'young adult',
+    ]);
+    final cornerstone = _findQuarterly(combinedQuarterlies, const [
+      'cornerstone',
+      'cornerstone connections',
+    ]);
+    final realtime = _findQuarterly(combinedQuarterlies, const [
+      'real time',
+      'real-time',
+      'realtime',
+    ]);
+    final progress = _currentLessonWeekProgress();
+
+    return [
+      _HeroStudyFeature(
+        label: 'Adult Lesson',
+        title: _quarterlyTitle(adult, 'Growing in a Relationship with God'),
+        subtitle: 'Deepen your connection with God through daily study.',
+        cta: 'Continue Lesson',
+        imageUrl: _quarterlyCover(adult),
+        imageAsset: 'assets/Images/lesson.png',
+        fallbackIcon: Icons.menu_book_rounded,
+        gradient: const [Color(0xFF12385C), Color(0xFF45A8B8)],
+        progress: progress,
+        onTap: adult == null
+            ? () => _showNetworkRequiredSheet(context, 'Adult Lesson')
+            : () => _handleIntelligentLessonNavigation(context, adult),
+      ),
+      _HeroStudyFeature(
+        label: 'InVerse Lesson',
+        title: _quarterlyTitle(inverse, 'InVerse & Young Adult'),
+        subtitle: 'A reflective study path for young adults.',
+        cta: 'Open InVerse',
+        imageUrl: _quarterlyCover(inverse),
+        imageAsset: 'assets/Images/lesson.png',
+        fallbackIcon: Icons.menu_book_rounded,
+        gradient: const [Color(0xFF4D2A7A), Color(0xFF4F8BFF)],
+        progress: progress,
+        onTap: inverse == null
+            ? () => _showNetworkRequiredSheet(context, 'InVerse Lesson')
+            : () => _handleIntelligentLessonNavigation(context, inverse),
+      ),
+      _HeroStudyFeature(
+        label: 'Cornerstone',
+        title: _quarterlyTitle(cornerstone, 'Cornerstone Connections'),
+        subtitle: 'Youth lessons for thoughtful Bible engagement.',
+        cta: 'Study Cornerstone',
+        imageUrl: _quarterlyCover(cornerstone),
+        imageAsset: 'assets/Images/kids-&-youth.png',
+        fallbackIcon: Icons.foundation_rounded,
+        gradient: const [Color(0xFF743B32), Color(0xFFE19B4D)],
+        progress: progress,
+        onTap: cornerstone == null
+            ? () => _showNetworkRequiredSheet(context, 'Cornerstone')
+            : () => _handleYouthPdfLessonNavigation(context, cornerstone),
+      ),
+      _HeroStudyFeature(
+        label: 'Real Time Faith',
+        title: _quarterlyTitle(realtime, 'Real Time Faith'),
+        subtitle: 'Practical faith conversations for today.',
+        cta: 'Open Real Time',
+        imageUrl: _quarterlyCover(realtime),
+        imageAsset: 'assets/Images/kids-&-youth.png',
+        fallbackIcon: Icons.bolt_rounded,
+        gradient: const [Color(0xFF0F4C5C), Color(0xFF00A896)],
+        progress: progress,
+        onTap: realtime == null
+            ? () => _showNetworkRequiredSheet(context, 'Real Time Faith')
+            : () => _handleYouthPdfLessonNavigation(context, realtime),
+      ),
+    ];
+  }
+
+  Future<void> _handleYouthPdfLessonNavigation(
+    BuildContext context,
+    dynamic quarterly,
+  ) async {
+    setState(() => _isLessonLoading = true);
+
+    try {
+      final lessons = await ref.read(lessonListProvider(quarterly.id).future);
+      final matchedLesson =
+          _currentLessonFromDates(lessons) ??
+          (lessons.isNotEmpty ? lessons.first : null);
+
+      if (mounted) setState(() => _isLessonLoading = false);
+
+      if (!context.mounted) return;
+      if (matchedLesson == null) {
+        _openQuarterlyLessonList(context, quarterly);
+        return;
+      }
+
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => AliveInJesusReaderScreen(
+            lessonId: _lessonOnlyIndex(quarterly, matchedLesson, 0),
+            title: matchedLesson.title ?? _quarterlyTitle(quarterly, 'Lesson'),
+          ),
+        ),
+      );
+    } catch (e) {
+      debugPrint("Youth PDF nav error: $e");
+      if (mounted) setState(() => _isLessonLoading = false);
+      if (context.mounted) _openQuarterlyLessonList(context, quarterly);
+    }
+  }
+
+  dynamic _currentLessonFromDates(List<dynamic> lessons) {
+    final DateTime now = DateTime.now();
+    final DateTime today = DateTime(now.year, now.month, now.day);
+    final DateFormat dateFormat = DateFormat("dd/MM/yyyy");
+
+    for (final lesson in lessons) {
+      try {
+        final DateTime start = dateFormat.parse(lesson.startDate);
+        final DateTime end = dateFormat.parse(lesson.endDate);
+        if ((today.isAtSameMomentAs(start) || today.isAfter(start)) &&
+            (today.isAtSameMomentAs(end) || today.isBefore(end))) {
+          return lesson;
+        }
+      } catch (_) {
+        // Keep scanning. Some resources do not provide date ranges.
+      }
+    }
+    return null;
+  }
+
+  String _lessonOnlyIndex(dynamic quarterly, dynamic lesson, int index) {
+    final lang = ref.read(languageProvider);
+    final qid = _quarterlyId(quarterly).contains('/')
+        ? _quarterlyId(quarterly).split('/').last
+        : _quarterlyId(quarterly);
+    final rawLessonId = (lesson.id ?? '${index + 1}').toString();
+    final lessonId = rawLessonId.contains('/')
+        ? rawLessonId.split('/').last
+        : rawLessonId;
+    return '$lang/$qid/${lessonId.padLeft(2, '0')}';
+  }
+
+  void _syncHeroAutoSlide(int count) {
+    _heroAutoTimer?.cancel();
+    _heroAutoTimer = null;
+  }
+
+  double _currentLessonWeekProgress() {
+    final weekday = DateTime.now().weekday;
+    final sabbathBasedDay = switch (weekday) {
+      DateTime.saturday => 1,
+      DateTime.sunday => 2,
+      DateTime.monday => 3,
+      DateTime.tuesday => 4,
+      DateTime.wednesday => 5,
+      DateTime.thursday => 6,
+      DateTime.friday => 7,
+      _ => 1,
+    };
+    return (sabbathBasedDay / 7).clamp(0.08, 1.0);
+  }
+
+  void _openQuarterlyLessonList(BuildContext context, dynamic quarterly) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => LessonListScreen(
+          quarterlyId: quarterly.id.toString(),
+          quarterlyTitle: _quarterlyTitle(quarterly, 'Lesson'),
+        ),
+      ),
+    );
+  }
+
+  dynamic _findQuarterly(List<dynamic> quarterlies, List<String> keywords) {
+    dynamic bestMatch;
+    var bestScore = 0;
+
+    for (final quarterly in quarterlies) {
+      final title = _quarterlyTitle(quarterly, '').toLowerCase();
+      final description = _quarterlyDescription(quarterly).toLowerCase();
+      final id = _quarterlyId(quarterly).toLowerCase();
+      final group = _quarterlyGroup(quarterly).toLowerCase();
+
+      var score = 0;
+      for (final keyword in keywords.map((k) => k.toLowerCase())) {
+        if (title.contains(keyword)) score += 12;
+        if (id.contains(keyword)) score += 8;
+        if (group.contains(keyword)) score += 4;
+        if (description.contains(keyword)) score += 2;
+      }
+
+      // Short ids such as "rtf" are useful, but they must not beat a clear
+      // title match for another youth resource.
+      if (keywords.contains('real time') || keywords.contains('realtime')) {
+        if (RegExp(r'(^|[-_/])rtf?($|[-_/])').hasMatch(id)) score += 10;
+      }
+      if (keywords.contains('cornerstone')) {
+        if (RegExp(r'(^|[-_/])c[qc]?($|[-_/])').hasMatch(id)) score += 10;
+      }
+      if (score > 0) score += _quarterCurrencyScore(id);
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestMatch = quarterly;
+      }
+    }
+
+    return bestScore > 0 ? bestMatch : null;
+  }
+
+  dynamic _findStandardAdultQuarterly(List<dynamic> quarterlies) {
+    dynamic bestMatch;
+    var bestScore = 0;
+
+    for (final quarterly in quarterlies) {
+      final title = _quarterlyTitle(quarterly, '').toLowerCase();
+      final description = _quarterlyDescription(quarterly).toLowerCase();
+      final id = _quarterlyId(quarterly).toLowerCase();
+      final group = _quarterlyGroup(quarterly).toLowerCase();
+      final haystack = '$id $title $description $group';
+
+      final isYouthOrChild =
+          haystack.contains('alive in jesus') ||
+          haystack.contains('aij') ||
+          haystack.contains('junior') ||
+          haystack.contains('powerpoint') ||
+          haystack.contains('primary') ||
+          haystack.contains('kindergarten') ||
+          haystack.contains('beginner') ||
+          haystack.contains('baby') ||
+          haystack.contains('babies') ||
+          haystack.contains('cornerstone') ||
+          haystack.contains('real time') ||
+          haystack.contains('real-time') ||
+          haystack.contains('realtime') ||
+          RegExp(r'(^|[-_/])(pr|kd|bg|bb|pp|jr|cc|rtf?)($|[-_/])').hasMatch(id);
+      if (isYouthOrChild) continue;
+
+      final isNonStandardAdult =
+          haystack.contains('easy reading') ||
+          haystack.contains('inverse') ||
+          haystack.contains('young adult') ||
+          RegExp(r'(^|[-_/])(cq|inv)($|[-_/])').hasMatch(id);
+      if (isNonStandardAdult) continue;
+
+      var score = 1;
+      if (title.contains('standard adult')) score += 12;
+      if (title.contains('adult')) score += 8;
+      if (group.contains('standard')) score += 8;
+      if (group.contains('adult')) score += 6;
+      if (RegExp(r'^\d{4}-\d{2}$').hasMatch(id.split('/').last)) score += 10;
+      if (id.contains('ss')) score += 2;
+      score += _quarterCurrencyScore(id);
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestMatch = quarterly;
+      }
+    }
+
+    return bestScore > 0 ? bestMatch : null;
+  }
+
+  int _quarterCurrencyScore(String idRaw) {
+    final candidate = _quarterIndexFromId(idRaw);
+    if (candidate == null) return 0;
+
+    final current = _currentQuarterIndex(DateTime.now());
+    final delta = candidate - current;
+    if (delta == 0) return 100;
+    if (delta < 0) return (48 - ((-delta) * 6)).clamp(0, 48).toInt();
+
+    // Pre-published future quarterlies should not beat the current study.
+    return (16 - (delta * 6)).clamp(0, 16).toInt();
+  }
+
+  int _currentQuarterIndex(DateTime date) {
+    final quarter = ((date.month - 1) ~/ 3) + 1;
+    return (date.year * 4) + quarter;
+  }
+
+  int? _quarterIndexFromId(String idRaw) {
+    final match = RegExp(r'(\d{4})-(\d{2})').firstMatch(idRaw.toLowerCase());
+    if (match == null) return null;
+
+    final year = int.tryParse(match.group(1) ?? '');
+    final quarter = int.tryParse(match.group(2) ?? '');
+    if (year == null || quarter == null || quarter < 1 || quarter > 4) {
+      return null;
+    }
+
+    return (year * 4) + quarter;
+  }
+
+  String _quarterlyTitle(dynamic quarterly, String fallback) {
+    if (quarterly == null) return fallback;
+    try {
+      final value = quarterly.title?.toString().trim() ?? '';
+      return value.isEmpty ? fallback : value;
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  String _quarterlyDescription(dynamic quarterly) {
+    if (quarterly == null) return '';
+    try {
+      return quarterly.description?.toString() ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  String _quarterlyId(dynamic quarterly) {
+    if (quarterly == null) return '';
+    try {
+      return quarterly.id?.toString() ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  String _quarterlyGroup(dynamic quarterly) {
+    if (quarterly == null) return '';
+    try {
+      return quarterly.group?.toString() ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  String _quarterlyCover(dynamic quarterly) {
+    if (quarterly == null) return '';
+    try {
+      return quarterly.fullCoverUrl?.toString() ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  Widget _buildHeroFeatureCard(
+    BuildContext context,
+    _HeroStudyFeature feature,
+  ) {
+    return _PressableScale(
+      onTap: feature.onTap,
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(34),
+          boxShadow: [
+            BoxShadow(
+              color: feature.gradient.last.withValues(alpha: 0.22),
+              blurRadius: 40,
+              offset: const Offset(0, 24),
+            ),
+          ],
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (feature.imageUrl.isNotEmpty)
+              AppNetworkCoverImage(
+                imageUrl: feature.imageUrl,
+                borderRadius: BorderRadius.circular(34),
+                fit: BoxFit.cover,
+                alignment: Alignment.center,
+              )
+            else if (feature.imageAsset.isNotEmpty)
+              Image.asset(
+                feature.imageAsset,
+                fit: BoxFit.cover,
+                alignment: Alignment.center,
+                errorBuilder: (_, __, ___) => DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: feature.gradient,
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                  ),
+                ),
+              )
+            else
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: feature.gradient,
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                ),
+              ),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    Colors.black.withValues(alpha: 0.12),
+                    Colors.black.withValues(alpha: 0.76),
+                  ],
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                ),
+              ),
+            ),
+            Positioned(
+              left: 24,
+              right: 24,
+              top: 22,
+              child: Row(
+                children: [
+                  _FrostedPill(text: feature.label, icon: feature.fallbackIcon),
+                  const Spacer(),
+                  _ProgressRing(progress: feature.progress),
+                ],
+              ),
+            ),
+            Positioned(
+              left: 24,
+              right: 24,
+              bottom: 24,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    feature.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.poppins(
+                      color: Colors.white,
+                      fontSize: 28,
+                      height: 1.05,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    feature.subtitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.poppins(
+                      color: Colors.white.withValues(alpha: 0.76),
+                      fontSize: 13,
+                      height: 1.4,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(999),
+                          child: TweenAnimationBuilder<double>(
+                            tween: Tween(begin: 0, end: feature.progress),
+                            duration: const Duration(milliseconds: 900),
+                            curve: Curves.easeOutCubic,
+                            builder: (_, progress, __) {
+                              return LinearProgressIndicator(
+                                value: progress,
+                                minHeight: 7,
+                                backgroundColor: Colors.white.withValues(
+                                  alpha: 0.18,
+                                ),
+                                valueColor: const AlwaysStoppedAnimation<Color>(
+                                  Color(0xFF7BDFF2),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      FilledButton.icon(
+                        onPressed: feature.onTap,
+                        icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+                        label: Text(feature.cta),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: const Color(0xFF0F2337),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 13,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPremiumHeroLessonCard(BuildContext context, dynamic quarterly) {
+    final title =
+        quarterly?.title?.toString() ?? 'Growing in a Relationship with God';
+    final subtitle =
+        quarterly?.description?.toString().trim().isNotEmpty == true
+        ? quarterly.description.toString()
+        : 'Deepen your connection with God through daily study and reflection.';
+    final imageUrl = quarterly?.fullCoverUrl?.toString() ?? '';
+    final progress = _currentLessonWeekProgress();
+
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 620),
+      curve: Curves.easeOutCubic,
+      builder: (context, value, child) {
+        return Opacity(
+          opacity: value,
+          child: Transform.translate(
+            offset: Offset(0, 22 * (1 - value)),
+            child: child,
+          ),
+        );
+      },
+      child: _PressableScale(
+        onTap: quarterly == null
+            ? null
+            : () => _handleIntelligentLessonNavigation(context, quarterly),
+        child: Container(
+          height: 292,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(34),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFF27B8E8).withValues(alpha: 0.2),
+                blurRadius: 40,
+                offset: const Offset(0, 24),
+              ),
+            ],
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (imageUrl.isNotEmpty)
+                AppNetworkCoverImage(
+                  imageUrl: imageUrl,
+                  borderRadius: BorderRadius.circular(34),
+                  fit: BoxFit.cover,
+                  alignment: Alignment.center,
+                )
+              else
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [Color(0xFF163B59), Color(0xFF45A8B8)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                  ),
+                ),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      Colors.black.withValues(alpha: 0.18),
+                      Colors.black.withValues(alpha: 0.74),
+                    ],
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 24,
+                right: 24,
+                top: 22,
+                child: Row(
+                  children: [
+                    _FrostedPill(
+                      text: 'Lesson 6 • This Week',
+                      icon: Icons.auto_stories_rounded,
+                    ),
+                    const Spacer(),
+                    _ProgressRing(progress: progress),
+                  ],
+                ),
+              ),
+              Positioned(
+                left: 24,
+                right: 24,
+                bottom: 24,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.poppins(
+                        color: Colors.white,
+                        fontSize: 28,
+                        height: 1.05,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      subtitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.poppins(
+                        color: Colors.white.withValues(alpha: 0.76),
+                        fontSize: 13,
+                        height: 1.4,
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(999),
+                            child: TweenAnimationBuilder<double>(
+                              tween: Tween(begin: 0, end: progress),
+                              duration: const Duration(milliseconds: 900),
+                              curve: Curves.easeOutCubic,
+                              builder: (_, progress, __) {
+                                return LinearProgressIndicator(
+                                  value: progress,
+                                  minHeight: 7,
+                                  backgroundColor: Colors.white.withValues(
+                                    alpha: 0.18,
+                                  ),
+                                  valueColor:
+                                      const AlwaysStoppedAnimation<Color>(
+                                        Color(0xFF7BDFF2),
+                                      ),
+                                );
+                              },
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        FilledButton(
+                          onPressed: quarterly == null
+                              ? null
+                              : () => _handleIntelligentLessonNavigation(
+                                  context,
+                                  quarterly,
+                                ),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: Colors.white,
+                            foregroundColor: const Color(0xFF0F2337),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 18,
+                              vertical: 13,
+                            ),
+                          ),
+                          child: const Text('Continue Lesson'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPremiumVerseCard(BuildContext context, DailyVerse verse) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    return _PremiumSmallCard(
+      minHeight: 166,
+      glowColor: const Color(0xFF44B8E8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.format_quote_rounded,
+                color: theme.colorScheme.primary,
+              ),
+              const Spacer(),
+              IconButton(
+                tooltip: _dailyVerseBookmarked
+                    ? 'Remove daily verse bookmark'
+                    : 'Bookmark daily verse',
+                visualDensity: VisualDensity.compact,
+                onPressed: () => _toggleDailyVerseBookmark(verse),
+                icon: Icon(
+                  _dailyVerseBookmarked
+                      ? Icons.bookmark_rounded
+                      : Icons.bookmark_border_rounded,
+                  color: _dailyVerseBookmarked
+                      ? theme.colorScheme.primary
+                      : theme.colorScheme.onSurface.withValues(alpha: 0.55),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Text(
+            verse.text,
+            maxLines: 4,
+            overflow: TextOverflow.ellipsis,
+            style: GoogleFonts.poppins(
+              fontSize: 13.5,
+              height: 1.45,
+              color: theme.colorScheme.onSurface.withValues(
+                alpha: isDark ? 0.9 : 0.82,
+              ),
+              fontStyle: FontStyle.italic,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            verse.reference.isEmpty ? 'Daily Verse' : verse.reference,
+            style: GoogleFonts.poppins(
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              color: theme.colorScheme.primary,
+            ),
+          ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildPremiumSabbathCountdown(BuildContext context) {
+    final theme = Theme.of(context);
+    final countdown = _timeUntilNextSabbathStart(_now);
+    final days = countdown.inDays;
+    final hours = countdown.inHours.remainder(24).toString().padLeft(2, '0');
+    final minutes = countdown.inMinutes
+        .remainder(60)
+        .toString()
+        .padLeft(2, '0');
+    final seconds = countdown.inSeconds
+        .remainder(60)
+        .toString()
+        .padLeft(2, '0');
+    final start = GreetingService.sabbathStart(_now);
+    final end = GreetingService.sabbathEnd(_now);
+    final isSabbath =
+        (_now.isAtSameMomentAs(start) || _now.isAfter(start)) &&
+        _now.isBefore(end);
+
+    return _PremiumSmallCard(
+      minHeight: 166,
+      glowColor: const Color(0xFFFFA63D),
+      child: Stack(
+        children: [
+          Positioned(
+            right: -24,
+            bottom: -28,
+            child: Icon(
+              Icons.wb_twilight_rounded,
+              size: 92,
+              color: const Color(0xFFFFA63D).withValues(alpha: 0.1),
+            ),
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.schedule_rounded, color: const Color(0xFFFFA63D)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Sabbath Countdown',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.poppins(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: theme.colorScheme.onSurface.withValues(
+                          alpha: 0.72,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 34),
+              Text(
+                isSabbath
+                    ? 'Sabbath Peace'
+                    : '${days}d ${hours}h ${minutes}m ${seconds}s',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.poppins(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: theme.colorScheme.onSurface,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                isSabbath
+                    ? 'Welcome the Sabbath rest'
+                    : 'Starts Friday 6:30 PM',
+                style: GoogleFonts.poppins(
+                  fontSize: 12,
+                  color: theme.colorScheme.onSurface.withValues(alpha: 0.62),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildContinueReadingCard(
+    BuildContext context,
+    AsyncValue<_ContinueReadingSnapshot?> continueReadingAsync,
+  ) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final snapshot = continueReadingAsync.valueOrNull;
+    final book = snapshot?.book;
+    final title = book?.title ?? 'Open EGW Library';
+    final author = book?.author ?? 'Spirit of Prophecy writings';
+    final progress = snapshot?.progress ?? 0.0;
+    final progressLabel = snapshot == null
+        ? 'Start'
+        : '${(progress * 100).round().clamp(1, 99)}%';
+
+    return _GlassPanel(
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(18),
+            child: Container(
+              width: 64,
+              height: 84,
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF6B4F3E), Color(0xFFC98D57)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: isDark ? 0.32 : 0.14),
+                    blurRadius: 18,
+                    offset: const Offset(0, 10),
+                  ),
+                ],
+              ),
+              child: book == null
+                  ? const Icon(Icons.auto_stories_rounded, color: Colors.white)
+                  : Image.asset(
+                      book.coverImage,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => const Icon(
+                        Icons.auto_stories_rounded,
+                        color: Colors.white,
+                      ),
+                    ),
+            ),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.poppins(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  author,
+                  style: GoogleFonts.poppins(
+                    color: theme.colorScheme.onSurface.withValues(alpha: 0.58),
+                    fontSize: 12,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(999),
+                        child: LinearProgressIndicator(
+                          value: progress > 0 ? progress : null,
+                          minHeight: 6,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      progressLabel,
+                      style: GoogleFonts.poppins(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 12,
+                        color: theme.colorScheme.primary,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          _RoundActionButton(
+            icon: book == null
+                ? Icons.arrow_forward_rounded
+                : Icons.play_arrow_rounded,
+            onTap: () {
+              final currentSnapshot = snapshot;
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => book == null || currentSnapshot == null
+                      ? const EGWLibraryScreen()
+                      : EGWBookDetailScreen(
+                          bookMeta: book,
+                          initialChapterIndex: currentSnapshot.chapterIndex,
+                          initialIndex: currentSnapshot.scrollIndex,
+                        ),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTodayStudyCard(BuildContext context, dynamic quarterly) {
+    final theme = Theme.of(context);
+    final title = quarterly?.title?.toString() ?? 'Sabbath School Lesson';
+    final imageUrl = _quarterlyCover(quarterly);
+    return _PressableScale(
+      onTap: quarterly == null
+          ? () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const HomeScreen()),
+              );
+            }
+          : () => _handleIntelligentLessonNavigation(context, quarterly),
+      child: _GlassPanel(
+        padding: const EdgeInsets.all(18),
+        child: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(20),
+              child: SizedBox(
+                width: 58,
+                height: 58,
+                child: imageUrl.isEmpty
+                    ? const DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [Color(0xFF153A5B), Color(0xFF47B4C5)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                        ),
+                        child: Icon(
+                          Icons.menu_book_rounded,
+                          color: Colors.white,
+                        ),
+                      )
+                    : AppNetworkCoverImage(
+                        imageUrl: imageUrl,
+                        borderRadius: BorderRadius.circular(20),
+                        fit: BoxFit.cover,
+                      ),
+              ),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Sabbath School Lesson',
+                    style: GoogleFonts.poppins(
+                      color: theme.colorScheme.primary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.poppins(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 16,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Read • Study • Reflect • Pray',
+                    style: GoogleFonts.poppins(
+                      color: theme.colorScheme.onSurface.withValues(
+                        alpha: 0.58,
+                      ),
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              Icons.arrow_forward_rounded,
+              color: theme.colorScheme.onSurface.withValues(alpha: 0.55),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildExploreCategories(BuildContext context) {
+    final items = [
+      _ExploreData(
+        'EGW Library',
+        Icons.library_books_rounded,
+        'assets/Images/egw.png',
+        const [Color(0xFF3B2C24), Color(0xFF9D7049)],
+        const EGWLibraryScreen(),
+      ),
+      _ExploreData(
+        'Hymns',
+        Icons.music_note_rounded,
+        'assets/Images/hymns.png',
+        const [Color(0xFF76313A), Color(0xFFD99045)],
+        const HymnalScreen(),
+      ),
+      _ExploreData(
+        'Bible',
+        Icons.auto_stories_rounded,
+        'assets/Images/bible.png',
+        const [Color(0xFF102A52), Color(0xFF2F80ED)],
+        const BibleScreen(),
+      ),
+      _ExploreData(
+        'Mission Stories',
+        Icons.public_rounded,
+        'assets/Images/mission-stories.png',
+        const [Color(0xFF0F4C5C), Color(0xFF00A896)],
+        const MissionQuarterlyLibraryScreen(),
+      ),
+      _ExploreData(
+        'Kids & Youth',
+        Icons.child_care_rounded,
+        'assets/Images/kids-&-youth.png',
+        const [Color(0xFF274060), Color(0xFF78C6A3)],
+        const AliveInJesusScreen(),
+      ),
+      _ExploreData(
+        'Devotionals',
+        Icons.local_florist_rounded,
+        'assets/Images/devotionals/ag_cover.png',
+        const [Color(0xFF5C2E46), Color(0xFFCE7F5C)],
+        const DevotionalsLibraryScreen(),
+      ),
+    ];
+
+    return SizedBox(
+      height: 128,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        physics: const BouncingScrollPhysics(),
+        itemCount: items.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 12),
+        itemBuilder: (context, index) =>
+            _ExploreCategoryCard(data: items[index]),
+      ),
+    );
+  }
+
+  Widget _buildDownloadsSummaryCard(
+    BuildContext context,
+    AsyncValue<DownloadSummary> summaryAsync,
+  ) {
+    final theme = Theme.of(context);
+    final summary = summaryAsync.valueOrNull;
+    final subtitle = summary == null
+        ? 'Checking offline library...'
+        : summary.compactLabel;
+    return _PressableScale(
+      onTap: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const DownloadsScreen()),
+        );
+      },
+      child: _GlassPanel(
+        padding: const EdgeInsets.all(18),
+        child: Row(
+          children: [
+            Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(
+                color: theme.colorScheme.primary.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Icon(
+                Icons.download_for_offline_rounded,
+                color: theme.colorScheme.primary,
+              ),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Available Offline',
+                    style: GoogleFonts.poppins(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    subtitle,
+                    style: GoogleFonts.poppins(
+                      fontSize: 12,
+                      color: theme.colorScheme.onSurface.withValues(
+                        alpha: 0.62,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            SizedBox(
+              width: 50,
+              height: 50,
+              child: CircularProgressIndicator(
+                value: summary?.progress ?? 0.18,
+                strokeWidth: 6,
+                backgroundColor: theme.colorScheme.surfaceContainerHighest,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMiniAudioPlayer(
+    BuildContext context,
+    AsyncValue<Hymn?> dailyHymnAsync,
+    AudioState audioState,
+  ) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final fallbackHymn = dailyHymnAsync.valueOrNull;
+    final hymn = audioState.currentHymn ?? fallbackHymn;
+    final title = hymn?.title ?? 'Daily Hymn';
+    final subtitle = hymn == null
+        ? 'Preparing today\'s hymn'
+        : 'Hymns • #${hymn.id}';
+    final hasDuration = audioState.duration.inMilliseconds > 0;
+    final progress = hasDuration
+        ? (audioState.position.inMilliseconds /
+                  audioState.duration.inMilliseconds)
+              .clamp(0.0, 1.0)
+              .toDouble()
+        : 0.0;
+
+    Future<void> playTarget() async {
+      final target = hymn ?? fallbackHymn;
+      if (target == null) {
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const HymnalScreen()),
+        );
+        return;
+      }
+
+      final success = await ref.read(audioProvider.notifier).playHymn(target);
+      if (!success && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('No MIDI tune is available for hymn #${target.id}.'),
+          ),
+        );
+      }
+    }
+
+    Future<void> playAdjacent(int direction) async {
+      final hymns = ref
+          .read(allHymnsProvider)
+          .maybeWhen(data: (items) => items, orElse: () => const <Hymn>[]);
+      if (hymns.isEmpty) {
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const HymnalScreen()),
+        );
+        return;
+      }
+
+      final current = audioState.currentHymn ?? hymn ?? fallbackHymn;
+      final currentIndex = current == null
+          ? 0
+          : hymns.indexWhere((item) => item.id == current.id);
+      final safeIndex = currentIndex < 0 ? 0 : currentIndex;
+      final nextIndex = (safeIndex + direction) % hymns.length;
+      final target =
+          hymns[nextIndex < 0 ? nextIndex + hymns.length : nextIndex];
+
+      final success = await ref.read(audioProvider.notifier).playHymn(target);
+      if (!success && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('No MIDI tune is available for hymn #${target.id}.'),
+          ),
+        );
+      }
+    }
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(26),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: isDark
+                ? const Color(0xFF0E1A2C).withValues(alpha: 0.92)
+                : Colors.white.withValues(alpha: 0.92),
+            borderRadius: BorderRadius.circular(26),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: isDark ? 0.1 : 0.6),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isDark ? 0.36 : 0.12),
+                blurRadius: 26,
+                offset: const Offset(0, 12),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              GestureDetector(
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const HymnalScreen()),
+                ),
+                child: Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(14),
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF163B59), Color(0xFF47B4C5)],
+                    ),
+                  ),
+                  child: const Icon(
+                    Icons.music_note_rounded,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.poppins(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13,
+                      ),
+                    ),
+                    Text(
+                      subtitle,
+                      style: GoogleFonts.poppins(
+                        fontSize: 11,
+                        color: theme.colorScheme.onSurface.withValues(
+                          alpha: 0.58,
+                        ),
+                      ),
+                    ),
+                    if (audioState.currentHymn != null) ...[
+                      const SizedBox(height: 5),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(999),
+                        child: LinearProgressIndicator(
+                          value: progress,
+                          minHeight: 3,
+                          backgroundColor:
+                              theme.colorScheme.surfaceContainerHighest,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                onPressed: hymn == null ? null : () => playAdjacent(-1),
+                icon: const Icon(Icons.skip_previous_rounded),
+              ),
+              _RoundActionButton(
+                icon: audioState.isPlaying
+                    ? Icons.pause_rounded
+                    : Icons.play_arrow_rounded,
+                onTap: playTarget,
+                compact: true,
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                onPressed: hymn == null ? null : () => playAdjacent(1),
+                icon: const Icon(Icons.skip_next_rounded),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeroSkeleton(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      height: 292,
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(34),
+      ),
+      alignment: Alignment.center,
+      child: Icon(
+        Icons.auto_stories_rounded,
+        color: theme.colorScheme.onSurfaceVariant,
+        size: 34,
+      ),
+    );
+  }
+
+  Widget _buildHeroError(BuildContext context) {
+    return _GlassPanel(
+      padding: const EdgeInsets.all(24),
+      child: SimpleErrorView(
+        onRetry: () {
+          ref.invalidate(quarterlyListProvider);
+          ref.invalidate(aliveInJesusResourcesProvider);
+        },
+      ),
+    );
+  }
+
+  String _timeGreeting() {
+    final hour = DateTime.now().hour;
+    if (hour < 12) return 'Good Morning';
+    if (hour < 17) return 'Good Afternoon';
+    return 'Good Evening';
+  }
+
+  String _firstName(User? user) {
+    final name = (user?.displayName ?? '').trim();
+    if (name.isNotEmpty) return name.split(RegExp(r'\s+')).first;
+    final email = user?.email ?? '';
+    if (email.contains('@')) return email.split('@').first;
+    return 'Friend';
+  }
+
+  String _dailyVerseBookmarkKey(DailyVerse verse) {
+    final reference = verse.reference.trim().toLowerCase();
+    final textHash = verse.text.trim().hashCode;
+    return 'dashboard_daily_verse_bookmark_${reference}_$textHash';
+  }
+
+  Future<void> _toggleDailyVerseBookmark(DailyVerse verse) async {
+    final prefs = await SharedPreferences.getInstance();
+    final next = !_dailyVerseBookmarked;
+    await prefs.setBool(_dailyVerseBookmarkKey(verse), next);
+    if (!mounted) return;
+    setState(() => _dailyVerseBookmarked = next);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          next ? 'Daily verse bookmarked.' : 'Daily verse bookmark removed.',
+        ),
       ),
     );
   }
@@ -1586,5 +3499,404 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     // Return the mapped ID, or title-case the input if not found (fallback)
     return map[name] ??
         (name.length > 1 ? name[0].toUpperCase() + name.substring(1) : name);
+  }
+}
+
+class _PremiumSectionTitle extends StatelessWidget {
+  final String title;
+  final Color color;
+
+  const _PremiumSectionTitle({required this.title, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      title,
+      style: GoogleFonts.poppins(
+        fontSize: 19,
+        fontWeight: FontWeight.w800,
+        color: color,
+      ),
+    );
+  }
+}
+
+class _PremiumSmallCard extends StatelessWidget {
+  final Widget child;
+  final double minHeight;
+  final Color glowColor;
+
+  const _PremiumSmallCard({
+    required this.child,
+    required this.minHeight,
+    required this.glowColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return _GlassPanel(
+      minHeight: minHeight,
+      glowColor: glowColor,
+      padding: const EdgeInsets.all(16),
+      child: child,
+    );
+  }
+}
+
+class _GlassPanel extends StatelessWidget {
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final double? minHeight;
+  final Color? glowColor;
+
+  const _GlassPanel({
+    required this.child,
+    required this.padding,
+    this.minHeight,
+    this.glowColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      constraints: BoxConstraints(minHeight: minHeight ?? 0),
+      padding: padding,
+      decoration: BoxDecoration(
+        color: isDark
+            ? Colors.white.withValues(alpha: 0.075)
+            : Colors.white.withValues(alpha: 0.9),
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: isDark ? 0.1 : 0.56),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: (glowColor ?? Colors.black).withValues(
+              alpha: glowColor == null ? (isDark ? 0.2 : 0.08) : 0.16,
+            ),
+            blurRadius: glowColor == null ? 22 : 30,
+            offset: const Offset(0, 14),
+          ),
+        ],
+      ),
+      child: child,
+    );
+  }
+}
+
+class _GlassIconButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  const _GlassIconButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.transparent,
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: Ink(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.1)
+                  : Colors.white.withValues(alpha: 0.88),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: isDark ? 0.08 : 0.55),
+              ),
+            ),
+            child: Icon(icon, color: theme.colorScheme.onSurface),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PressableScale extends StatefulWidget {
+  final Widget child;
+  final VoidCallback? onTap;
+
+  const _PressableScale({required this.child, this.onTap});
+
+  @override
+  State<_PressableScale> createState() => _PressableScaleState();
+}
+
+class _PressableScaleState extends State<_PressableScale> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedScale(
+      scale: _pressed ? 0.985 : 1,
+      duration: const Duration(milliseconds: 130),
+      curve: Curves.easeOut,
+      child: GestureDetector(
+        onTapDown: widget.onTap == null
+            ? null
+            : (_) => setState(() => _pressed = true),
+        onTapCancel: widget.onTap == null
+            ? null
+            : () => setState(() => _pressed = false),
+        onTapUp: widget.onTap == null
+            ? null
+            : (_) => setState(() => _pressed = false),
+        onTap: widget.onTap,
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+class _FrostedPill extends StatelessWidget {
+  final String text;
+  final IconData icon;
+
+  const _FrostedPill({required this.text, required this.icon});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.3),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: Colors.white, size: 16),
+          const SizedBox(width: 7),
+          Text(
+            text,
+            style: GoogleFonts.poppins(
+              color: Colors.white,
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ProgressRing extends StatelessWidget {
+  final double progress;
+
+  const _ProgressRing({required this.progress});
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 52,
+      height: 52,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: progress),
+            duration: const Duration(milliseconds: 900),
+            curve: Curves.easeOutCubic,
+            builder: (_, value, __) => CircularProgressIndicator(
+              value: value,
+              strokeWidth: 5,
+              backgroundColor: Colors.white.withValues(alpha: 0.18),
+              valueColor: const AlwaysStoppedAnimation<Color>(
+                Color(0xFF7BDFF2),
+              ),
+            ),
+          ),
+          Text(
+            '${(progress * 100).round()}%',
+            style: GoogleFonts.poppins(
+              color: Colors.white,
+              fontWeight: FontWeight.w800,
+              fontSize: 11,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RoundActionButton extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback onTap;
+  final bool compact;
+
+  const _RoundActionButton({
+    required this.icon,
+    required this.onTap,
+    this.compact = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final size = compact ? 38.0 : 46.0;
+    return Material(
+      color: Theme.of(context).colorScheme.primary,
+      shape: const CircleBorder(),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: SizedBox(
+          width: size,
+          height: size,
+          child: Icon(icon, color: Colors.white),
+        ),
+      ),
+    );
+  }
+}
+
+class _HeroStudyFeature {
+  final String label;
+  final String title;
+  final String subtitle;
+  final String cta;
+  final String imageUrl;
+  final String imageAsset;
+  final IconData fallbackIcon;
+  final List<Color> gradient;
+  final double progress;
+  final VoidCallback onTap;
+
+  const _HeroStudyFeature({
+    required this.label,
+    required this.title,
+    required this.subtitle,
+    required this.cta,
+    required this.imageUrl,
+    this.imageAsset = '',
+    required this.fallbackIcon,
+    required this.gradient,
+    required this.progress,
+    required this.onTap,
+  });
+}
+
+class _ExploreData {
+  final String title;
+  final IconData icon;
+  final String imageAsset;
+  final List<Color> gradient;
+  final Widget destination;
+
+  const _ExploreData(
+    this.title,
+    this.icon,
+    this.imageAsset,
+    this.gradient,
+    this.destination,
+  );
+}
+
+class _ExploreCategoryCard extends StatelessWidget {
+  final _ExploreData data;
+
+  const _ExploreCategoryCard({required this.data});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    return SizedBox(
+      width: 142,
+      child: _PressableScale(
+        onTap: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => data.destination),
+          );
+        },
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(26),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: isDark ? 0.1 : 0.58),
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Image.asset(
+                data.imageAsset,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: data.gradient,
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                  ),
+                ),
+              ),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      data.gradient.first.withValues(alpha: 0.15),
+                      data.gradient.last.withValues(alpha: 0.76),
+                    ],
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.28),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Icon(data.icon, color: Colors.white),
+                    ),
+                    const Spacer(),
+                    Text(
+                      data.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.poppins(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14,
+                        height: 1.15,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }

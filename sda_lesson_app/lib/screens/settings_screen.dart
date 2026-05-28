@@ -8,6 +8,19 @@ import '../providers/settings_provider.dart'; // ✅ Providers are loaded from h
 import '../providers/data_providers.dart';
 import '../screens/all_highlights_screen.dart';
 import '../services/notification_service.dart';
+import '../theme/app_theme.dart';
+
+Color _settingsAccentColor(BuildContext context) {
+  return Theme.of(context).brightness == Brightness.dark
+      ? const Color(0xFF62B7FF)
+      : AppTokens.brandBlue;
+}
+
+Color _settingsSelectedColor(BuildContext context) {
+  return Theme.of(context).brightness == Brightness.dark
+      ? const Color(0xFF0E5DB8)
+      : AppTokens.brandBlue;
+}
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -21,295 +34,247 @@ class SettingsScreen extends ConsumerWidget {
     final reminderTime = ref.watch(reminderTimeProvider);
     final currentLang = ref.watch(languageProvider);
 
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final iconColor = isDarkMode ? Colors.tealAccent : Colors.teal;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDarkMode = theme.brightness == Brightness.dark;
+
+    Future<void> setReminderEnabled(bool val) async {
+      await ref.read(reminderEnabledProvider.notifier).setEnabled(val);
+
+      final notifService = NotificationService();
+
+      if (val) {
+        final granted = await notifService.requestPermissions();
+
+        if (granted) {
+          if (context.mounted) {
+            ScaffoldMessenger.of(context)
+              ..clearSnackBars()
+              ..showSnackBar(
+                SnackBar(
+                  content: Text(
+                    "Reminder time saved for ${reminderTime.format(context)}. Scheduling...",
+                  ),
+                ),
+              );
+          }
+
+          await notifService.scheduleDailyLessonReminderQueue(
+            time: reminderTime,
+            allowNearPastTrigger: true,
+            language: currentLang,
+          );
+          final canExact = await notifService.canScheduleExactAlarms();
+          final scheduled = await notifService.isDailyReminderScheduled();
+          if (!scheduled) {
+            await ref.read(reminderEnabledProvider.notifier).setEnabled(false);
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text(
+                    "Reminder could not be scheduled on this device.",
+                  ),
+                  backgroundColor: Colors.red,
+                ),
+              );
+            }
+            return;
+          }
+
+          if (context.mounted) {
+            ScaffoldMessenger.of(context)
+              ..clearSnackBars()
+              ..showSnackBar(
+                SnackBar(
+                  content: Text(
+                    canExact
+                        ? "Reminder set for ${reminderTime.format(context)}"
+                        : "Reminder set for ${reminderTime.format(context)} (inexact mode on this device)",
+                  ),
+                ),
+              );
+          }
+        } else {
+          await ref.read(reminderEnabledProvider.notifier).setEnabled(false);
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  "Permission denied. Please enable notifications.",
+                ),
+                backgroundColor: Colors.red,
+              ),
+            );
+          }
+        }
+      } else {
+        await notifService.cancelDailyLessonReminderQueue();
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text("Daily reminder turned off")),
+          );
+        }
+      }
+    }
+
+    Future<void> pickReminderTime() async {
+      if (!reminderEnabled) return;
+
+      final picked = await showTimePicker(
+        context: context,
+        initialTime: reminderTime,
+      );
+
+      if (picked != null && picked != reminderTime) {
+        await ref.read(reminderTimeProvider.notifier).setTime(picked);
+
+        final notifService = NotificationService();
+        await notifService.cancelDailyLessonReminderQueue();
+
+        if (context.mounted) {
+          ScaffoldMessenger.of(context)
+            ..clearSnackBars()
+            ..showSnackBar(
+              SnackBar(
+                content: Text(
+                  "Reminder time saved for ${picked.format(context)}. Scheduling...",
+                ),
+              ),
+            );
+        }
+
+        await notifService.scheduleDailyLessonReminderQueue(
+          time: picked,
+          allowNearPastTrigger: true,
+          language: currentLang,
+        );
+        final canExact = await notifService.canScheduleExactAlarms();
+
+        if (context.mounted) {
+          ScaffoldMessenger.of(context)
+            ..clearSnackBars()
+            ..showSnackBar(
+              SnackBar(
+                content: Text(
+                  canExact
+                      ? "Time updated to ${picked.format(context)}"
+                      : "Time updated to ${picked.format(context)} (inexact mode on this device)",
+                ),
+              ),
+            );
+        }
+      }
+    }
 
     return Scaffold(
-      appBar: AppBar(title: const Text("Settings"), centerTitle: true),
+      appBar: AppBar(title: const Text("My Study Space"), centerTitle: true),
       body: ListView(
+        padding: const EdgeInsets.fromLTRB(18, 18, 18, 34),
         children: [
-          // -----------------------------------------------------------------
-          // 🔔 DAILY REMINDER SECTION
-          // -----------------------------------------------------------------
-          ListTile(
-            title: Text(
-              "Daily Reminder",
-              style: TextStyle(fontWeight: FontWeight.bold, color: iconColor),
-            ),
+          _SettingsHero(
+            isDarkMode: isDarkMode,
+            title: "Shape your study rhythm",
+            subtitle:
+                "Tune reminders, appearance, highlights, and support options from one calm space.",
           ),
-          SwitchListTile(
-            secondary: Icon(
-              reminderEnabled
-                  ? Icons.notifications_active
-                  : Icons.notifications_off_outlined,
-              color: reminderEnabled ? Colors.redAccent : Colors.grey,
-            ),
-            title: const Text("Daily Reminder"),
-            subtitle: Text(
-              reminderEnabled
-                  ? "Next reminder: ${reminderTime.format(context)}"
-                  : "Receive a notification to study at a specific time",
-            ),
-            value: reminderEnabled,
-            onChanged: (val) async {
-              // 1. Update the UI state immediately
-              await ref.read(reminderEnabledProvider.notifier).setEnabled(val);
-
-              final notifService = NotificationService();
-
-              if (val) {
-                // 2. Enabling: Request Permissions first
-                bool granted = await notifService.requestPermissions();
-
-                if (granted) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context)
-                      ..clearSnackBars()
-                      ..showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            "Reminder time saved for ${reminderTime.format(context)}. Scheduling...",
-                          ),
-                        ),
-                      );
-                  }
-
-                  // 3. Permission Granted: Schedule
-                  await notifService.scheduleDailyLessonReminderQueue(
-                    time: reminderTime,
-                    allowNearPastTrigger: true,
-                    language: currentLang,
+          const SizedBox(height: 18),
+          _SettingsSection(
+            title: "Spiritual Routine",
+            icon: Icons.notifications_active_outlined,
+            children: [
+              _SettingsSwitchRow(
+                icon: reminderEnabled
+                    ? Icons.notifications_active_rounded
+                    : Icons.notifications_none_rounded,
+                title: "Daily Lesson Reminder",
+                subtitle: reminderEnabled
+                    ? "Next reminder: ${reminderTime.format(context)}"
+                    : "Receive a notification to study at a specific time",
+                value: reminderEnabled,
+                activeColor: AppTokens.brandBlue,
+                onChanged: setReminderEnabled,
+              ),
+              _SettingsActionRow(
+                enabled: reminderEnabled,
+                icon: Icons.schedule_rounded,
+                title: "Reminder Time",
+                subtitle: reminderTime.format(context),
+                onTap: pickReminderTime,
+              ),
+            ],
+          ),
+          _SettingsSection(
+            title: "Appearance",
+            icon: Icons.palette_outlined,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 6, 14, 16),
+                child: _ThemeSegmentedControl(
+                  currentTheme: currentTheme,
+                  onChanged: (value) =>
+                      ref.read(themeProvider.notifier).setTheme(value),
+                ),
+              ),
+            ],
+          ),
+          _SettingsSection(
+            title: "Reading Experience",
+            icon: Icons.chrome_reader_mode_outlined,
+            children: [
+              _SettingsSwitchRow(
+                icon: Icons.lightbulb_outline_rounded,
+                title: "Keep Screen Awake",
+                subtitle: "Prevent the screen from sleeping while reading.",
+                value: keepScreenOn,
+                activeColor: AppTokens.accentCyan,
+                onChanged: (val) =>
+                    ref.read(keepScreenOnProvider.notifier).state = val,
+              ),
+            ],
+          ),
+          _SettingsSection(
+            title: "Highlights & Notes",
+            icon: Icons.highlight_alt_rounded,
+            children: [
+              _SettingsActionRow(
+                icon: Icons.highlight_alt_rounded,
+                title: "View Saved Highlights",
+                subtitle:
+                    "Bible, lessons, EGW books, and devotionals. Available offline after syncing.",
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const AllHighlightsScreen(),
+                    ),
                   );
-                  final canExact = await notifService.canScheduleExactAlarms();
-                  final scheduled = await notifService
-                      .isDailyReminderScheduled();
-                  if (!scheduled) {
-                    await ref
-                        .read(reminderEnabledProvider.notifier)
-                        .setEnabled(false);
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            "Reminder could not be scheduled on this device.",
-                          ),
-                          backgroundColor: Colors.red,
-                        ),
-                      );
-                    }
-                    return;
-                  }
-
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context)
-                      ..clearSnackBars()
-                      ..showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            canExact
-                                ? "Reminder set for ${reminderTime.format(context)}"
-                                : "Reminder set for ${reminderTime.format(context)} (inexact mode on this device)",
-                          ),
-                        ),
-                      );
-                  }
-                } else {
-                  // 4. Permission Denied: Revert switch
-                  await ref
-                      .read(reminderEnabledProvider.notifier)
-                      .setEnabled(false);
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                          "Permission denied. Please enable notifications.",
-                        ),
-                        backgroundColor: Colors.red,
-                      ),
-                    );
-                  }
-                }
-              } else {
-                // 5. Disabling: Cancel
-                await notifService.cancelDailyLessonReminderQueue();
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text("Daily reminder turned off")),
+                },
+              ),
+            ],
+          ),
+          _SettingsSection(
+            title: "Support & Community",
+            icon: Icons.favorite_border_rounded,
+            children: [
+              _SettingsActionRow(
+                icon: Icons.share_outlined,
+                title: "Share App",
+                subtitle: "Invite friends and family to study with you.",
+                onTap: () {
+                  Share.share(
+                    'Check out Advent Study Hub! A comprehensive study tool for SDA faithfuls. Download here: https://play.google.com/store/apps/details?id=adventist.study.hub',
                   );
-                }
-              }
-            },
+                },
+              ),
+              _SettingsActionRow(
+                icon: Icons.info_outline_rounded,
+                title: "About App",
+                subtitle: "Version, ministry statement, and attributions.",
+                onTap: () => _showCustomAboutDialog(context),
+              ),
+            ],
           ),
-          // Only show Time Picker if reminder is enabled
-          ListTile(
-            enabled: reminderEnabled,
-            leading: const Icon(Icons.access_time),
-            title: const Text("Reminder Time"),
-            subtitle: Text(reminderTime.format(context)),
-            trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-            onTap: () async {
-              if (!reminderEnabled) return;
-
-              final TimeOfDay? picked = await showTimePicker(
-                context: context,
-                initialTime: reminderTime,
-              );
-
-              if (picked != null && picked != reminderTime) {
-                // Update State
-                await ref.read(reminderTimeProvider.notifier).setTime(picked);
-
-                // Reschedule Notification
-                final notifService = NotificationService();
-                await notifService.cancelDailyLessonReminderQueue();
-
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context)
-                    ..clearSnackBars()
-                    ..showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          "Reminder time saved for ${picked.format(context)}. Scheduling...",
-                        ),
-                      ),
-                    );
-                }
-
-                await notifService.scheduleDailyLessonReminderQueue(
-                  time: picked,
-                  allowNearPastTrigger: true,
-                  language: currentLang,
-                );
-                final canExact = await notifService.canScheduleExactAlarms();
-
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context)
-                    ..clearSnackBars()
-                    ..showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          canExact
-                              ? "Time updated to ${picked.format(context)}"
-                              : "Time updated to ${picked.format(context)} (inexact mode on this device)",
-                        ),
-                      ),
-                    );
-                }
-              }
-            },
-          ),
-          const Divider(),
-
-          // -----------------------------------------------------------------
-          // 🎨 APPEARANCE SECTION
-          // -----------------------------------------------------------------
-          ListTile(
-            title: Text(
-              "Appearance",
-              style: TextStyle(fontWeight: FontWeight.bold, color: iconColor),
-            ),
-          ),
-          RadioListTile<ThemeMode>(
-            title: const Text("System Default"),
-            value: ThemeMode.system,
-            groupValue: currentTheme,
-            onChanged: (value) =>
-                ref.read(themeProvider.notifier).setTheme(value!),
-          ),
-          RadioListTile<ThemeMode>(
-            title: const Text("Light Mode"),
-            value: ThemeMode.light,
-            groupValue: currentTheme,
-            onChanged: (value) =>
-                ref.read(themeProvider.notifier).setTheme(value!),
-          ),
-          RadioListTile<ThemeMode>(
-            title: const Text("Dark Mode"),
-            value: ThemeMode.dark,
-            groupValue: currentTheme,
-            onChanged: (value) =>
-                ref.read(themeProvider.notifier).setTheme(value!),
-          ),
-          const Divider(),
-
-          // -----------------------------------------------------------------
-          // 📱 DISPLAY SETTINGS
-          // -----------------------------------------------------------------
-          ListTile(
-            title: Text(
-              "Display Settings",
-              style: TextStyle(fontWeight: FontWeight.bold, color: iconColor),
-            ),
-          ),
-          SwitchListTile(
-            secondary: const Icon(
-              Icons.lightbulb_outline,
-              color: Colors.orange,
-            ),
-            title: const Text("Keep Screen Awake"),
-            value: keepScreenOn,
-            onChanged: (val) {
-              // Assuming you updated settings_provider.dart to use WakelockPlus logic:
-              ref.read(keepScreenOnProvider.notifier).state = val;
-              // If you are still using simple StateProvider, use: .state = val;
-            },
-          ),
-          const Divider(),
-
-          // -----------------------------------------------------------------
-          // ✨ HIGHLIGHTS
-          // -----------------------------------------------------------------
-          ListTile(
-            title: Text(
-              "My Highlights",
-              style: TextStyle(fontWeight: FontWeight.bold, color: iconColor),
-            ),
-          ),
-          ListTile(
-            leading: const Icon(Icons.highlight_alt_rounded),
-            title: const Text("View Saved Highlights"),
-            subtitle: const Text(
-              "Bible, lessons, EGW books, and devotionals. Available offline after syncing.",
-            ),
-            trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-            onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const AllHighlightsScreen()),
-              );
-            },
-          ),
-          const Divider(),
-
-          // -----------------------------------------------------------------
-          // ℹ️ ABOUT & SUPPORT SECTION
-          // -----------------------------------------------------------------
-          ListTile(
-            title: Text(
-              "About",
-              style: TextStyle(fontWeight: FontWeight.bold, color: iconColor),
-            ),
-          ),
-          ListTile(
-            leading: const Icon(Icons.share_outlined),
-            title: const Text("Share App"),
-            subtitle: const Text("Share with friends and family"),
-            onTap: () {
-              // Replace [YOUR LINK] with your actual Play Store / App Store link
-              Share.share(
-                'Check out Advent Study Hub! A comprehensive study tool for SDA faithfuls. Download here: https://play.google.com/store/apps/details?id=adventist.study.hub',
-              );
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.info_outline),
-            title: const Text("About App"),
-            trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-            onTap: () => _showCustomAboutDialog(context),
-          ),
-
-          // --- BRANDING ---
-          const SizedBox(height: 40),
+          const SizedBox(height: 24),
           Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -317,20 +282,20 @@ class SettingsScreen extends ConsumerWidget {
                 Text(
                   "Powered by",
                   style: TextStyle(
-                    color: isDarkMode ? Colors.white54 : Colors.grey[600],
+                    color: colorScheme.onSurface.withValues(alpha: 0.48),
                     fontSize: 12,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
                 const SizedBox(height: 8),
                 Opacity(
-                  opacity: 0.8,
+                  opacity: 0.75,
                   child: Image.asset(
                     'assets/branding.png',
-                    width: 100,
+                    width: 92,
                     color: isDarkMode ? Colors.white : Colors.black87,
                   ),
                 ),
-                const SizedBox(height: 40),
               ],
             ),
           ),
@@ -445,7 +410,7 @@ class SettingsScreen extends ConsumerWidget {
                             spacing: 8,
                             runSpacing: 8,
                             children: [
-                              _AboutChip(
+                              const _AboutChip(
                                 icon: Icons.verified_user_outlined,
                                 label: "Independent ministry app",
                               ),
@@ -520,6 +485,411 @@ class SettingsScreen extends ConsumerWidget {
           },
         );
       },
+    );
+  }
+}
+
+class _SettingsHero extends StatelessWidget {
+  final bool isDarkMode;
+  final String title;
+  final String subtitle;
+
+  const _SettingsHero({
+    required this.isDarkMode,
+    required this.title,
+    required this.subtitle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      padding: const EdgeInsets.all(22),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: isDarkMode
+              ? [
+                  const Color(0xFF07111F),
+                  const Color(0xFF0B2D66),
+                  const Color(0xFF0E5DB8),
+                ]
+              : [AppTokens.brandBlue, AppTokens.accentCyan],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(30),
+        boxShadow: [
+          BoxShadow(
+            color: AppTokens.brandBlue.withValues(
+              alpha: isDarkMode ? 0.32 : 0.18,
+            ),
+            blurRadius: 26,
+            offset: const Offset(0, 14),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 56,
+            height: 56,
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.20)),
+            ),
+            child: const Icon(
+              Icons.tune_rounded,
+              color: Colors.white,
+              size: 28,
+            ),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w900,
+                    height: 1.15,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  subtitle,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Colors.white.withValues(alpha: isDark ? 0.82 : 0.78),
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingsSection extends StatelessWidget {
+  final String title;
+  final IconData icon;
+  final List<Widget> children;
+
+  const _SettingsSection({
+    required this.title,
+    required this.icon,
+    required this.children,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final accent = _settingsAccentColor(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 4, 4, 10),
+            child: Row(
+              children: [
+                Icon(icon, color: accent, size: 20),
+                const SizedBox(width: 8),
+                Text(
+                  title,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    color: colorScheme.onSurface,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            decoration: BoxDecoration(
+              color: colorScheme.surface,
+              borderRadius: BorderRadius.circular(26),
+              border: Border.all(
+                color: colorScheme.outlineVariant.withValues(alpha: 0.65),
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(
+                    alpha: Theme.of(context).brightness == Brightness.dark
+                        ? 0.22
+                        : 0.05,
+                  ),
+                  blurRadius: 18,
+                  offset: const Offset(0, 10),
+                ),
+              ],
+            ),
+            child: Column(children: children),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingsActionRow extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+  final bool enabled;
+
+  const _SettingsActionRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+    this.enabled = true,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final foreground = enabled
+        ? colorScheme.onSurface
+        : colorScheme.onSurface.withValues(alpha: 0.38);
+    return InkWell(
+      borderRadius: BorderRadius.circular(24),
+      onTap: enabled ? onTap : null,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          children: [
+            _SettingsIconTile(icon: icon, enabled: enabled),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      color: foreground,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    subtitle,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: foreground.withValues(alpha: 0.62),
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              Icons.chevron_right_rounded,
+              color: foreground.withValues(alpha: 0.5),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsSwitchRow extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final bool value;
+  final Color activeColor;
+  final ValueChanged<bool> onChanged;
+
+  const _SettingsSwitchRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.value,
+    required this.activeColor,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final effectiveActiveColor = Theme.of(context).brightness == Brightness.dark
+        ? _settingsSelectedColor(context)
+        : activeColor;
+    return Padding(
+      padding: const EdgeInsets.all(14),
+      child: Row(
+        children: [
+          _SettingsIconTile(icon: icon, enabled: true),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w900),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  subtitle,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurface.withValues(alpha: 0.62),
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Switch(
+            value: value,
+            activeThumbColor: effectiveActiveColor,
+            activeTrackColor: effectiveActiveColor.withValues(alpha: 0.36),
+            onChanged: onChanged,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingsIconTile extends StatelessWidget {
+  final IconData icon;
+  final bool enabled;
+
+  const _SettingsIconTile({required this.icon, required this.enabled});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = enabled
+        ? _settingsAccentColor(context)
+        : Theme.of(context).disabledColor;
+    return Container(
+      width: 48,
+      height: 48,
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: enabled ? 0.12 : 0.07),
+        borderRadius: BorderRadius.circular(17),
+      ),
+      child: Icon(icon, color: color, size: 23),
+    );
+  }
+}
+
+class _ThemeSegmentedControl extends StatelessWidget {
+  final ThemeMode currentTheme;
+  final ValueChanged<ThemeMode> onChanged;
+
+  const _ThemeSegmentedControl({
+    required this.currentTheme,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(5),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.42),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Row(
+        children: [
+          _ThemeOption(
+            label: "System",
+            icon: Icons.devices_rounded,
+            selected: currentTheme == ThemeMode.system,
+            onTap: () => onChanged(ThemeMode.system),
+          ),
+          _ThemeOption(
+            label: "Light",
+            icon: Icons.light_mode_rounded,
+            selected: currentTheme == ThemeMode.light,
+            onTap: () => onChanged(ThemeMode.light),
+          ),
+          _ThemeOption(
+            label: "Dark",
+            icon: Icons.dark_mode_rounded,
+            selected: currentTheme == ThemeMode.dark,
+            onTap: () => onChanged(ThemeMode.dark),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ThemeOption extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _ThemeOption({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final selectedColor = _settingsSelectedColor(context);
+    return Expanded(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          decoration: BoxDecoration(
+            color: selected ? selectedColor : Colors.transparent,
+            borderRadius: BorderRadius.circular(14),
+            boxShadow: selected
+                ? [
+                    BoxShadow(
+                      color: selectedColor.withValues(alpha: 0.28),
+                      blurRadius: 12,
+                      offset: const Offset(0, 6),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                color: selected
+                    ? Colors.white
+                    : colorScheme.onSurface.withValues(alpha: 0.64),
+                size: 19,
+              ),
+              const SizedBox(height: 5),
+              Text(
+                label,
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: selected
+                      ? Colors.white
+                      : colorScheme.onSurface.withValues(alpha: 0.72),
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
