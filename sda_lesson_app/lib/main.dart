@@ -13,6 +13,7 @@ import 'utils/update_checker.dart';
 import 'services/mpesa_service.dart'; // ✅ 1. ADD THIS IMPORT
 import 'services/notification_service.dart';
 import 'services/sync_service.dart';
+import 'services/bible_api_service.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'providers/data_providers.dart';
 import 'screens/main_navigation.dart';
@@ -104,6 +105,7 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _hydrateSavedLanguage();
+    unawaited(_warmUpBibleVersionsInBackground());
 
     _notificationTapSub = NotificationService().notificationTapStream.listen((
       payload,
@@ -171,6 +173,22 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
       }
     } catch (e) {
       debugPrint("Language hydration error: $e");
+    }
+  }
+
+  Future<void> _warmUpBibleVersionsInBackground() async {
+    const warmupKey = 'bible_versions_background_warmup_complete_v1';
+    try {
+      await Future.delayed(const Duration(seconds: 3));
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(warmupKey) == true) return;
+
+      debugPrint("📖 Warming up Bible versions in background...");
+      await BibleApiService().warmUpAllVersions();
+      await prefs.setBool(warmupKey, true);
+      debugPrint("✅ Bible versions warmed up");
+    } catch (e) {
+      debugPrint("❌ Bible version warmup error: $e");
     }
   }
 

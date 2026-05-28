@@ -8,6 +8,7 @@ import 'bible_chapter_screen.dart';
 import 'all_highlights_screen.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/skeleton_loader.dart';
+import '../widgets/bible_notes_sheet.dart';
 import '../theme/app_theme.dart';
 
 class BibleScreen extends ConsumerStatefulWidget {
@@ -117,6 +118,23 @@ class _BibleScreenState extends ConsumerState<BibleScreen> {
     }
   }
 
+  Future<void> _showBibleNotesSheet(BibleVersion version) async {
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => BibleNotesSheet(
+        reference: "Bible Notes",
+        version: version,
+        showAllNotes: true,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final currentVersion = ref.watch(bibleVersionProvider);
@@ -176,6 +194,11 @@ class _BibleScreenState extends ConsumerState<BibleScreen> {
                 ),
               );
             },
+          ),
+          IconButton(
+            icon: const Icon(Icons.note_alt_outlined, color: Colors.white),
+            tooltip: "Bible Notes",
+            onPressed: () => _showBibleNotesSheet(currentVersion),
           ),
           IconButton(
             icon: const Icon(Icons.search, color: Colors.white),

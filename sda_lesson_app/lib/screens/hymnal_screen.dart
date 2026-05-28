@@ -320,7 +320,7 @@ class HymnalScreen extends ConsumerWidget {
             Text(
               currentLanguage.label,
               style: TextStyle(
-                color: appBarTextColor.withOpacity(0.7),
+                color: appBarTextColor.withValues(alpha: 0.7),
                 fontSize: 12,
               ),
             ),
@@ -347,7 +347,7 @@ class HymnalScreen extends ConsumerWidget {
                   vertical: 4,
                 ),
                 decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.2),
+                  color: Colors.white.withValues(alpha: 0.2),
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(color: Colors.white30),
                 ),
@@ -438,7 +438,7 @@ class HymnalScreen extends ConsumerWidget {
               onChanged: (val) =>
                   ref.read(hymnSearchProvider.notifier).state = val,
               decoration: InputDecoration(
-                hintText: "Search title or number",
+                hintText: "Search number, title, or lyrics",
                 hintStyle: TextStyle(
                   color: isDark ? Colors.grey[400] : Colors.grey[600],
                 ),
@@ -465,13 +465,17 @@ class HymnalScreen extends ConsumerWidget {
   Widget _buildCategoryTabs(WidgetRef ref, bool isDark) {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 12),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-        children: [
-          _filterChip(ref, "Numerical", isDark),
-          _filterChip(ref, "Alphabet", isDark),
-          _filterChip(ref, "Topics", isDark),
-        ],
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Row(
+          children: [
+            _filterChip(ref, "Numerical", isDark),
+            _filterChip(ref, "Alphabet", isDark),
+            _filterChip(ref, "Topics", isDark),
+            _filterChip(ref, "Favourites", isDark),
+          ],
+        ),
       ),
     );
   }
@@ -492,6 +496,7 @@ class HymnalScreen extends ConsumerWidget {
         }
       },
       child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 4),
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
         decoration: BoxDecoration(
           color: isSelected ? selectedBg : Colors.transparent,
@@ -560,7 +565,7 @@ class HymnalScreen extends ConsumerWidget {
         borderRadius: BorderRadius.circular(14),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(isDark ? 0.25 : 0.08),
+            color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.08),
             blurRadius: 10,
             offset: const Offset(0, 3),
           ),
@@ -653,6 +658,10 @@ class HymnalScreen extends ConsumerWidget {
     final textColor = isDark ? Colors.white : Colors.black;
     final avatarBg = isDark ? Colors.grey[800] : const Color(0xFFF7F4F2);
     final numberColor = isDark ? Colors.white : const Color(0xFF082A5C);
+    final currentLanguage = ref.watch(hymnLanguageProvider);
+    final collections = ref.watch(hymnCollectionsProvider).valueOrNull;
+    final isFavourite =
+        collections?.values.any((ids) => ids.contains(hymn.id)) ?? false;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -660,7 +669,7 @@ class HymnalScreen extends ConsumerWidget {
         color: cardBg,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: isDark ? Colors.white10 : Colors.black.withOpacity(0.05),
+          color: isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.05),
         ),
       ),
       child: ListTile(
@@ -680,22 +689,50 @@ class HymnalScreen extends ConsumerWidget {
             fontSize: 16,
           ),
         ),
-        trailing: IconButton(
-          icon: const Icon(Icons.play_arrow_rounded, color: Colors.grey),
-          onPressed: () async {
-            bool success = await ref
-                .read(audioProvider.notifier)
-                .playHymn(hymn);
-            if (!success && context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text("Audio for Hymn ${hymn.id} is unavailable."),
-                  backgroundColor: Colors.redAccent,
-                  duration: const Duration(seconds: 2),
+        trailing: SizedBox(
+          width: 104,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              IconButton(
+                tooltip: isFavourite
+                    ? 'Remove from favourites'
+                    : 'Add to favourites',
+                icon: Icon(
+                  isFavourite
+                      ? Icons.bookmark_rounded
+                      : Icons.bookmark_border_rounded,
+                  color: isFavourite ? const Color(0xFF082A5C) : Colors.grey,
                 ),
-              );
-            }
-          },
+                onPressed: () async {
+                  await toggleHymnInCollection(
+                    language: currentLanguage,
+                    hymnId: hymn.id,
+                  );
+                  ref.read(hymnCollectionsRefreshProvider.notifier).state++;
+                },
+              ),
+              IconButton(
+                icon: const Icon(Icons.play_arrow_rounded, color: Colors.grey),
+                onPressed: () async {
+                  bool success = await ref
+                      .read(audioProvider.notifier)
+                      .playHymn(hymn);
+                  if (!success && context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          "Audio for Hymn ${hymn.id} is unavailable.",
+                        ),
+                        backgroundColor: Colors.redAccent,
+                        duration: const Duration(seconds: 2),
+                      ),
+                    );
+                  }
+                },
+              ),
+            ],
+          ),
         ),
         onTap: () {
           AnalyticsService().logSelectHymn(

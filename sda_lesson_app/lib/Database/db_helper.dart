@@ -19,19 +19,9 @@ class DBHelper {
     String path = join(await getDatabasesPath(), 'library.db');
     return await openDatabase(
       path,
-      version: 2,
+      version: 3,
       onCreate: (db, version) async {
-        await db.execute('''
-          CREATE TABLE quarterlies(
-            id TEXT PRIMARY KEY,
-            title TEXT,
-            description TEXT,
-            group_name TEXT,
-            human_date TEXT,
-            cover TEXT,
-            fullCoverUrl TEXT
-          )
-        ''');
+        await _createQuarterliesTable(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -45,14 +35,76 @@ class DBHelper {
             );
           }
         }
+        if (oldVersion < 3) {
+          await _migrateQuarterliesToLanguageScopedCache(db);
+        }
       },
     );
   }
 
-  Future<void> insertQuarterly(Quarterly q) async {
+  Future<void> _createQuarterliesTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE quarterlies(
+        id TEXT,
+        lang TEXT NOT NULL DEFAULT 'en',
+        title TEXT,
+        description TEXT,
+        group_name TEXT,
+        human_date TEXT,
+        cover TEXT,
+        fullCoverUrl TEXT,
+        PRIMARY KEY (id, lang)
+      )
+    ''');
+  }
+
+  Future<void> _migrateQuarterliesToLanguageScopedCache(Database db) async {
+    await db.execute('''
+      CREATE TABLE quarterlies_new(
+        id TEXT,
+        lang TEXT NOT NULL DEFAULT 'en',
+        title TEXT,
+        description TEXT,
+        group_name TEXT,
+        human_date TEXT,
+        cover TEXT,
+        fullCoverUrl TEXT,
+        PRIMARY KEY (id, lang)
+      )
+    ''');
+
+    await db.execute('''
+      INSERT OR REPLACE INTO quarterlies_new(
+        id,
+        lang,
+        title,
+        description,
+        group_name,
+        human_date,
+        cover,
+        fullCoverUrl
+      )
+      SELECT
+        id,
+        'en',
+        title,
+        description,
+        group_name,
+        human_date,
+        cover,
+        fullCoverUrl
+      FROM quarterlies
+    ''');
+
+    await db.execute('DROP TABLE quarterlies');
+    await db.execute('ALTER TABLE quarterlies_new RENAME TO quarterlies');
+  }
+
+  Future<void> insertQuarterly(Quarterly q, {String language = 'en'}) async {
     final db = await database;
     await db.insert('quarterlies', {
       'id': q.id,
+      'lang': language,
       'title': q.title,
       'description': q.description,
       'group_name': q.group,
@@ -62,9 +114,13 @@ class DBHelper {
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
-  Future<List<Quarterly>> getStoredQuarterlies() async {
+  Future<List<Quarterly>> getStoredQuarterlies({String? language}) async {
     final db = await database;
-    final List<Map<String, dynamic>> maps = await db.query('quarterlies');
+    final List<Map<String, dynamic>> maps = await db.query(
+      'quarterlies',
+      where: language == null ? null : 'lang = ?',
+      whereArgs: language == null ? null : [language],
+    );
     final quarterlies = List.generate(maps.length, (i) {
       final row = Map<String, dynamic>.from(maps[i]);
       row['group'] = row['group_name'] ?? row['group'] ?? '';

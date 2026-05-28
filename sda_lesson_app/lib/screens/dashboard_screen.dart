@@ -38,6 +38,7 @@ import 'alive_in_jesus_reader_screen.dart';
 import 'mission_quarterly_library_screen.dart';
 import 'downloads_screen.dart';
 import '../providers/theme_provider.dart';
+import '../theme/app_theme.dart';
 import '../utils/egw_cover_resolver.dart';
 import '../widgets/app_ui.dart';
 
@@ -272,7 +273,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
         // Clean URL Logic
         String cleanQId = quarterly.id.replaceAll('quarterlies/', '');
-        if (!cleanQId.startsWith('en/')) cleanQId = "en/$cleanQId";
+        if (!cleanQId.startsWith('en/') && !cleanQId.startsWith('sw/')) {
+          final lang = ref.read(languageProvider);
+          cleanQId = "$lang/$cleanQId";
+        }
 
         String lessonIndex = matchedLesson.id;
         if (lessonIndex.contains('/')) {
@@ -717,184 +721,327 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (context) {
         return Consumer(
           builder: (context, ref, _) {
             final themeMode = ref.watch(themeProvider);
-            final isDark = Theme.of(context).brightness == Brightness.dark;
-            final bgColor = isDark ? const Color(0xFF1E1E1E) : Colors.white;
-            final titleColor = isDark ? Colors.white : Colors.black87;
-            final subtitleColor = isDark ? Colors.grey[400] : Colors.grey[600];
+            final theme = Theme.of(context);
+            final colorScheme = theme.colorScheme;
+            final isDark = theme.brightness == Brightness.dark;
+            final accent = isDark
+                ? const Color(0xFF8AB4D6)
+                : AppTokens.brandBlue;
 
-            Widget modeChip({
-              required ThemeMode mode,
-              required String label,
+            Widget iconTile(IconData icon, {bool enabled = true}) {
+              final color = enabled ? accent : theme.disabledColor;
+              return Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: enabled ? 0.12 : 0.07),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Icon(icon, color: color, size: 22),
+              );
+            }
+
+            Widget section({
+              required String title,
               required IconData icon,
+              required List<Widget> children,
             }) {
-              final selected = themeMode == mode;
-              return Expanded(
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: () => ref.read(themeProvider.notifier).setTheme(mode),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 12,
-                    ),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(12),
-                      color: selected
-                          ? Theme.of(
-                              context,
-                            ).colorScheme.primary.withValues(alpha: 0.16)
-                          : (isDark ? Colors.grey[900] : Colors.grey[100]),
-                      border: Border.all(
-                        color: selected
-                            ? Theme.of(context).colorScheme.primary
-                            : Colors.transparent,
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 4, 4, 10),
+                      child: Row(
+                        children: [
+                          Icon(icon, color: accent, size: 20),
+                          const SizedBox(width: 8),
+                          Text(
+                            title,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              color: colorScheme.onSurface,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          icon,
-                          size: 20,
-                          color: selected
-                              ? Theme.of(context).colorScheme.primary
-                              : (isDark ? Colors.grey[400] : Colors.grey[700]),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          label,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: selected
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                            color: selected
-                                ? Theme.of(context).colorScheme.primary
-                                : titleColor,
+                    Container(
+                      decoration: BoxDecoration(
+                        color: colorScheme.surface,
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(
+                          color: colorScheme.outlineVariant.withValues(
+                            alpha: 0.65,
                           ),
                         ),
-                      ],
+                      ),
+                      child: Column(children: children),
                     ),
+                  ],
+                ),
+              );
+            }
+
+            Widget actionRow({
+              required IconData icon,
+              required String title,
+              required String subtitle,
+              required VoidCallback onTap,
+              IconData trailingIcon = Icons.chevron_right_rounded,
+            }) {
+              return InkWell(
+                borderRadius: BorderRadius.circular(24),
+                onTap: onTap,
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Row(
+                    children: [
+                      iconTile(icon),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              title,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                color: colorScheme.onSurface,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              subtitle,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colorScheme.onSurface.withValues(
+                                  alpha: 0.62,
+                                ),
+                                height: 1.35,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(
+                        trailingIcon,
+                        color: colorScheme.onSurface.withValues(alpha: 0.5),
+                      ),
+                    ],
                   ),
                 ),
               );
             }
 
-            return SafeArea(
-              child: Container(
-                margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-                decoration: BoxDecoration(
-                  color: bgColor,
-                  borderRadius: BorderRadius.circular(20),
+            Widget themeOption({
+              required ThemeMode mode,
+              required String label,
+              required IconData icon,
+            }) {
+              final selected = themeMode == mode;
+              return InkWell(
+                borderRadius: BorderRadius.circular(18),
+                onTap: () => ref.read(themeProvider.notifier).setTheme(mode),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: selected
+                        ? accent.withValues(alpha: 0.14)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: selected
+                          ? accent
+                          : colorScheme.outlineVariant.withValues(alpha: 0.65),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        icon,
+                        color: selected
+                            ? accent
+                            : colorScheme.onSurface.withValues(alpha: 0.62),
+                        size: 20,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          label,
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: selected ? accent : colorScheme.onSurface,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      if (selected)
+                        Icon(
+                          Icons.check_circle_rounded,
+                          color: accent,
+                          size: 18,
+                        ),
+                    ],
+                  ),
                 ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              );
+            }
+
+            return DraggableScrollableSheet(
+              expand: false,
+              initialChildSize: 0.78,
+              minChildSize: 0.45,
+              maxChildSize: 0.94,
+              builder: (context, scrollController) => Container(
+                decoration: BoxDecoration(
+                  color: colorScheme.surface,
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(30),
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(
+                        alpha: isDark ? 0.45 : 0.18,
+                      ),
+                      blurRadius: 32,
+                      offset: const Offset(0, -12),
+                    ),
+                  ],
+                ),
+                child: ListView(
+                  controller: scrollController,
+                  padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
                   children: [
                     Center(
                       child: Container(
-                        width: 42,
-                        height: 4,
+                        width: 52,
+                        height: 5,
                         decoration: BoxDecoration(
-                          color: isDark ? Colors.grey[700] : Colors.grey[300],
+                          color: colorScheme.onSurface.withValues(alpha: 0.18),
                           borderRadius: BorderRadius.circular(999),
                         ),
                       ),
                     ),
-                    const SizedBox(height: 14),
-                    Text(
-                      "Dashboard Settings",
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                        color: titleColor,
+                    const SizedBox(height: 18),
+                    Container(
+                      padding: const EdgeInsets.all(18),
+                      decoration: BoxDecoration(
+                        color: colorScheme.primary.withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(26),
+                      ),
+                      child: Row(
+                        children: [
+                          iconTile(Icons.settings_rounded),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  "Dashboard Settings",
+                                  style: theme.textTheme.titleLarge?.copyWith(
+                                    fontWeight: FontWeight.w900,
+                                    color: colorScheme.onSurface,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  "Quick controls for appearance, support, and app sharing.",
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: colorScheme.onSurface.withValues(
+                                      alpha: 0.64,
+                                    ),
+                                    height: 1.35,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      "Theme Switcher",
-                      style: TextStyle(fontSize: 13, color: subtitleColor),
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
+                    const SizedBox(height: 18),
+                    section(
+                      title: "Appearance",
+                      icon: Icons.palette_outlined,
                       children: [
-                        modeChip(
-                          mode: ThemeMode.system,
-                          label: "System",
-                          icon: Icons.brightness_auto,
-                        ),
-                        const SizedBox(width: 10),
-                        modeChip(
-                          mode: ThemeMode.light,
-                          label: "Light",
-                          icon: Icons.light_mode,
-                        ),
-                        const SizedBox(width: 10),
-                        modeChip(
-                          mode: ThemeMode.dark,
-                          label: "Dark",
-                          icon: Icons.dark_mode,
+                        Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            children: [
+                              themeOption(
+                                mode: ThemeMode.system,
+                                label: "System",
+                                icon: Icons.brightness_auto_rounded,
+                              ),
+                              const SizedBox(height: 10),
+                              themeOption(
+                                mode: ThemeMode.light,
+                                label: "Light",
+                                icon: Icons.light_mode_rounded,
+                              ),
+                              const SizedBox(height: 10),
+                              themeOption(
+                                mode: ThemeMode.dark,
+                                label: "Dark",
+                                icon: Icons.dark_mode_rounded,
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 14),
-                    Text(
-                      "Support",
-                      style: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 14,
-                        color: titleColor,
-                      ),
+                    section(
+                      title: "Support",
+                      icon: Icons.support_agent_rounded,
+                      children: [
+                        actionRow(
+                          icon: Icons.help_outline_rounded,
+                          title: "Help & Feedback",
+                          subtitle: "Email: antipasshem@gmail.com",
+                          onTap: () => _launchHelpFeedbackEmail(context),
+                        ),
+                        actionRow(
+                          icon: Icons.privacy_tip_outlined,
+                          title: "Privacy Policy",
+                          subtitle:
+                              "Read how app data and privacy are handled.",
+                          trailingIcon: Icons.open_in_new_rounded,
+                          onTap: () => _openPrivacyPolicy(context),
+                        ),
+                      ],
                     ),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.help_outline),
-                      title: const Text("Help & Feedback"),
-                      subtitle: const Text("Email: antipasshem@gmail.com"),
-                      trailing: const Icon(Icons.arrow_forward_ios, size: 14),
-                      onTap: () => _launchHelpFeedbackEmail(context),
+                    section(
+                      title: "Community",
+                      icon: Icons.favorite_border_rounded,
+                      children: [
+                        actionRow(
+                          icon: Icons.share_outlined,
+                          title: "Share App",
+                          subtitle:
+                              "Invite friends and family to study with you.",
+                          onTap: () => _shareAppFromDashboard(context),
+                        ),
+                        actionRow(
+                          icon: Icons.star_rate_rounded,
+                          title: "Rate & Review",
+                          subtitle: "Leave a Play Store review.",
+                          trailingIcon: Icons.open_in_new_rounded,
+                          onTap: () => _rateAndReview(context),
+                        ),
+                      ],
                     ),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.privacy_tip_outlined),
-                      title: const Text("Privacy Policy"),
-                      trailing: const Icon(Icons.open_in_new, size: 16),
-                      onTap: () => _openPrivacyPolicy(context),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      "Community",
-                      style: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 14,
-                        color: titleColor,
-                      ),
-                    ),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.share_outlined),
-                      title: const Text("Share App"),
-                      onTap: () => _shareAppFromDashboard(context),
-                    ),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.star_rate_rounded),
-                      title: const Text("Rate & Review"),
-                      onTap: () => _rateAndReview(context),
-                    ),
-                    const SizedBox(height: 4),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.tune),
-                      title: const Text("Open Full Settings"),
-                      trailing: const Icon(Icons.arrow_forward_ios, size: 14),
+                    actionRow(
+                      icon: Icons.tune_rounded,
+                      title: "Open Full Settings",
+                      subtitle:
+                          "Reminders, reading experience, highlights, and app info.",
                       onTap: () {
                         Navigator.pop(context);
                         Navigator.push(
@@ -1139,6 +1286,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   ) {
     final adultItems = adultAsync.valueOrNull ?? const <Quarterly>[];
     final youthItems = youthAsync.valueOrNull ?? const <Quarterly>[];
+    final isRefreshingCachedData =
+        (adultAsync.isLoading && adultAsync.hasValue) ||
+        (youthAsync.isLoading && youthAsync.hasValue);
+
+    if (isRefreshingCachedData) {
+      return _buildHeroSkeleton(context);
+    }
 
     if (adultItems.isNotEmpty || youthItems.isNotEmpty) {
       return _buildHeroLessonSlider(context, adultItems, youthItems);
@@ -1513,6 +1667,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       if (keywords.contains('cornerstone')) {
         if (RegExp(r'(^|[-_/])c[qc]?($|[-_/])').hasMatch(id)) score += 10;
       }
+      if (score > 0) score += _quarterCurrencyScore(id);
 
       if (score > bestScore) {
         bestScore = score;
@@ -1565,6 +1720,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       if (group.contains('adult')) score += 6;
       if (RegExp(r'^\d{4}-\d{2}$').hasMatch(id.split('/').last)) score += 10;
       if (id.contains('ss')) score += 2;
+      score += _quarterCurrencyScore(id);
 
       if (score > bestScore) {
         bestScore = score;
@@ -1573,6 +1729,37 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     }
 
     return bestScore > 0 ? bestMatch : null;
+  }
+
+  int _quarterCurrencyScore(String idRaw) {
+    final candidate = _quarterIndexFromId(idRaw);
+    if (candidate == null) return 0;
+
+    final current = _currentQuarterIndex(DateTime.now());
+    final delta = candidate - current;
+    if (delta == 0) return 100;
+    if (delta < 0) return (48 - ((-delta) * 6)).clamp(0, 48).toInt();
+
+    // Pre-published future quarterlies should not beat the current study.
+    return (16 - (delta * 6)).clamp(0, 16).toInt();
+  }
+
+  int _currentQuarterIndex(DateTime date) {
+    final quarter = ((date.month - 1) ~/ 3) + 1;
+    return (date.year * 4) + quarter;
+  }
+
+  int? _quarterIndexFromId(String idRaw) {
+    final match = RegExp(r'(\d{4})-(\d{2})').firstMatch(idRaw.toLowerCase());
+    if (match == null) return null;
+
+    final year = int.tryParse(match.group(1) ?? '');
+    final quarter = int.tryParse(match.group(2) ?? '');
+    if (year == null || quarter == null || quarter < 1 || quarter > 4) {
+      return null;
+    }
+
+    return (year * 4) + quarter;
   }
 
   String _quarterlyTitle(dynamic quarterly, String fallback) {

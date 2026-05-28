@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
@@ -408,6 +409,13 @@ class BibleApiService {
     return _database!;
   }
 
+  Future<void> warmUpAllVersions() async {
+    final db = await _db;
+    for (final version in BibleVersion.values) {
+      await _ensureVersionImported(db, version);
+    }
+  }
+
   Future<Database> _initDatabase() async {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, "bible.db");
@@ -415,7 +423,7 @@ class BibleApiService {
     final exists = await databaseExists(path);
 
     if (!exists) {
-      print("Creating new copy of database from assets...");
+      debugPrint("Creating new copy of database from assets...");
       try {
         await Directory(dirname(path)).create(recursive: true);
       } catch (_) {}
@@ -426,7 +434,7 @@ class BibleApiService {
         data.lengthInBytes,
       );
       await File(path).writeAsBytes(bytes, flush: true);
-      print("Database copied successfully!");
+      debugPrint("Database copied successfully!");
     }
 
     return openDatabase(path, version: 1, readOnly: false);
@@ -451,7 +459,7 @@ class BibleApiService {
       return;
     }
 
-    print("Importing ${version.label}...");
+    debugPrint("Importing ${version.label}...");
     try {
       final String jsonString = await rootBundle.loadString(version.assetPath);
       final dynamic decodedData = json.decode(jsonString);
@@ -464,14 +472,14 @@ class BibleApiService {
       } else if (decodedData is Map<String, dynamic>) {
         _parseMapStructure(decodedData, batch, version.tableName);
       } else {
-        print("❌ Unknown JSON format for ${version.label}");
+        debugPrint("Unknown JSON format for ${version.label}");
       }
 
       await batch.commit(noResult: true);
       _ensuredVersions.add(version);
-      print("✅ Imported ${version.label} successfully!");
+      debugPrint("Imported ${version.label} successfully!");
     } catch (e) {
-      print("❌ Error importing ${version.label}: $e");
+      debugPrint("Error importing ${version.label}: $e");
     }
   }
 

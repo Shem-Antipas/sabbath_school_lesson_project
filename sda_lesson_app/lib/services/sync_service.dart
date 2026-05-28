@@ -7,7 +7,7 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:hive/hive.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../database/db_helper.dart';
+import '../Database/db_helper.dart';
 import '../models/quarterly.dart';
 import '../providers/app_refresh_providers.dart';
 
@@ -29,17 +29,22 @@ class SyncService {
     'last_read_day_',
     'last_read_month_',
   ];
+  static const List<String> _bibleNotesPreferencePrefixes = ['bible_notes_'];
+  static const List<String> _hymnPreferencePrefixes = ['hymn_favorites_'];
   static const int _downloadRegistrySchemaVersion = 1;
   static const int _preferenceSyncSchemaVersion = 1;
 
   static final FirebaseAuth _auth = FirebaseAuth.instance;
   static final FirebaseStorage _storage = FirebaseStorage.instance;
 
-  static Future<void> syncToLocal(List<Quarterly> remoteList) async {
+  static Future<void> syncToLocal(
+    List<Quarterly> remoteList, {
+    String language = 'en',
+  }) async {
     final db = DBHelper();
     for (var quarterly in remoteList) {
       // 1. Save metadata to SQLite
-      await db.insertQuarterly(quarterly);
+      await db.insertQuarterly(quarterly, language: language);
 
       // 2. Pre-cache the image (downloads it to local storage)
       // This ensures the image is available offline
@@ -55,6 +60,8 @@ class SyncService {
       _restoreDownloadRegistry(user.uid),
       _restoreHighlights(user.uid),
       _restoreReadingProgress(user.uid),
+      _restoreBibleNotes(user.uid),
+      _restoreHymnFavorites(user.uid),
     ]);
   }
 
@@ -66,6 +73,8 @@ class SyncService {
       _pushDownloadRegistry(user.uid),
       _pushHighlights(user.uid),
       _pushReadingProgress(user.uid),
+      _pushBibleNotes(user.uid),
+      _pushHymnFavorites(user.uid),
     ]);
   }
 
@@ -77,6 +86,8 @@ class SyncService {
       _pushDownloadRegistry(user.uid),
       _pushHighlights(user.uid),
       _pushReadingProgress(user.uid),
+      _pushBibleNotes(user.uid),
+      _pushHymnFavorites(user.uid),
     ]);
   }
 
@@ -212,6 +223,40 @@ class SyncService {
     }
   }
 
+  static Future<void> _pushBibleNotes(String uid) async {
+    await _pushPreferenceSnapshot(
+      uid: uid,
+      storagePath: 'users/$uid/bible_notes/data.json',
+      prefixes: _bibleNotesPreferencePrefixes,
+      label: 'Bible notes',
+    );
+  }
+
+  static Future<void> _restoreBibleNotes(String uid) async {
+    await _restorePreferenceSnapshot(
+      storagePath: 'users/$uid/bible_notes/data.json',
+      prefixes: _bibleNotesPreferencePrefixes,
+      label: 'Bible notes',
+    );
+  }
+
+  static Future<void> _pushHymnFavorites(String uid) async {
+    await _pushPreferenceSnapshot(
+      uid: uid,
+      storagePath: 'users/$uid/hymns/favorites.json',
+      prefixes: _hymnPreferencePrefixes,
+      label: 'Hymn favourites',
+    );
+  }
+
+  static Future<void> _restoreHymnFavorites(String uid) async {
+    await _restorePreferenceSnapshot(
+      storagePath: 'users/$uid/hymns/favorites.json',
+      prefixes: _hymnPreferencePrefixes,
+      label: 'Hymn favourites',
+    );
+  }
+
   static Future<void> _pushPreferenceSnapshot({
     required String uid,
     required String storagePath,
@@ -275,6 +320,7 @@ class SyncService {
           prefs: prefs,
           key: key,
           value: entry.value,
+          mergeWithExisting: _isMergedPreferenceKey(key),
         );
         restoredAny = restoredAny || didRestore;
       }
@@ -290,8 +336,13 @@ class SyncService {
     required SharedPreferences prefs,
     required String key,
     required dynamic value,
+    bool mergeWithExisting = false,
   }) async {
     if (value == null) return false;
+
+    if (mergeWithExisting) {
+      return _restoreMergedHighlightValue(prefs: prefs, key: key, value: value);
+    }
 
     if (value is bool) return prefs.setBool(key, value);
     if (value is int) return prefs.setInt(key, value);
@@ -309,6 +360,80 @@ class SyncService {
     }
 
     return prefs.setString(key, value.toString());
+  }
+
+  static bool _isMergedPreferenceKey(String key) {
+    return _highlightPreferencePrefixes.any(key.startsWith) ||
+        _bibleNotesPreferencePrefixes.any(key.startsWith);
+  }
+
+  static Future<bool> _restoreMergedHighlightValue({
+    required SharedPreferences prefs,
+    required String key,
+    required dynamic value,
+  }) async {
+    if (value is List) {
+      final local = prefs.getStringList(key) ?? const <String>[];
+      final remote = value.map((item) => item.toString()).toList();
+      return prefs.setStringList(key, _mergeStringLists(local, remote));
+    }
+
+    if (value is String) {
+      final local = prefs.getString(key);
+      return prefs.setString(key, _mergeJsonArrayStrings(local, value));
+    }
+
+    return _restorePreferenceValue(prefs: prefs, key: key, value: value);
+  }
+
+  static String _mergeJsonArrayStrings(String? localValue, String remoteValue) {
+    if (localValue == null || localValue.trim().isEmpty) return remoteValue;
+
+    try {
+      final localDecoded = jsonDecode(localValue);
+      final remoteDecoded = jsonDecode(remoteValue);
+      if (localDecoded is! List || remoteDecoded is! List) return remoteValue;
+
+      if ([
+        ...localDecoded,
+        ...remoteDecoded,
+      ].any((item) => item is Map && item['id'] != null)) {
+        final byId = <String, dynamic>{};
+        final anonymous = <dynamic>[];
+
+        for (final item in [...remoteDecoded, ...localDecoded]) {
+          if (item is Map && item['id'] != null) {
+            byId[item['id'].toString()] = _jsonSafeMap(item);
+          } else {
+            anonymous.add(item);
+          }
+        }
+
+        return jsonEncode([...anonymous, ...byId.values]);
+      }
+
+      final seen = <String>{};
+      final merged = <dynamic>[];
+      for (final item in [...localDecoded, ...remoteDecoded]) {
+        final key = jsonEncode(_jsonSafe(item));
+        if (seen.add(key)) merged.add(item);
+      }
+      return jsonEncode(merged);
+    } catch (_) {
+      return localValue;
+    }
+  }
+
+  static List<String> _mergeStringLists(
+    List<String> localList,
+    List<String> remoteList,
+  ) {
+    final seen = <String>{};
+    final merged = <String>[];
+    for (final value in [...localList, ...remoteList]) {
+      if (seen.add(value)) merged.add(value);
+    }
+    return merged;
   }
 
   static Map<String, dynamic> _jsonSafeMap(Map<dynamic, dynamic> source) {
