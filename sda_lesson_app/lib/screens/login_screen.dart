@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -19,6 +21,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  static const Duration _authOperationTimeout = Duration(seconds: 25);
 
   bool _isPasswordVisible = false;
   bool _isLoading = false;
@@ -31,7 +34,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _finishLoginSuccess({String message = 'Welcome back!'}) async {
-    await SyncService.restoreOnLogin();
+    unawaited(SyncService.restoreOnLogin());
     if (!mounted) return;
     showModernSnack(context, message, type: ModernFeedbackType.success);
     Navigator.of(context).pop(true);
@@ -98,7 +101,12 @@ class _LoginScreenState extends State<LoginScreen> {
         err.contains('DEVELOPER_ERROR')) {
       return 'Google Sign-In is not configured for this app build. Add the app SHA fingerprints in Firebase and download a fresh google-services.json.';
     }
-    if (err.contains('network_error') || err.contains('network')) {
+    if (error is TimeoutException) {
+      return 'Google Sign-In took too long. Check your connection and try again.';
+    }
+    if (err.contains('network_error') ||
+        err.contains('network') ||
+        err.contains('network-request-failed')) {
       return 'Network error. Check your connection and try again.';
     }
     return 'Google Sign-In failed. Please try again.';
@@ -109,22 +117,27 @@ class _LoginScreenState extends State<LoginScreen> {
 
     try {
       final googleSignIn = GoogleSignIn();
-      await googleSignIn.signOut();
-      final GoogleSignInAccount? googleUser = await googleSignIn.signIn();
+      await googleSignIn.signOut().timeout(_authOperationTimeout);
+      final GoogleSignInAccount? googleUser = await googleSignIn
+          .signIn()
+          .timeout(_authOperationTimeout);
 
       if (googleUser == null) {
         setState(() => _isLoading = false);
         return;
       }
 
-      final GoogleSignInAuthentication googleAuth =
-          await googleUser.authentication;
+      final GoogleSignInAuthentication googleAuth = await googleUser
+          .authentication
+          .timeout(_authOperationTimeout);
       final AuthCredential credential = GoogleAuthProvider.credential(
         accessToken: googleAuth.accessToken,
         idToken: googleAuth.idToken,
       );
 
-      await FirebaseAuth.instance.signInWithCredential(credential);
+      await FirebaseAuth.instance
+          .signInWithCredential(credential)
+          .timeout(_authOperationTimeout);
       await _finishLoginSuccess(
         message: 'Welcome back! Signed in with Google.',
       );
@@ -145,10 +158,12 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() => _isLoading = true);
 
     try {
-      final credential = await FirebaseAuth.instance.signInWithEmailAndPassword(
-        email: _emailController.text.trim(),
-        password: _passwordController.text.trim(),
-      );
+      final credential = await FirebaseAuth.instance
+          .signInWithEmailAndPassword(
+            email: _emailController.text.trim(),
+            password: _passwordController.text.trim(),
+          )
+          .timeout(_authOperationTimeout);
 
       if (!mounted) return;
       if (credential.user != null && !credential.user!.emailVerified) {
@@ -178,6 +193,10 @@ class _LoginScreenState extends State<LoginScreen> {
         message = 'Check your internet connection and try again.';
       }
       _showAuthSnack(message);
+    } on TimeoutException {
+      _showAuthSnack(
+        'Login took too long. Check your connection and try again.',
+      );
     } catch (e) {
       final err = e.toString();
       if (err.contains('List<Object?>') || err.contains('PigeonUserDetails')) {

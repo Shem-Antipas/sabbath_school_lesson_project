@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -19,6 +21,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  static const Duration _authOperationTimeout = Duration(seconds: 25);
 
   bool _isPasswordVisible = false;
   bool _isLoading = false;
@@ -44,41 +47,64 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
   }
 
+  String _friendlyGoogleError(Object error) {
+    final err = error.toString();
+    if (err.contains('ApiException: 10') ||
+        err.contains('com.google.android.gms.common.api: 10') ||
+        err.contains('DEVELOPER_ERROR')) {
+      return 'Google Sign-In is not configured for this app build. Add the app SHA fingerprints in Firebase and download a fresh google-services.json.';
+    }
+    if (error is TimeoutException) {
+      return 'Google Sign-In took too long. Check your connection and try again.';
+    }
+    if (err.contains('network_error') ||
+        err.contains('network') ||
+        err.contains('network-request-failed')) {
+      return 'Network error. Check your connection and try again.';
+    }
+    return 'Google Sign-In failed. Please try again.';
+  }
+
+  Future<void> _finishGoogleSuccess({
+    String message = 'Signed in with Google successfully.',
+  }) async {
+    unawaited(SyncService.restoreOnLogin());
+    if (!mounted) return;
+    showModernSnack(context, message, type: ModernFeedbackType.success);
+    Navigator.of(context).pop(true);
+  }
+
   Future<void> _signInWithGoogle() async {
     setState(() => _isLoading = true);
 
     try {
-      final GoogleSignInAccount? googleUser = await GoogleSignIn().signIn();
+      final GoogleSignInAccount? googleUser = await GoogleSignIn()
+          .signIn()
+          .timeout(_authOperationTimeout);
       if (googleUser == null) {
         setState(() => _isLoading = false);
         return;
       }
 
-      final GoogleSignInAuthentication googleAuth =
-          await googleUser.authentication;
+      final GoogleSignInAuthentication googleAuth = await googleUser
+          .authentication
+          .timeout(_authOperationTimeout);
       final AuthCredential credential = GoogleAuthProvider.credential(
         accessToken: googleAuth.accessToken,
         idToken: googleAuth.idToken,
       );
 
-      await FirebaseAuth.instance.signInWithCredential(credential);
-      await SyncService.restoreOnLogin();
-      if (mounted) {
-        showModernSnack(
-          context,
-          'Signed in with Google successfully.',
-          type: ModernFeedbackType.success,
-        );
-        Navigator.of(context).pop(true);
-      }
+      await FirebaseAuth.instance
+          .signInWithCredential(credential)
+          .timeout(_authOperationTimeout);
+      await _finishGoogleSuccess();
     } catch (e) {
       if (e.toString().contains('PigeonUserDetails') ||
           e.toString().contains('List<Object?>')) {
-        await SyncService.restoreOnLogin();
-        if (mounted) Navigator.of(context).pop(true);
+        await _finishGoogleSuccess();
         return;
       }
-      _showAuthSnack('Google Sign-In failed. Please try again.');
+      _showAuthSnack(_friendlyGoogleError(e));
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -93,7 +119,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
           .createUserWithEmailAndPassword(
             email: _emailController.text.trim(),
             password: _passwordController.text.trim(),
-          );
+          )
+          .timeout(_authOperationTimeout);
 
       if (credential.user != null) {
         await credential.user!.updateDisplayName(_nameController.text.trim());
@@ -124,6 +151,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
         message = 'Check your internet connection and try again.';
       }
       _showAuthSnack(message);
+    } on TimeoutException {
+      _showAuthSnack(
+        'Registration took too long. Check your connection and try again.',
+      );
     } catch (e) {
       if (e.toString().contains('List<Object?>') ||
           e.toString().contains('PigeonUserDetails')) {

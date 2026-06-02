@@ -12,7 +12,6 @@ class SplashScreen extends StatefulWidget {
 class _SplashScreenState extends State<SplashScreen>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
-  late final Animation<double> _logoReveal;
   late final Animation<double> _logoScale;
   late final Animation<double> _logoOpacity;
   late final Animation<double> _logoSlideY;
@@ -25,10 +24,6 @@ class _SplashScreenState extends State<SplashScreen>
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1800),
-    );
-    _logoReveal = CurvedAnimation(
-      parent: _controller,
-      curve: const Interval(0.05, 0.55, curve: Curves.easeOutCubic),
     );
     _logoScale = Tween<double>(begin: 0.92, end: 1.0).animate(
       CurvedAnimation(
@@ -58,7 +53,7 @@ class _SplashScreenState extends State<SplashScreen>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    precacheImage(const AssetImage('assets/logo.png'), context);
+    precacheImage(const AssetImage('assets/logo_splash_safe.png'), context);
     precacheImage(const AssetImage('assets/branding.png'), context);
   }
 
@@ -114,20 +109,15 @@ class _SplashScreenState extends State<SplashScreen>
                         offset: Offset(0, _logoSlideY.value),
                         child: Transform.scale(
                           scale: _logoScale.value,
-                          child: ClipRect(
-                            child: Align(
-                              alignment: Alignment.center,
-                              widthFactor: _logoReveal.value,
-                              child: Image.asset(
-                                'assets/logo.png',
-                                width: 170,
-                                height: 170,
-                                errorBuilder: (c, e, s) => const Icon(
-                                  Icons.apps,
-                                  size: 92,
-                                  color: Colors.white,
-                                ),
-                              ),
+                          child: Image.asset(
+                            'assets/logo_splash_safe.png',
+                            width: 240,
+                            height: 240,
+                            fit: BoxFit.contain,
+                            errorBuilder: (c, e, s) => const Icon(
+                              Icons.apps,
+                              size: 92,
+                              color: Colors.white,
                             ),
                           ),
                         ),
@@ -179,7 +169,10 @@ class _SplashScreenState extends State<SplashScreen>
                       const SizedBox(height: 8),
                       Text(
                         _versionLabel,
-                        style: TextStyle(color: Colors.white24, fontSize: 9),
+                        style: const TextStyle(
+                          color: Colors.white24,
+                          fontSize: 9,
+                        ),
                       ),
                     ],
                   ),

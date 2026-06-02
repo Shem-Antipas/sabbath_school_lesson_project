@@ -1,7 +1,7 @@
 name: sda_lesson_app
 description: "A new Flutter project."
 publish_to: "none"
-version: 2.0.1+11
+version: 2.0.2+12
 
 environment:
   sdk: ">=3.10.0 <4.0.0"
@@ -99,6 +99,8 @@ flutter:
     - assets/bibles/nasb.json
     - assets/logo.png
     - assets/icon.png
+    - assets/logo_splash_safe.png
+    - assets/icon_launcher_safe.png
     - assets/branding.png
     - assets/data/
     - assets/midi/
@@ -107,18 +109,19 @@ flutter:
 flutter_launcher_icons:
   android: "launcher_icon"
   ios: true
-  image_path: "assets/icon.png"
+  image_path: "assets/icon_launcher_safe.png"
+  remove_alpha_ios: true
   min_sdk_android: 21 
   adaptive_icon_background: "#ffffff" 
-  adaptive_icon_foreground: "assets/icon.png" 
+  adaptive_icon_foreground: "assets/icon_launcher_safe.png" 
 
 flutter_native_splash:
   color: "#06275C"
-  image: "assets/logo.png"
+  image: "assets/logo_splash_safe.png"
   color_dark: "#06275C"
-  image_dark: "assets/logo.png"
+  image_dark: "assets/logo_splash_safe.png"
   android_12:
-    image: "assets/logo.png"
+    image: "assets/logo_splash_safe.png"
     icon_background_color: "#06275C"
   android: true
   ios: true

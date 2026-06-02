@@ -77,8 +77,8 @@ void main() async {
 
   try {
     debugPrint("🔄 Restoring synced downloads...");
-    await SyncService.restoreOnLogin();
-    debugPrint("✅ Download sync restored");
+    unawaited(SyncService.restoreOnLogin());
+    debugPrint("✅ Download sync restore queued");
   } catch (e) {
     debugPrint("❌ Download sync restore error: $e");
   }

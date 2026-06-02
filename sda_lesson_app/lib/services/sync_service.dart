@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:firebase_auth/firebase_auth.dart';
@@ -33,6 +34,7 @@ class SyncService {
   static const List<String> _hymnPreferencePrefixes = ['hymn_favorites_'];
   static const int _downloadRegistrySchemaVersion = 1;
   static const int _preferenceSyncSchemaVersion = 1;
+  static const Duration _cloudOperationTimeout = Duration(seconds: 8);
 
   static final FirebaseAuth _auth = FirebaseAuth.instance;
   static final FirebaseStorage _storage = FirebaseStorage.instance;
@@ -56,39 +58,57 @@ class SyncService {
     final user = _auth.currentUser;
     if (user == null) return;
 
-    await Future.wait([
-      _restoreDownloadRegistry(user.uid),
-      _restoreHighlights(user.uid),
-      _restoreReadingProgress(user.uid),
-      _restoreBibleNotes(user.uid),
-      _restoreHymnFavorites(user.uid),
-    ]);
+    try {
+      await Future.wait([
+        _restoreDownloadRegistry(user.uid),
+        _restoreHighlights(user.uid),
+        _restoreReadingProgress(user.uid),
+        _restoreBibleNotes(user.uid),
+        _restoreHymnFavorites(user.uid),
+      ]).timeout(_cloudOperationTimeout);
+    } on TimeoutException {
+      debugPrint('[SyncService] Restore timed out; using local data.');
+    } catch (e) {
+      debugPrint('[SyncService] Restore skipped: $e');
+    }
   }
 
   static Future<void> flushBeforeLogout() async {
     final user = _auth.currentUser;
     if (user == null) return;
 
-    await Future.wait([
-      _pushDownloadRegistry(user.uid),
-      _pushHighlights(user.uid),
-      _pushReadingProgress(user.uid),
-      _pushBibleNotes(user.uid),
-      _pushHymnFavorites(user.uid),
-    ]);
+    try {
+      await Future.wait([
+        _pushDownloadRegistry(user.uid),
+        _pushHighlights(user.uid),
+        _pushReadingProgress(user.uid),
+        _pushBibleNotes(user.uid),
+        _pushHymnFavorites(user.uid),
+      ]).timeout(_cloudOperationTimeout);
+    } on TimeoutException {
+      debugPrint('[SyncService] Logout flush timed out; local data preserved.');
+    } catch (e) {
+      debugPrint('[SyncService] Logout flush skipped: $e');
+    }
   }
 
   static Future<void> syncNow() async {
     final user = _auth.currentUser;
     if (user == null) return;
 
-    await Future.wait([
-      _pushDownloadRegistry(user.uid),
-      _pushHighlights(user.uid),
-      _pushReadingProgress(user.uid),
-      _pushBibleNotes(user.uid),
-      _pushHymnFavorites(user.uid),
-    ]);
+    try {
+      await Future.wait([
+        _pushDownloadRegistry(user.uid),
+        _pushHighlights(user.uid),
+        _pushReadingProgress(user.uid),
+        _pushBibleNotes(user.uid),
+        _pushHymnFavorites(user.uid),
+      ]).timeout(_cloudOperationTimeout);
+    } on TimeoutException {
+      debugPrint('[SyncService] Sync timed out; local data preserved.');
+    } catch (e) {
+      debugPrint('[SyncService] Sync skipped: $e');
+    }
   }
 
   static Future<void> _pushDownloadRegistry(String uid) async {
@@ -130,7 +150,8 @@ class SyncService {
           .putData(
             Uint8List.fromList(utf8.encode(jsonEncode(payload))),
             SettableMetadata(contentType: 'application/json'),
-          );
+          )
+          .timeout(_cloudOperationTimeout);
     } catch (e) {
       debugPrint('[SyncService] Download registry push failed: $e');
     }
@@ -140,7 +161,8 @@ class SyncService {
     try {
       final bytes = await _storage
           .ref('users/$uid/downloads/registry.json')
-          .getData(1024 * 1024);
+          .getData(1024 * 1024)
+          .timeout(_cloudOperationTimeout);
       if (bytes == null || bytes.isEmpty) return;
 
       final decoded = jsonDecode(utf8.decode(bytes));
@@ -288,7 +310,8 @@ class SyncService {
           .putData(
             Uint8List.fromList(utf8.encode(jsonEncode(payload))),
             SettableMetadata(contentType: 'application/json'),
-          );
+          )
+          .timeout(_cloudOperationTimeout);
     } catch (e) {
       debugPrint('[SyncService] $label push failed: $e');
     }
@@ -300,7 +323,10 @@ class SyncService {
     required String label,
   }) async {
     try {
-      final bytes = await _storage.ref(storagePath).getData(5 * 1024 * 1024);
+      final bytes = await _storage
+          .ref(storagePath)
+          .getData(5 * 1024 * 1024)
+          .timeout(_cloudOperationTimeout);
       if (bytes == null || bytes.isEmpty) return false;
 
       final decoded = jsonDecode(utf8.decode(bytes));
