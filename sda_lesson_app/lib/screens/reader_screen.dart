@@ -23,6 +23,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:intl/intl.dart';
 import '../widgets/app_ui.dart';
 import '../services/highlight_sync_service.dart';
+import '../services/reading_streak_service.dart';
 // --- STATE PROVIDERS ---
 
 final textSizeProvider = StateProvider<double>((ref) => 18.0);
@@ -145,6 +146,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   String? _focusedLessonHighlightText;
   List<String> _lessonHighlights = <String>[];
   int? _highlightedDayIndex;
+  String? _lastRecordedStreakCover;
 
   // ✅ AUDIO PLAYER VARIABLES
   final FlutterTts flutterTts = FlutterTts();
@@ -162,6 +164,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   @override
   void initState() {
     super.initState();
+    _recordReadingStreak();
     _focusedLessonHighlightText = widget.initialHighlightedText?.trim();
     _initTts();
     _loadLessonHighlights();
@@ -185,6 +188,23 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     final offset = _scrollController.offset.clamp(0.0, max);
     final progress = max <= 0 ? 1.0 : (offset / max);
     _readingProgressNotifier.value = progress.clamp(0.0, 1.0);
+  }
+
+  void _recordReadingStreak({String? coverImage}) {
+    final normalizedCover = (coverImage ?? 'assets/Images/lesson.png').trim();
+    if (_lastRecordedStreakCover == normalizedCover) return;
+    _lastRecordedStreakCover = normalizedCover;
+    ReadingStreakService.recordReadInBackground(
+      source: 'lesson',
+      resourceId: widget.lessonIndex,
+      title: widget.lessonTitle,
+      coverImage: normalizedCover,
+      payload: {
+        'lessonIndex': widget.lessonIndex,
+        'lessonTitle': widget.lessonTitle,
+        'coverImage': normalizedCover,
+      },
+    );
   }
 
   void _resetReadingProgress() {
@@ -1480,6 +1500,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
           coverImage =
               "https://sabbath-school.adventech.io/api/v1/$parentIndex/cover.png";
         }
+        _recordReadingStreak(coverImage: coverImage);
 
         final asyncDayContent = ref.watch(
           specificDayContentProvider(widget.lessonIndex),

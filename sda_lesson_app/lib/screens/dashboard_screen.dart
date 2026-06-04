@@ -37,6 +37,7 @@ import 'mission_quarterly_library_screen.dart';
 import 'downloads_screen.dart';
 import '../utils/egw_cover_resolver.dart';
 import '../widgets/app_ui.dart';
+import '../widgets/reading_streak_card.dart';
 
 // --- WIDGETS ---
 import 'package:sda_lesson_app/widgets/simple_error_view.dart';
@@ -749,6 +750,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     _buildExploreCategories(context),
                     const SizedBox(height: 24),
                     _buildDownloadsSummaryCard(context, downloadSummaryAsync),
+                    const SizedBox(height: 24),
+                    _PremiumSectionTitle(
+                      title: 'Study Streak',
+                      color: theme.colorScheme.onSurface,
+                    ),
+                    const SizedBox(height: 12),
+                    const ReadingStreakCard(),
                   ]),
                 ),
               ),

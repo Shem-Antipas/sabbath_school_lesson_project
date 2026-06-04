@@ -5,7 +5,9 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 class PdfLessonCacheService {
-  const PdfLessonCacheService();
+  final String cacheFolderName;
+
+  const PdfLessonCacheService({this.cacheFolderName = 'aij_pdf_lessons'});
 
   String stableCacheKey(String value) {
     var hash = 0x811c9dc5;
@@ -18,7 +20,7 @@ class PdfLessonCacheService {
 
   Future<File> cacheFileForUrl(String pdfUrl) async {
     final directory = await getApplicationCacheDirectory();
-    final pdfDir = Directory('${directory.path}/aij_pdf_lessons');
+    final pdfDir = Directory('${directory.path}/$cacheFolderName');
     await pdfDir.create(recursive: true);
     return File('${pdfDir.path}/${stableCacheKey(pdfUrl)}.pdf');
   }
@@ -30,6 +32,7 @@ class PdfLessonCacheService {
 
   Future<File> getCachedOrDownload(
     String pdfUrl, {
+    Map<String, String>? headers,
     void Function(double progress)? onProgress,
   }) async {
     final file = await cacheFileForUrl(pdfUrl);
@@ -37,6 +40,9 @@ class PdfLessonCacheService {
 
     final client = http.Client();
     final request = http.Request('GET', Uri.parse(pdfUrl));
+    if (headers != null) {
+      request.headers.addAll(headers);
+    }
     final response = await client
         .send(request)
         .timeout(const Duration(minutes: 5));

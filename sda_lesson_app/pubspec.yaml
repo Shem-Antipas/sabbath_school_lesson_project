@@ -101,6 +101,8 @@ flutter:
     - assets/icon.png
     - assets/logo_splash_safe.png
     - assets/icon_launcher_safe.png
+    - assets/icon_launcher_full_bleed.png
+    - assets/icon_launcher_padded_full_bleed.png
     - assets/branding.png
     - assets/data/
     - assets/midi/
@@ -109,11 +111,11 @@ flutter:
 flutter_launcher_icons:
   android: "launcher_icon"
   ios: true
-  image_path: "assets/icon_launcher_safe.png"
+  image_path: "assets/icon_launcher_padded_full_bleed.png"
   remove_alpha_ios: true
   min_sdk_android: 21 
-  adaptive_icon_background: "#ffffff" 
-  adaptive_icon_foreground: "assets/icon_launcher_safe.png" 
+  adaptive_icon_background: "#08066A" 
+  adaptive_icon_foreground: "assets/icon_launcher_padded_full_bleed.png" 
 
 flutter_native_splash:
   color: "#06275C"

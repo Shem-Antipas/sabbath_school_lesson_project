@@ -8,6 +8,7 @@ import '../services/highlight_sync_service.dart';
 import '../providers/bible_provider.dart';
 import '../services/tts_voice_service.dart';
 import '../services/bible_notes_service.dart';
+import '../services/reading_streak_service.dart';
 import '../widgets/bible_notes_sheet.dart';
 import '../widgets/vertical_reading_progress_bar.dart';
 import '../widgets/app_ui.dart';
@@ -67,6 +68,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
     super.initState();
     _currentChapterId = widget.chapterId;
     _currentReference = widget.reference;
+    _recordReadingStreak(targetVerse: widget.targetVerse);
 
     if (widget.targetVerse != null) {
       _highlightedVerseIndex = widget.targetVerse! - 1;
@@ -400,6 +402,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
     }
     final progress = ((maxIndex + 1) / _loadedVerses.length).clamp(0.0, 1.0);
     _readingProgressNotifier.value = progress;
+    _recordReadingStreak(targetVerse: maxIndex + 1);
   }
 
   List<Map<String, String>> _dedupeVerses(List<Map<String, String>> verses) {
@@ -422,6 +425,11 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
   void _loadContent() {
     if (_isSpeaking || _isPaused) _stop(); // Stop audio if chapter changes
     _readingProgressNotifier.value = 0.0;
+    _recordReadingStreak(
+      targetVerse: _highlightedVerseIndex == null
+          ? null
+          : _highlightedVerseIndex! + 1,
+    );
 
     // ✅ 1. Get the version from the state provider (for manual changes on this screen)
     final currentVersion = ref.read(bibleVersionProvider);
@@ -474,12 +482,33 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
                 _currentReference = "$bookName $chapterNum";
                 _selectedIndices.clear();
                 _highlightedVerseIndex = (verseNum - 1);
+                _recordReadingStreak(targetVerse: verseNum);
                 _loadContent();
               });
             },
           );
         },
       ),
+    );
+  }
+
+  void _recordReadingStreak({int? targetVerse}) {
+    final currentVersion = ref.read(bibleVersionProvider);
+    final reference = targetVerse == null
+        ? _currentReference
+        : '$_currentReference:$targetVerse';
+    ReadingStreakService.recordReadInBackground(
+      source: 'bible',
+      resourceId: _currentChapterId,
+      title: reference,
+      subtitle: currentVersion.label,
+      coverImage: 'assets/Images/bible.png',
+      payload: {
+        'chapterId': _currentChapterId,
+        'reference': _currentReference,
+        'targetVerse': targetVerse,
+        'version': currentVersion.name,
+      },
     );
   }
 

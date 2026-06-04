@@ -1,8 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
-import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
@@ -17,41 +17,78 @@ class MissionQuarterlyService {
   static const String childrenUrl =
       'https://am.adventistmission.org/mq-children';
   static const String _libraryCacheBox = 'mission_quarterly_cache';
-  static const String _libraryCacheKey = 'mission_quarterly_library_v1';
+  static const String _libraryCacheKey = 'mission_quarterly_library_v2';
+  static const String _topicsCachePrefix = 'mission_quarterly_topics_';
+  static const Map<String, String> _missionPageHeaders = {
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'Accept-Language': 'en-US,en;q=0.9',
+    'Referer': 'https://am.adventistmission.org/',
+    'User-Agent':
+        'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 '
+        '(KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36',
+  };
+  static const Map<String, String> pdfRequestHeaders = {
+    'Accept': 'application/pdf,*/*;q=0.8',
+    'Accept-Language': 'en-US,en;q=0.9',
+    'Referer': adultUrl,
+    'User-Agent':
+        'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 '
+        '(KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36',
+  };
 
   Future<Map<MissionQuarterlyAudience, List<MissionQuarterlyIssue>>>
-  fetchLibrary() async {
+  fetchLibrary({bool forceRefresh = false}) async {
     final cached = await _readCachedLibrary();
-    final connectivity = await Connectivity().checkConnectivity();
-    final isOffline = connectivity.contains(ConnectivityResult.none);
 
-    if (isOffline && _hasCachedLibrary(cached)) {
+    if (!forceRefresh && _hasCachedLibrary(cached)) {
+      unawaited(_refreshLibraryCache());
       return _sortLibrary(cached);
     }
 
-    try {
-      final adult = await _fetchIssuesForAudience(
-        MissionQuarterlyAudience.adultYouth,
-        adultUrl,
-      );
-      final children = await _fetchIssuesForAudience(
-        MissionQuarterlyAudience.children,
-        childrenUrl,
-      );
+    if (!forceRefresh) {
+      final fallback = _fallbackLibrary();
+      unawaited(_writeCachedLibrary(fallback));
+      unawaited(_refreshLibraryCache());
+      return fallback;
+    }
 
-      final fresh = _sortLibrary({
-        MissionQuarterlyAudience.adultYouth: adult,
-        MissionQuarterlyAudience.children: children,
-      });
-      await _writeCachedLibrary(fresh);
+    try {
+      final fresh = await _fetchLibraryFromNetwork();
       return fresh;
     } catch (e) {
       debugPrint('MissionQuarterlyService library fetch failed: $e');
       if (_hasCachedLibrary(cached)) {
         return _sortLibrary(cached);
       }
-      throw Exception('Mission stories need an internet connection.');
+      final fallback = _fallbackLibrary();
+      unawaited(_writeCachedLibrary(fallback));
+      return fallback;
     }
+  }
+
+  Future<void> _refreshLibraryCache() async {
+    try {
+      await _fetchLibraryFromNetwork();
+    } catch (e) {
+      debugPrint('Mission library background refresh skipped: $e');
+    }
+  }
+
+  Future<Map<MissionQuarterlyAudience, List<MissionQuarterlyIssue>>>
+  _fetchLibraryFromNetwork() async {
+    final results = await Future.wait([
+      _fetchIssuesForAudience(MissionQuarterlyAudience.adultYouth, adultUrl),
+      _fetchIssuesForAudience(MissionQuarterlyAudience.children, childrenUrl),
+    ]);
+    final adult = results[0];
+    final children = results[1];
+
+    final fresh = _sortLibrary({
+      MissionQuarterlyAudience.adultYouth: adult,
+      MissionQuarterlyAudience.children: children,
+    });
+    await _writeCachedLibrary(fresh);
+    return fresh;
   }
 
   static final Map<String, List<MissionQuarterlyTopic>> _tocCache = {};
@@ -71,7 +108,7 @@ class MissionQuarterlyService {
 
       final partialResponse = await http.get(
         Uri.parse(issue.pdfUrl),
-        headers: const {'Range': 'bytes=0-3200000'},
+        headers: const {...pdfRequestHeaders, 'Range': 'bytes=0-3200000'},
       );
       if ((partialResponse.statusCode == 200 ||
               partialResponse.statusCode == 206) &&
@@ -86,7 +123,10 @@ class MissionQuarterlyService {
         }
       }
 
-      final fullResponse = await http.get(Uri.parse(issue.pdfUrl));
+      final fullResponse = await http.get(
+        Uri.parse(issue.pdfUrl),
+        headers: pdfRequestHeaders,
+      );
       if (fullResponse.statusCode != 200 || fullResponse.bodyBytes.isEmpty) {
         return null;
       }
@@ -110,14 +150,50 @@ class MissionQuarterlyService {
       return _tocCache[issue.pdfUrl]!;
     }
 
+    final cached = await _readCachedTopics(issue);
+    if (cached.isNotEmpty) {
+      _tocCache[issue.pdfUrl] = cached;
+      unawaited(_refreshTopicCache(issue));
+      return cached;
+    }
+
+    try {
+      final fresh = await _fetchTopicsFromNetwork(issue);
+      if (fresh.isNotEmpty) {
+        _tocCache[issue.pdfUrl] = fresh;
+        await _writeCachedTopics(issue, fresh);
+      }
+      return fresh;
+    } catch (e) {
+      debugPrint('Mission TOC parse failed: $e');
+      return const <MissionQuarterlyTopic>[];
+    }
+  }
+
+  Future<void> _refreshTopicCache(MissionQuarterlyIssue issue) async {
+    try {
+      final fresh = await _fetchTopicsFromNetwork(issue);
+      if (fresh.isEmpty) return;
+      _tocCache[issue.pdfUrl] = fresh;
+      await _writeCachedTopics(issue, fresh);
+    } catch (e) {
+      debugPrint('Mission TOC background refresh skipped: $e');
+    }
+  }
+
+  Future<List<MissionQuarterlyTopic>> _fetchTopicsFromNetwork(
+    MissionQuarterlyIssue issue,
+  ) async {
     try {
       final fromSource = await _fetchTopicsFromSourcePage(issue);
       if (fromSource.isNotEmpty) {
-        _tocCache[issue.pdfUrl] = fromSource;
         return fromSource;
       }
 
-      final response = await http.get(Uri.parse(issue.pdfUrl));
+      final response = await http.get(
+        Uri.parse(issue.pdfUrl),
+        headers: pdfRequestHeaders,
+      );
       if (response.statusCode != 200 || response.bodyBytes.isEmpty) {
         return const <MissionQuarterlyTopic>[];
       }
@@ -138,7 +214,6 @@ class MissionQuarterlyService {
       doc.dispose();
 
       final parsed = _parseTopicsFromExtractedText(scanText);
-      _tocCache[issue.pdfUrl] = parsed;
       return parsed;
     } catch (e) {
       debugPrint('Mission TOC parse failed: $e');
@@ -151,7 +226,10 @@ class MissionQuarterlyService {
     String landingUrl,
   ) async {
     try {
-      final response = await http.get(Uri.parse(landingUrl));
+      final response = await http.get(
+        Uri.parse(landingUrl),
+        headers: _missionPageHeaders,
+      );
       if (response.statusCode != 200) {
         throw Exception('Failed to load mission page (${response.statusCode})');
       }
@@ -233,8 +311,28 @@ class MissionQuarterlyService {
       return withFallbacks;
     } catch (e) {
       debugPrint('MissionQuarterlyService error ($landingUrl): $e');
-      rethrow;
+      return _fallbackIssuesForAudience(audience);
     }
+  }
+
+  List<MissionQuarterlyIssue> _fallbackIssuesForAudience(
+    MissionQuarterlyAudience audience,
+  ) {
+    final issues = _fillMissingQuarters(audience, const [], '');
+    issues.sort((a, b) => b.sortKey.compareTo(a.sortKey));
+    return issues;
+  }
+
+  Map<MissionQuarterlyAudience, List<MissionQuarterlyIssue>>
+  _fallbackLibrary() {
+    return _sortLibrary({
+      MissionQuarterlyAudience.adultYouth: _fallbackIssuesForAudience(
+        MissionQuarterlyAudience.adultYouth,
+      ),
+      MissionQuarterlyAudience.children: _fallbackIssuesForAudience(
+        MissionQuarterlyAudience.children,
+      ),
+    });
   }
 
   bool _hasCachedLibrary(
@@ -347,6 +445,73 @@ class MissionQuarterlyService {
     );
   }
 
+  Future<List<MissionQuarterlyTopic>> _readCachedTopics(
+    MissionQuarterlyIssue issue,
+  ) async {
+    try {
+      final box = await Hive.openBox(_libraryCacheBox);
+      final raw = box.get(_topicsCacheKey(issue));
+      if (raw == null) return const <MissionQuarterlyTopic>[];
+
+      final decoded = raw is String ? jsonDecode(raw) : raw;
+      final rawTopics = decoded is Map ? decoded['topics'] : decoded;
+      if (rawTopics is! List) return const <MissionQuarterlyTopic>[];
+
+      return rawTopics
+          .whereType<Map>()
+          .map(_topicFromJson)
+          .whereType<MissionQuarterlyTopic>()
+          .toList();
+    } catch (e) {
+      debugPrint('Mission topics cache read skipped: $e');
+      return const <MissionQuarterlyTopic>[];
+    }
+  }
+
+  Future<void> _writeCachedTopics(
+    MissionQuarterlyIssue issue,
+    List<MissionQuarterlyTopic> topics,
+  ) async {
+    try {
+      final box = await Hive.openBox(_libraryCacheBox);
+      final payload = {
+        'updatedAt': DateTime.now().toIso8601String(),
+        'issue': _issueToJson(issue),
+        'topics': topics.map(_topicToJson).toList(),
+      };
+      await box.put(_topicsCacheKey(issue), jsonEncode(payload));
+    } catch (e) {
+      debugPrint('Mission topics cache write skipped: $e');
+    }
+  }
+
+  String _topicsCacheKey(MissionQuarterlyIssue issue) {
+    return '$_topicsCachePrefix${_cacheSafe(issue.pdfUrl)}';
+  }
+
+  Map<String, dynamic> _topicToJson(MissionQuarterlyTopic topic) {
+    return {
+      'title': topic.title,
+      'page': topic.page,
+      'subtitle': topic.subtitle,
+    };
+  }
+
+  MissionQuarterlyTopic? _topicFromJson(Map<dynamic, dynamic> raw) {
+    final page = int.tryParse((raw['page'] ?? '').toString()) ?? 0;
+    final title = (raw['title'] ?? '').toString();
+    if (page <= 0 || title.trim().isEmpty) return null;
+    return MissionQuarterlyTopic(
+      title: title,
+      page: page,
+      subtitle: (raw['subtitle'] ?? '').toString(),
+    );
+  }
+
+  String _cacheSafe(String value) {
+    return value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9._-]'), '_');
+  }
+
   Future<List<MissionQuarterlyTopic>> _fetchTopicsFromSourcePage(
     MissionQuarterlyIssue issue,
   ) async {
@@ -359,7 +524,10 @@ class MissionQuarterlyService {
     }
 
     try {
-      final response = await http.get(Uri.parse(sourceUrl));
+      final response = await http.get(
+        Uri.parse(sourceUrl),
+        headers: _missionPageHeaders,
+      );
       if (response.statusCode != 200 || response.bodyBytes.isEmpty) {
         return const <MissionQuarterlyTopic>[];
       }

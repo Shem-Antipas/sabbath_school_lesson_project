@@ -11,6 +11,7 @@ import 'donate_screen.dart';
 import '../services/sync_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/connection_error_card.dart';
+import '../widgets/reading_streak_card.dart';
 
 class ProfileScreen extends StatefulWidget {
   final bool showCloseButton;
@@ -489,6 +490,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ],
                       ),
                     ),
+                    const SizedBox(height: 18),
+                    const ReadingStreakCard(),
                     const SizedBox(height: 18),
                     _ProfileInfoCard(
                       icon: Icons.highlight_alt_rounded,

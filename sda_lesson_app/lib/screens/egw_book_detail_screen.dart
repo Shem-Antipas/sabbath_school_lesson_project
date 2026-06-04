@@ -13,9 +13,12 @@ import '../models/book_meta.dart';
 import '../providers/app_refresh_providers.dart';
 import '../services/egw_api_service.dart';
 import '../services/highlight_sync_service.dart';
+import '../services/reading_streak_service.dart';
+import '../services/resource_link_resolver.dart';
 import '../services/tts_voice_service.dart';
 import '../utils/bible_reference_parser.dart';
 import '../widgets/app_ui.dart';
+import '../widgets/connection_error_card.dart';
 import '../widgets/skeleton_loader.dart';
 import 'reader_screen.dart' show BibleVerseSheet;
 
@@ -182,6 +185,7 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
   void initState() {
     super.initState();
     _currentChapterIndex = widget.initialChapterIndex;
+    _recordReadingStreak(scrollIndex: widget.initialIndex);
     _initBook();
     _loadUserHighlights();
     _initTts();
@@ -1104,7 +1108,28 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       'last_read_at_${widget.bookMeta.id}',
       DateTime.now().millisecondsSinceEpoch,
     );
+    _recordReadingStreak(scrollIndex: scrollIndex);
     ReadingActivityBus.notifyChanged();
+  }
+
+  void _recordReadingStreak({int scrollIndex = 0}) {
+    ReadingStreakService.recordReadInBackground(
+      source: 'egw',
+      resourceId: widget.bookMeta.id,
+      title: widget.bookMeta.title,
+      subtitle: widget.bookMeta.author,
+      coverImage: widget.bookMeta.coverImage,
+      payload: {
+        'bookId': widget.bookMeta.id,
+        'title': widget.bookMeta.title,
+        'author': widget.bookMeta.author,
+        'coverImage': widget.bookMeta.coverImage,
+        'filePath': widget.bookMeta.filePath,
+        'tags': widget.bookMeta.tags,
+        'chapterIndex': _currentChapterIndex,
+        'scrollIndex': scrollIndex,
+      },
+    );
   }
 
   Future<void> _loadUserHighlights() async {
@@ -1778,6 +1803,7 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
         'textColor': textColor,
         'isItalic': false,
         'tapRef': null,
+        'tapType': null,
       },
     );
     for (var r in item.boldRanges) {
@@ -1787,39 +1813,8 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     }
 
     // Style in-text citations: EGW refs + Bible refs in app blue.
-    const List<String> egwAliases = [
-      // Common abbreviations
-      'DA', 'GC', 'PP', 'PK', 'AA', 'COL', 'SC', 'EW', 'AH', 'MB', 'MH',
-      'MYP', 'CS', 'CDF', 'LDE', 'MM', 'Ev', 'GW', 'LS',
-      '1T', '2T', '3T', '4T', '5T', '6T', '7T', '8T', '9T',
-      '1SM', '2SM', '3SM', 'MR',
-      // Full titles / common variants
-      'The Desire of Ages', 'Desire of Ages',
-      'The Great Controversy', 'Great Controversy',
-      'Patriarchs and Prophets', 'Patriarchs & Prophets',
-      'Prophets and Kings', 'Prophets & Kings',
-      'The Acts of the Apostles', 'Acts of the Apostles',
-      "Christ's Object Lessons", 'Christ’s Object Lessons',
-      'Steps to Christ', 'Early Writings', 'Education',
-      'The Ministry of Healing', 'Ministry of Healing',
-      'Testimonies for the Church', 'Testimonies',
-      'Selected Messages', 'Counsels on Diet and Foods',
-      'Counsels on Stewardship', 'Gospel Workers',
-      'Life Sketches', 'Messages to Young People',
-      'Adventist Home', 'Thoughts from the Mount of Blessing',
-      // Periodicals / manuscript refs
-      'Review and Herald', 'Signs of the Times', "Youth's Instructor",
-      'Letter', 'Lt', 'Manuscript', 'Ms',
-    ];
-    final String egwAliasPattern = egwAliases
-        .map((e) => RegExp.escape(e))
-        .join('|');
-    final RegExp egwCitationRegex = RegExp(
-      r'\b(?:' +
-          egwAliasPattern +
-          r')\b(?:\s*,?\s*(?:Vol\.\s*\d+)?\s*,?\s*(?:p\.|pp\.)?)?\s*\d+(?::\d+)?(?:-\d+)?',
-      caseSensitive: false,
-    );
+    final RegExp resourceCitationRegex =
+        ResourceLinkResolver.resourceCitationRegex;
     final RegExp bibleRefRegex = RegExp(
       r'\b((?:[1-3]|I{1,3})?\s*(?:[A-Za-zÀ-ÿ]+\.?\s*){1,4}\d{1,3}(?:(?::\d{1,3}(?:\s*[–—-]\s*\d{1,3})?(?:\s*,\s*\d{1,3}(?:\s*[–—-]\s*\d{1,3})?)*)|(?:\s*[–—-]\s*\d{1,3})|(?:\s*,\s*\d{1,3}(?:\s*[–—-]\s*\d{1,3})?)+)?)',
       caseSensitive: false,
@@ -1839,8 +1834,14 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       }
     }
 
-    for (final m in egwCitationRegex.allMatches(text)) {
-      markRange(m, color: citationColor, bold: true);
+    for (final m in resourceCitationRegex.allMatches(text)) {
+      final citation = (m.group(0) ?? '').trim();
+      for (int i = m.start; i < m.end && i < text.length; i++) {
+        charStyles[i]['isBold'] = true;
+        charStyles[i]['textColor'] = citationColor;
+        charStyles[i]['tapRef'] = citation;
+        charStyles[i]['tapType'] = 'egw';
+      }
     }
     for (final m in bibleRefRegex.allMatches(text)) {
       final rawCandidate = (m.group(1) ?? '').trim();
@@ -1864,6 +1865,7 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
         charStyles[i]['isBold'] = true;
         charStyles[i]['textColor'] = citationColor;
         charStyles[i]['tapRef'] = validReference;
+        charStyles[i]['tapType'] = 'bible';
       }
     }
     // Bible quotations are commonly enclosed in quotes; italicize quoted text.
@@ -1911,8 +1913,10 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
           style['bgColor'] != currentStyle['bgColor'] ||
           style['textColor'] != currentStyle['textColor'] ||
           style['isItalic'] != currentStyle['isItalic'] ||
-          style['tapRef'] != currentStyle['tapRef']) {
+          style['tapRef'] != currentStyle['tapRef'] ||
+          style['tapType'] != currentStyle['tapType']) {
         final String? tapRef = currentStyle['tapRef'] as String?;
+        final String? tapType = currentStyle['tapType'] as String?;
         spans.add(
           TextSpan(
             text: text.substring(currentStart, i),
@@ -1929,7 +1933,8 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
             recognizer: tapRef == null
                 ? null
                 : (TapGestureRecognizer()
-                    ..onTap = () => _showBibleReferenceSheet(tapRef, isDark)),
+                    ..onTap = () =>
+                        _openLinkedReference(tapType, tapRef, isDark)),
           ),
         );
         currentStart = i;
@@ -1937,6 +1942,7 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       }
     }
     final String? tailTapRef = currentStyle['tapRef'] as String?;
+    final String? tailTapType = currentStyle['tapType'] as String?;
     spans.add(
       TextSpan(
         text: text.substring(currentStart),
@@ -1953,10 +1959,39 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
         recognizer: tailTapRef == null
             ? null
             : (TapGestureRecognizer()
-                ..onTap = () => _showBibleReferenceSheet(tailTapRef, isDark)),
+                ..onTap = () =>
+                    _openLinkedReference(tailTapType, tailTapRef, isDark)),
       ),
     );
     return spans;
+  }
+
+  Future<void> _openLinkedReference(
+    String? type,
+    String reference,
+    bool isDark,
+  ) async {
+    if (type == 'egw') {
+      final target = await ResourceLinkResolver.resolveEgwBook(reference);
+      if (!mounted) return;
+      if (target == null) {
+        showModernSnack(
+          context,
+          'This EGW resource is not available in your library yet.',
+          type: ModernFeedbackType.info,
+        );
+        return;
+      }
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => EGWBookDetailScreen(bookMeta: target),
+        ),
+      );
+      return;
+    }
+
+    _showBibleReferenceSheet(reference, isDark);
   }
 
   String _resolveBibleBookId(String rawName) {

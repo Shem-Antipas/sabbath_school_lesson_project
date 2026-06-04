@@ -4,8 +4,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_widget_from_html/flutter_widget_from_html.dart';
 
 import '../screens/bible_reader_screen.dart';
+import '../screens/devotional_reader_screen.dart';
+import '../screens/egw_book_detail_screen.dart';
 import '../services/bible_api_service.dart';
 import '../services/bible_notes_service.dart';
+import '../services/resource_link_resolver.dart';
 import '../utils/bible_reference_parser.dart';
 import 'skeleton_loader.dart';
 
@@ -188,6 +191,46 @@ class _BibleNotesSheetState extends State<BibleNotesSheet> {
     );
   }
 
+  Future<void> _openResourceReference(String reference) async {
+    final devotional = await ResourceLinkResolver.resolveDevotionalBook(
+      reference,
+    );
+    if (!mounted) return;
+    if (devotional != null) {
+      final now = DateTime.now();
+      Navigator.of(context, rootNavigator: true).push(
+        MaterialPageRoute(
+          builder: (_) => DevotionalReaderScreen(
+            bookId: devotional.id,
+            bookTitle: devotional.title,
+            coverImagePath: devotional.imagePath,
+            monthIndex: now.month,
+            monthName: _monthName(now.month),
+            initialDay: 1,
+          ),
+        ),
+      );
+      return;
+    }
+
+    final egwBook = await ResourceLinkResolver.resolveEgwBook(reference);
+    if (!mounted) return;
+    if (egwBook != null) {
+      Navigator.of(context, rootNavigator: true).push(
+        MaterialPageRoute(
+          builder: (_) => EGWBookDetailScreen(bookMeta: egwBook),
+        ),
+      );
+      return;
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text("This resource is not available in your library yet."),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -357,6 +400,7 @@ class _BibleNotesSheetState extends State<BibleNotesSheet> {
                                   child: LinkedBibleText(
                                     text: note.text,
                                     onReferenceTap: _openReference,
+                                    onResourceTap: _openResourceReference,
                                   ),
                                 ),
                                 const SizedBox(height: 10),
@@ -414,6 +458,25 @@ class _BibleNotesSheetState extends State<BibleNotesSheet> {
     final minute = local.minute.toString().padLeft(2, '0');
     if (sameDay) return "Today, $hour:$minute";
     return "${local.year}-${local.month.toString().padLeft(2, '0')}-${local.day.toString().padLeft(2, '0')}";
+  }
+
+  static String _monthName(int month) {
+    const names = <String>[
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
+    ];
+    final index = (month - 1).clamp(0, names.length - 1).toInt();
+    return names[index];
   }
 }
 
@@ -611,11 +674,13 @@ class _NotebookLinesPainter extends CustomPainter {
 class LinkedBibleText extends StatefulWidget {
   final String text;
   final ValueChanged<String> onReferenceTap;
+  final ValueChanged<String>? onResourceTap;
 
   const LinkedBibleText({
     super.key,
     required this.text,
     required this.onReferenceTap,
+    this.onResourceTap,
   });
 
   @override
@@ -659,29 +724,30 @@ class _LinkedBibleTextState extends State<LinkedBibleText> {
       backgroundColor: linkColor.withValues(alpha: isDark ? 0.16 : 0.10),
     );
 
+    final links = _collectLinks();
     final spans = <TextSpan>[];
     var cursor = 0;
-    for (final match in BibleReferenceParser.referenceCandidateRegex.allMatches(
-      widget.text,
-    )) {
-      final reference = (match.group(1) ?? '').trim();
-      if (reference.isEmpty ||
-          BibleReferenceParser.parse(
-            reference,
-            BibleReferenceParser.resolveBookId,
-          ).isEmpty) {
-        continue;
-      }
-      if (match.start > cursor) {
-        spans.add(TextSpan(text: widget.text.substring(cursor, match.start)));
+    for (final link in links) {
+      if (link.start > cursor) {
+        spans.add(TextSpan(text: widget.text.substring(cursor, link.start)));
       }
       final recognizer = TapGestureRecognizer()
-        ..onTap = () => widget.onReferenceTap(reference);
+        ..onTap = () {
+          if (link.type == _LinkedNoteType.bible) {
+            widget.onReferenceTap(link.reference);
+          } else {
+            widget.onResourceTap?.call(link.reference);
+          }
+        };
       _recognizers.add(recognizer);
       spans.add(
-        TextSpan(text: reference, style: linkStyle, recognizer: recognizer),
+        TextSpan(
+          text: widget.text.substring(link.start, link.end),
+          style: linkStyle,
+          recognizer: recognizer,
+        ),
       );
-      cursor = match.end;
+      cursor = link.end;
     }
     if (cursor < widget.text.length) {
       spans.add(TextSpan(text: widget.text.substring(cursor)));
@@ -696,6 +762,93 @@ class _LinkedBibleTextState extends State<LinkedBibleText> {
       text: TextSpan(style: baseStyle, children: spans),
     );
   }
+
+  List<_LinkedNoteMatch> _collectLinks() {
+    final links = <_LinkedNoteMatch>[];
+
+    for (final match in BibleReferenceParser.referenceCandidateRegex.allMatches(
+      widget.text,
+    )) {
+      final rawCandidate = match.group(1) ?? '';
+      final candidate = rawCandidate.trim();
+      final reference = BibleReferenceParser.extractFirstValidReference(
+        candidate,
+        BibleReferenceParser.resolveBookId,
+      );
+      if (reference == null || reference.trim().isEmpty) continue;
+
+      final trimmedOffset = rawCandidate.indexOf(candidate);
+      final groupStart = match.start + (trimmedOffset < 0 ? 0 : trimmedOffset);
+      final innerMatch = RegExp(
+        RegExp.escape(reference),
+        caseSensitive: false,
+      ).firstMatch(candidate);
+      final linkStart = innerMatch == null
+          ? groupStart
+          : groupStart + innerMatch.start;
+      final linkEnd = innerMatch == null
+          ? groupStart + candidate.length
+          : groupStart + innerMatch.end;
+      if (linkStart < 0 || linkEnd <= linkStart) continue;
+
+      links.add(
+        _LinkedNoteMatch(
+          start: linkStart,
+          end: linkEnd.clamp(0, widget.text.length).toInt(),
+          reference: reference,
+          type: _LinkedNoteType.bible,
+        ),
+      );
+    }
+
+    if (widget.onResourceTap != null) {
+      for (final match in ResourceLinkResolver.resourceCitationRegex.allMatches(
+        widget.text,
+      )) {
+        final reference = (match.group(0) ?? '').trim();
+        if (reference.isEmpty) continue;
+        links.add(
+          _LinkedNoteMatch(
+            start: match.start,
+            end: match.end,
+            reference: reference,
+            type: _LinkedNoteType.resource,
+          ),
+        );
+      }
+    }
+
+    links.sort((a, b) {
+      final startCompare = a.start.compareTo(b.start);
+      if (startCompare != 0) return startCompare;
+      return b.end.compareTo(a.end);
+    });
+
+    final filtered = <_LinkedNoteMatch>[];
+    var cursor = 0;
+    for (final link in links) {
+      if (link.start < cursor) continue;
+      filtered.add(link);
+      cursor = link.end;
+    }
+    return filtered;
+  }
+}
+
+enum _LinkedNoteType { bible, resource }
+
+class _LinkedNoteMatch {
+  final int start;
+  final int end;
+  final String reference;
+  final _LinkedNoteType type;
+
+  const _LinkedNoteMatch({
+    required this.start,
+    required this.end,
+    required this.reference,
+    required this.type,
+  });
 }
 
 class BibleReferencePreviewSheet extends StatefulWidget {

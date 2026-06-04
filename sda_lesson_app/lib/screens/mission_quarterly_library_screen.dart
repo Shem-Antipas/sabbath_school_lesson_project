@@ -40,7 +40,7 @@ class _MissionQuarterlyLibraryScreenState
 
   void _refresh() {
     setState(() {
-      _future = _service.fetchLibrary();
+      _future = _service.fetchLibrary(forceRefresh: true);
     });
   }
 
@@ -99,7 +99,7 @@ class _MissionQuarterlyLibraryScreenState
           }
           if (snapshot.hasError) {
             return ConnectionErrorCard(
-              title: "Mission stories need internet",
+              title: "Mission library unavailable",
               message:
                   "We could not load Mission Quarterly issues and there is no cached mission library on this device yet.",
               actionLabel: "Retry",

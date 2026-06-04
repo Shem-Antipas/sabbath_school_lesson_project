@@ -11,10 +11,14 @@ import '../providers/devotional_provider.dart';
 import '../models/lesson_content.dart' as reader;
 import '../services/egw_api_service.dart';
 import '../services/highlight_sync_service.dart';
+import '../services/reading_streak_service.dart';
+import '../services/resource_link_resolver.dart';
 import '../services/tts_voice_service.dart';
 import '../utils/bible_reference_parser.dart';
 import '../widgets/skeleton_loader.dart';
 import '../widgets/app_ui.dart';
+import '../widgets/connection_error_card.dart';
+import 'egw_book_detail_screen.dart';
 import 'reader_screen.dart' show BibleVerseSheet;
 
 // --- MODEL FOR HIGHLIGHTS ---
@@ -140,6 +144,7 @@ class _DevotionalReaderScreenState
   void initState() {
     super.initState();
     _currentDay = widget.initialDay;
+    _recordReadingStreak(day: _currentDay);
     _loadUserHighlights();
     _saveReadingProgress(widget.initialDay);
     _initTts();
@@ -604,6 +609,25 @@ class _DevotionalReaderScreenState
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt('last_read_day_${widget.bookId}', day);
     await prefs.setInt('last_read_month_${widget.bookId}', widget.monthIndex);
+    _recordReadingStreak(day: day);
+  }
+
+  void _recordReadingStreak({required int day}) {
+    ReadingStreakService.recordReadInBackground(
+      source: 'devotional',
+      resourceId: widget.bookId,
+      title: widget.bookTitle,
+      subtitle: '${widget.monthName} $day',
+      coverImage: widget.coverImagePath,
+      payload: {
+        'bookId': widget.bookId,
+        'bookTitle': widget.bookTitle,
+        'coverImagePath': widget.coverImagePath,
+        'monthIndex': widget.monthIndex,
+        'monthName': widget.monthName,
+        'day': day,
+      },
+    );
   }
 
   Future<void> _loadUserHighlights() async {
@@ -1756,103 +1780,43 @@ class _DevotionalReaderScreenState
         'color': baseColor,
         'fontWeight': FontWeight.normal,
         'tapRef': null,
+        'tapType': null,
       },
     );
 
     final citationColor = isDark ? Colors.tealAccent : Colors.teal[800];
     const citationWeight = FontWeight.w700;
 
-    const List<String> egwBooks = [
-      "The Desire of Ages",
-      "Desire of Ages",
-      "DA",
-      "The Great Controversy",
-      "Great Controversy",
-      "GC",
-      "Patriarchs and Prophets",
-      "Patriarchs & Prophets",
-      "PP",
-      "Prophets and Kings",
-      "Prophets & Kings",
-      "PK",
-      "The Acts of the Apostles",
-      "Acts of the Apostles",
-      "AA",
-      "The Ministry of Healing",
-      "Ministry of Healing",
-      "MH",
-      "Steps to Christ",
-      "SC",
-      "Christ's Object Lessons",
-      "COL",
-      "Education",
-      "Ed",
-      "Early Writings",
-      "EW",
-      "Testimonies for the Church",
-      "Testimonies",
-      "1T",
-      "2T",
-      "3T",
-      "4T",
-      "5T",
-      "6T",
-      "7T",
-      "8T",
-      "9T",
-      "Selected Messages",
-      "1SM",
-      "2SM",
-      "3SM",
-      "Counsels on Diet and Foods",
-      "CDF",
-      "Counsels on Stewardship",
-      "CS",
-      "Evangelism",
-      "Ev",
-      "Gospel Workers",
-      "GW",
-      "Life Sketches",
-      "LS",
-      "Thoughts from the Mount of Blessing",
-      "MB",
-      "Messages to Young People",
-      "MYP",
-      "Spiritual Gifts",
-      "Review and Herald",
-      "RH",
-      "Signs of the Times",
-      "ST",
-      "Youth's Instructor",
-      "YI",
-      "Manuscript Releases",
-      "MR",
-      "Letter",
-      "Lt",
-      "Ms",
-      "Manuscript",
-    ];
+    final resourceCitationRegex = ResourceLinkResolver.resourceCitationRegex;
 
-    final bookPattern = egwBooks.map((b) => RegExp.escape(b)).join('|');
-    final egwRegex = RegExp(
-      r'\b(' + bookPattern + r')(?:,\s*Vol\.\s*\d+)?(?:,\s*|\s+)(\d+(?:-\d+)?)',
-      caseSensitive: false,
-    );
-
-    for (final match in egwRegex.allMatches(text)) {
+    for (final match in resourceCitationRegex.allMatches(text)) {
       for (int i = match.start; i < match.end; i++) {
         charStyles[i]['color'] = citationColor;
         charStyles[i]['fontWeight'] = citationWeight;
+        charStyles[i]['tapRef'] = (match.group(0) ?? '').trim();
+        charStyles[i]['tapType'] = 'resource';
       }
     }
 
     for (final match in _bibleReferenceRegex.allMatches(text)) {
-      final reference = (match.group(1) ?? '').trim();
+      final candidate = (match.group(1) ?? '').trim();
+      final reference = _extractFirstBibleReference(candidate);
       if (reference.isEmpty) continue;
-      for (int i = match.start; i < match.end; i++) {
+      final innerMatch = RegExp(
+        RegExp.escape(reference),
+        caseSensitive: false,
+      ).firstMatch(candidate);
+      final markStart = innerMatch == null
+          ? match.start
+          : match.start + innerMatch.start;
+      final markEnd = innerMatch == null
+          ? match.end
+          : match.start + innerMatch.end;
+      for (int i = markStart; i < markEnd && i < text.length; i++) {
         charStyles[i]['color'] = citationColor;
         charStyles[i]['fontWeight'] = citationWeight;
         charStyles[i]['tapRef'] = reference;
+        charStyles[i]['tapType'] = 'bible';
       }
     }
 
@@ -1931,10 +1895,12 @@ class _DevotionalReaderScreenState
           style['bgColor'] != currentStyle['bgColor'] ||
           style['color'] != currentStyle['color'] ||
           style['fontWeight'] != currentStyle['fontWeight'] ||
-          style['tapRef'] != currentStyle['tapRef'];
+          style['tapRef'] != currentStyle['tapRef'] ||
+          style['tapType'] != currentStyle['tapType'];
 
       if (hasChanged) {
         final String? tapRef = currentStyle['tapRef'] as String?;
+        final String? tapType = currentStyle['tapType'] as String?;
         spans.add(
           TextSpan(
             text: text.substring(currentStart, i),
@@ -1946,7 +1912,8 @@ class _DevotionalReaderScreenState
             recognizer: tapRef == null
                 ? null
                 : (TapGestureRecognizer()
-                    ..onTap = () => _openBibleReferenceSheet(tapRef, isDark)),
+                    ..onTap = () =>
+                        _openLinkedReference(tapType, tapRef, isDark)),
           ),
         );
         currentStart = i;
@@ -1954,6 +1921,7 @@ class _DevotionalReaderScreenState
       }
     }
     final String? tailTapRef = currentStyle['tapRef'] as String?;
+    final String? tailTapType = currentStyle['tapType'] as String?;
     spans.add(
       TextSpan(
         text: text.substring(currentStart),
@@ -1965,10 +1933,61 @@ class _DevotionalReaderScreenState
         recognizer: tailTapRef == null
             ? null
             : (TapGestureRecognizer()
-                ..onTap = () => _openBibleReferenceSheet(tailTapRef, isDark)),
+                ..onTap = () =>
+                    _openLinkedReference(tailTapType, tailTapRef, isDark)),
       ),
     );
     return spans;
+  }
+
+  Future<void> _openLinkedReference(
+    String? type,
+    String reference,
+    bool isDark,
+  ) async {
+    if (type == 'resource') {
+      final devotional = await ResourceLinkResolver.resolveDevotionalBook(
+        reference,
+      );
+      if (!mounted) return;
+      if (devotional != null) {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => DevotionalReaderScreen(
+              bookId: devotional.id,
+              bookTitle: devotional.title,
+              coverImagePath: devotional.imagePath,
+              monthIndex: widget.monthIndex,
+              monthName: widget.monthName,
+              initialDay: 1,
+            ),
+          ),
+        );
+        return;
+      }
+
+      final egwBook = await ResourceLinkResolver.resolveEgwBook(reference);
+      if (!mounted) return;
+      if (egwBook != null) {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => EGWBookDetailScreen(bookMeta: egwBook),
+          ),
+        );
+        return;
+      }
+
+      showModernSnack(
+        context,
+        'This resource is not available in your library yet.',
+        type: ModernFeedbackType.info,
+      );
+      return;
+    }
+
+    _openBibleReferenceSheet(reference, isDark);
   }
 
   List<String> _reflowText(String rawContent) {
