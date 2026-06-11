@@ -13,9 +13,15 @@ import '../models/book_meta.dart';
 import '../providers/app_refresh_providers.dart';
 import '../services/egw_api_service.dart';
 import '../services/highlight_sync_service.dart';
+import '../services/reading_streak_service.dart';
+import '../services/resource_link_resolver.dart';
 import '../services/tts_voice_service.dart';
+import '../theme/app_theme.dart';
 import '../utils/bible_reference_parser.dart';
+import '../utils/highlight_theme.dart';
+import '../utils/search_highlight_helper.dart';
 import '../widgets/app_ui.dart';
+import '../widgets/connection_error_card.dart';
 import '../widgets/skeleton_loader.dart';
 import 'reader_screen.dart' show BibleVerseSheet;
 
@@ -98,6 +104,7 @@ class RangeStyle {
 class EGWBookDetailScreen extends StatefulWidget {
   final BookMeta bookMeta;
   final int initialChapterIndex; // 0-based index from TOC list
+  final int? initialChapterId;
   final String? searchQuery;
   final int initialIndex; // Scroll Item index (for search jumps)
 
@@ -105,6 +112,7 @@ class EGWBookDetailScreen extends StatefulWidget {
     super.key,
     required this.bookMeta,
     this.initialChapterIndex = 0,
+    this.initialChapterId,
     this.searchQuery,
     this.initialIndex = 0,
   });
@@ -182,6 +190,7 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
   void initState() {
     super.initState();
     _currentChapterIndex = widget.initialChapterIndex;
+    _recordReadingStreak(scrollIndex: widget.initialIndex);
     _initBook();
     _loadUserHighlights();
     _initTts();
@@ -226,8 +235,12 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
         );
       }
       _localChapters = tempChapters;
+      final hasInitialSearchQuery =
+          widget.searchQuery?.trim().isNotEmpty ?? false;
 
-      if (widget.initialChapterIndex == 0 && widget.initialIndex == 0) {
+      if (widget.initialChapterIndex == 0 &&
+          widget.initialIndex == 0 &&
+          !hasInitialSearchQuery) {
         final prefs = await SharedPreferences.getInstance();
         _currentChapterIndex =
             prefs.getInt('last_read_chapter_${widget.bookMeta.id}') ?? 0;
@@ -235,10 +248,10 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
 
       await _loadChapterIntoView(
         _currentChapterIndex,
-        resetScroll: widget.initialIndex == 0,
+        resetScroll: widget.initialIndex == 0 || hasInitialSearchQuery,
       );
 
-      if (widget.initialIndex > 0) {
+      if (widget.initialIndex > 0 && !hasInitialSearchQuery) {
         WidgetsBinding.instance.addPostFrameCallback(
           (_) => _scrollToIndex(widget.initialIndex),
         );
@@ -281,16 +294,29 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       }
 
       if (mounted) {
+        final requestedChapterId = widget.initialChapterId;
+        if (requestedChapterId != null && requestedChapterId > 0) {
+          final requestedIndex = _findApiTocIndexByChapterId(
+            toc,
+            requestedChapterId,
+          );
+          if (requestedIndex >= 0) {
+            _currentChapterIndex = requestedIndex;
+          }
+        }
+
         setState(() {
           _apiToc = toc;
         });
       }
+      final hasInitialSearchQuery =
+          widget.searchQuery?.trim().isNotEmpty ?? false;
       await _loadChapterIntoView(
         _currentChapterIndex,
-        resetScroll: widget.initialIndex == 0,
+        resetScroll: widget.initialIndex == 0 || hasInitialSearchQuery,
       );
 
-      if (widget.initialIndex > 0) {
+      if (widget.initialIndex > 0 && !hasInitialSearchQuery) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           _scrollToIndex(widget.initialIndex);
         });
@@ -364,6 +390,25 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       apiChapterNum = int.tryParse(row['puborder'].toString()) ?? apiChapterNum;
     }
     return apiChapterNum;
+  }
+
+  int _findApiTocIndexByChapterId(List<dynamic> toc, int chapterId) {
+    var bestIndex = -1;
+    var bestChapterId = 0;
+    for (var i = 0; i < toc.length; i++) {
+      final row = toc[i];
+      if (row is! Map) continue;
+      final resolved = _extractApiChapterNumberFromTocRow(
+        Map<String, dynamic>.from(row),
+        i + 1,
+      );
+      if (resolved == chapterId) return i;
+      if (resolved > 0 && resolved <= chapterId && resolved > bestChapterId) {
+        bestChapterId = resolved;
+        bestIndex = i;
+      }
+    }
+    return bestIndex;
   }
 
   Future<String> _fetchApiChapterContentWithRetry(
@@ -682,6 +727,10 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     final normalizedQuery = _normalizeForSearch(query);
     if (normalizedQuery.isEmpty) return -1;
 
+    var bestIndex = -1;
+    var bestScore = 0;
+    final keywords = SearchHighlightHelper.keywords(normalizedQuery);
+
     for (int i = 0; i < _currentViewItems.length; i++) {
       final item = _currentViewItems[i];
       if (item.type == ItemType.navigation) continue;
@@ -689,15 +738,28 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       if (text.contains(normalizedQuery)) {
         return i;
       }
+
+      if (keywords.isEmpty) continue;
+      final score = keywords.where((keyword) => text.contains(keyword)).length;
+      if (score == keywords.length) {
+        return i;
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        bestIndex = i;
+      }
     }
-    return -1;
+    return bestScore > 0 ? bestIndex : -1;
   }
 
   void _tryJumpToInitialSearchResult(int chapterIndex) {
     if (_didInitialSearchJump) return;
     final query = widget.searchQuery?.trim() ?? '';
     if (query.isEmpty) return;
-    if (chapterIndex != widget.initialChapterIndex) return;
+    if (widget.initialChapterId == null &&
+        chapterIndex != widget.initialChapterIndex) {
+      return;
+    }
 
     int targetIndex = _findItemIndexForQuery(query);
     if (targetIndex < 0) {
@@ -1104,7 +1166,28 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       'last_read_at_${widget.bookMeta.id}',
       DateTime.now().millisecondsSinceEpoch,
     );
+    _recordReadingStreak(scrollIndex: scrollIndex);
     ReadingActivityBus.notifyChanged();
+  }
+
+  void _recordReadingStreak({int scrollIndex = 0}) {
+    ReadingStreakService.recordReadInBackground(
+      source: 'egw',
+      resourceId: widget.bookMeta.id,
+      title: widget.bookMeta.title,
+      subtitle: widget.bookMeta.author,
+      coverImage: widget.bookMeta.coverImage,
+      payload: {
+        'bookId': widget.bookMeta.id,
+        'title': widget.bookMeta.title,
+        'author': widget.bookMeta.author,
+        'coverImage': widget.bookMeta.coverImage,
+        'filePath': widget.bookMeta.filePath,
+        'tags': widget.bookMeta.tags,
+        'chapterIndex': _currentChapterIndex,
+        'scrollIndex': scrollIndex,
+      },
+    );
   }
 
   Future<void> _loadUserHighlights() async {
@@ -1625,8 +1708,8 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
                 ),
                 _buildColorButton(
                   index,
-                  "0xFFFFF59D",
-                  Colors.yellow.shade200,
+                  AppHighlightTheme.yellowStorageHex,
+                  AppHighlightTheme.yellowSwatch,
                   editableTextState,
                 ),
                 _buildColorButton(
@@ -1643,8 +1726,8 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
                 ),
                 _buildColorButton(
                   index,
-                  "0xFF64B5F6",
-                  Colors.blue.shade300,
+                  AppHighlightTheme.blueStorageHex,
+                  AppHighlightTheme.blueSwatch,
                   editableTextState,
                 ),
                 _buildColorButton(
@@ -1760,7 +1843,7 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     final Color textColor = isHeader
         ? (isDark ? Colors.white : _appBlue)
         : (Theme.of(context).textTheme.bodyMedium?.color ?? Colors.black87);
-    final Color citationColor = isDark ? Colors.lightBlueAccent : _appBlue;
+    final Color citationColor = isDark ? AppTokens.darkAccentBlue : _appBlue;
     final TextStyle baseStyle = isHeader
         ? TextStyle(
             fontSize: _fontSize + 6,
@@ -1778,6 +1861,7 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
         'textColor': textColor,
         'isItalic': false,
         'tapRef': null,
+        'tapType': null,
       },
     );
     for (var r in item.boldRanges) {
@@ -1787,39 +1871,8 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     }
 
     // Style in-text citations: EGW refs + Bible refs in app blue.
-    const List<String> egwAliases = [
-      // Common abbreviations
-      'DA', 'GC', 'PP', 'PK', 'AA', 'COL', 'SC', 'EW', 'AH', 'MB', 'MH',
-      'MYP', 'CS', 'CDF', 'LDE', 'MM', 'Ev', 'GW', 'LS',
-      '1T', '2T', '3T', '4T', '5T', '6T', '7T', '8T', '9T',
-      '1SM', '2SM', '3SM', 'MR',
-      // Full titles / common variants
-      'The Desire of Ages', 'Desire of Ages',
-      'The Great Controversy', 'Great Controversy',
-      'Patriarchs and Prophets', 'Patriarchs & Prophets',
-      'Prophets and Kings', 'Prophets & Kings',
-      'The Acts of the Apostles', 'Acts of the Apostles',
-      "Christ's Object Lessons", 'Christ’s Object Lessons',
-      'Steps to Christ', 'Early Writings', 'Education',
-      'The Ministry of Healing', 'Ministry of Healing',
-      'Testimonies for the Church', 'Testimonies',
-      'Selected Messages', 'Counsels on Diet and Foods',
-      'Counsels on Stewardship', 'Gospel Workers',
-      'Life Sketches', 'Messages to Young People',
-      'Adventist Home', 'Thoughts from the Mount of Blessing',
-      // Periodicals / manuscript refs
-      'Review and Herald', 'Signs of the Times', "Youth's Instructor",
-      'Letter', 'Lt', 'Manuscript', 'Ms',
-    ];
-    final String egwAliasPattern = egwAliases
-        .map((e) => RegExp.escape(e))
-        .join('|');
-    final RegExp egwCitationRegex = RegExp(
-      r'\b(?:' +
-          egwAliasPattern +
-          r')\b(?:\s*,?\s*(?:Vol\.\s*\d+)?\s*,?\s*(?:p\.|pp\.)?)?\s*\d+(?::\d+)?(?:-\d+)?',
-      caseSensitive: false,
-    );
+    final RegExp resourceCitationRegex =
+        ResourceLinkResolver.resourceCitationRegex;
     final RegExp bibleRefRegex = RegExp(
       r'\b((?:[1-3]|I{1,3})?\s*(?:[A-Za-zÀ-ÿ]+\.?\s*){1,4}\d{1,3}(?:(?::\d{1,3}(?:\s*[–—-]\s*\d{1,3})?(?:\s*,\s*\d{1,3}(?:\s*[–—-]\s*\d{1,3})?)*)|(?:\s*[–—-]\s*\d{1,3})|(?:\s*,\s*\d{1,3}(?:\s*[–—-]\s*\d{1,3})?)+)?)',
       caseSensitive: false,
@@ -1839,8 +1892,14 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       }
     }
 
-    for (final m in egwCitationRegex.allMatches(text)) {
-      markRange(m, color: citationColor, bold: true);
+    for (final m in resourceCitationRegex.allMatches(text)) {
+      final citation = (m.group(0) ?? '').trim();
+      for (int i = m.start; i < m.end && i < text.length; i++) {
+        charStyles[i]['isBold'] = true;
+        charStyles[i]['textColor'] = citationColor;
+        charStyles[i]['tapRef'] = citation;
+        charStyles[i]['tapType'] = 'egw';
+      }
     }
     for (final m in bibleRefRegex.allMatches(text)) {
       final rawCandidate = (m.group(1) ?? '').trim();
@@ -1864,6 +1923,7 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
         charStyles[i]['isBold'] = true;
         charStyles[i]['textColor'] = citationColor;
         charStyles[i]['tapRef'] = validReference;
+        charStyles[i]['tapType'] = 'bible';
       }
     }
     // Bible quotations are commonly enclosed in quotes; italicize quoted text.
@@ -1877,26 +1937,25 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     for (var h in myHighlights) {
       int safeStart = h.startOffset.clamp(0, text.length);
       int safeEnd = h.endOffset.clamp(0, text.length);
+      final highlightStyle = AppHighlightTheme.savedTextHighlight(
+        Color(int.parse(h.colorHex)),
+        isDark ? Brightness.dark : Brightness.light,
+      );
       for (int i = safeStart; i < safeEnd; i++) {
-        charStyles[i]['bgColor'] = Color(int.parse(h.colorHex));
+        charStyles[i]['bgColor'] = highlightStyle.background;
+        charStyles[i]['textColor'] = highlightStyle.foreground;
       }
     }
     if (query != null && query.isNotEmpty) {
-      String lowerText = text.toLowerCase();
-      String lowerQuery = query.toLowerCase();
-      int matchIndex = lowerText.indexOf(lowerQuery);
-      while (matchIndex != -1) {
-        for (
-          int i = matchIndex;
-          i < matchIndex + lowerQuery.length && i < text.length;
-          i++
-        ) {
-          charStyles[i]['bgColor'] = Colors.yellow;
+      final searchStyle = AppHighlightTheme.search(
+        isDark ? Brightness.dark : Brightness.light,
+      );
+      final ranges = SearchHighlightHelper.ranges(text, query);
+      for (final range in ranges) {
+        for (int i = range.start; i < range.end && i < text.length; i++) {
+          charStyles[i]['bgColor'] = searchStyle.background;
+          charStyles[i]['textColor'] = searchStyle.foreground;
         }
-        matchIndex = lowerText.indexOf(
-          lowerQuery,
-          matchIndex + lowerQuery.length,
-        );
       }
     }
 
@@ -1911,8 +1970,10 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
           style['bgColor'] != currentStyle['bgColor'] ||
           style['textColor'] != currentStyle['textColor'] ||
           style['isItalic'] != currentStyle['isItalic'] ||
-          style['tapRef'] != currentStyle['tapRef']) {
+          style['tapRef'] != currentStyle['tapRef'] ||
+          style['tapType'] != currentStyle['tapType']) {
         final String? tapRef = currentStyle['tapRef'] as String?;
+        final String? tapType = currentStyle['tapType'] as String?;
         spans.add(
           TextSpan(
             text: text.substring(currentStart, i),
@@ -1929,7 +1990,8 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
             recognizer: tapRef == null
                 ? null
                 : (TapGestureRecognizer()
-                    ..onTap = () => _showBibleReferenceSheet(tapRef, isDark)),
+                    ..onTap = () =>
+                        _openLinkedReference(tapType, tapRef, isDark)),
           ),
         );
         currentStart = i;
@@ -1937,6 +1999,7 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       }
     }
     final String? tailTapRef = currentStyle['tapRef'] as String?;
+    final String? tailTapType = currentStyle['tapType'] as String?;
     spans.add(
       TextSpan(
         text: text.substring(currentStart),
@@ -1953,10 +2016,39 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
         recognizer: tailTapRef == null
             ? null
             : (TapGestureRecognizer()
-                ..onTap = () => _showBibleReferenceSheet(tailTapRef, isDark)),
+                ..onTap = () =>
+                    _openLinkedReference(tailTapType, tailTapRef, isDark)),
       ),
     );
     return spans;
+  }
+
+  Future<void> _openLinkedReference(
+    String? type,
+    String reference,
+    bool isDark,
+  ) async {
+    if (type == 'egw') {
+      final target = await ResourceLinkResolver.resolveEgwBook(reference);
+      if (!mounted) return;
+      if (target == null) {
+        showModernSnack(
+          context,
+          'This EGW resource is not available in your library yet.',
+          type: ModernFeedbackType.info,
+        );
+        return;
+      }
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => EGWBookDetailScreen(bookMeta: target),
+        ),
+      );
+      return;
+    }
+
+    _showBibleReferenceSheet(reference, isDark);
   }
 
   String _resolveBibleBookId(String rawName) {

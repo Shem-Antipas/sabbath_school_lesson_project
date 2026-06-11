@@ -246,6 +246,8 @@ class BibleSearchDelegate extends SearchDelegate {
                       chapterId: item['chapterId'], // "Gen.1"
                       reference: item['reference'], // "Mwanzo 1:1"
                       targetVerse: targetVerse,
+                      version: searchVersion,
+                      searchQuery: query,
                     ),
                   ),
                 );

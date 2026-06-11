@@ -149,7 +149,9 @@ class _BibleScreenState extends ConsumerState<BibleScreen> {
     final backgroundColor = isDark
         ? const Color(0xFF121212)
         : const Color(0xFFF7F4F2);
-    const activeColor = AppTokens.brandBlue;
+    final activeColor = AppTokens.interactiveBlueStrong(
+      Theme.of(context).brightness,
+    );
     final Color inactiveColor = isDark
         ? (Colors.grey[800] ?? Colors.grey)
         : (Colors.grey[300] ?? Colors.grey);
@@ -509,7 +511,9 @@ class _SearchResultsViewState extends State<_SearchResultsView> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    const activeColor = AppTokens.brandBlue;
+    final activeColor = AppTokens.interactiveBlueStrong(
+      Theme.of(context).brightness,
+    );
     final inactiveColor = isDark ? Colors.grey[800] : Colors.grey[200];
     final textColor = isDark ? Colors.white : Colors.black;
 
@@ -604,6 +608,8 @@ class _SearchResultsViewState extends State<_SearchResultsView> {
                             chapterId: item['chapterId'],
                             reference: item['reference'],
                             targetVerse: targetVerse,
+                            version: widget.searchVersion,
+                            searchQuery: widget.query,
                           ),
                         ),
                       );

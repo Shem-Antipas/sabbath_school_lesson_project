@@ -60,7 +60,10 @@ class Hymn {
   }
 
   static String cleanTitle(String rawTitle) {
-    return rawTitle.replaceFirst(RegExp(r'^\s*[-–—]\s*'), '').trim();
+    return rawTitle
+        .replaceFirst(RegExp(r'^\s*\d+\s*[\.\-\–—]?\s*'), '')
+        .replaceFirst(RegExp(r'^\s*[-–—]\s*'), '')
+        .trim();
   }
 
   factory Hymn.fromJson(Map<String, dynamic> json) {
@@ -124,41 +127,62 @@ class HymnSection {
         .map((block) => block.trim())
         .where((block) => block.isNotEmpty)
         .toList();
+    final blockLines = blocks
+        .map(
+          (block) => block
+              .split('\n')
+              .map((line) => line.trim())
+              .where((line) => line.isNotEmpty)
+              .toList(),
+        )
+        .where((lines) => lines.isNotEmpty)
+        .toList();
     final sections = <HymnSection>[];
 
-    for (final block in blocks) {
-      final lines = block
-          .split('\n')
-          .map((line) => line.trim())
-          .where((line) => line.isNotEmpty)
-          .toList();
+    for (var blockIndex = 0; blockIndex < blockLines.length; blockIndex++) {
+      final lines = blockLines[blockIndex];
       if (lines.isEmpty) continue;
 
       final first = lines.first;
-      final stanzaNumber = RegExp(r'^\d+$').firstMatch(first);
-      final chorus = RegExp(
-        r'^(chorus|refrain)$',
-        caseSensitive: false,
-      ).hasMatch(first);
+      final stanzaMarker = _stanzaMarker(first);
+      final chorusMarker = _chorusMarker(first);
+      final stanzaNumber = stanzaMarker?.number;
+      final chorus = chorusMarker != null;
+      final shouldInferChorus =
+          stanzaNumber == null &&
+          !chorus &&
+          sections.any((section) => !section.isChorus) &&
+          _hasLaterNumberedStanza(blockLines, blockIndex + 1);
 
-      if (stanzaNumber != null && lines.length > 1) {
-        sections.add(
-          HymnSection(
-            label: 'Stanza ${stanzaNumber.group(0)}',
-            lines: lines.skip(1).toList(),
-          ),
+      if (stanzaMarker != null) {
+        final sectionLines = _sectionLinesAfterMarker(
+          lines,
+          stanzaMarker.remainder,
         );
-      } else if (chorus && lines.length > 1) {
+        if (sectionLines.isEmpty) continue;
+        sections.add(
+          HymnSection(label: 'Stanza $stanzaNumber', lines: sectionLines),
+        );
+      } else if (chorusMarker != null) {
+        final sectionLines = _sectionLinesAfterMarker(
+          lines,
+          chorusMarker.remainder,
+        );
+        if (sectionLines.isEmpty) continue;
         sections.add(
           HymnSection(
-            label: _labelCase(first),
-            lines: lines.skip(1).toList(),
+            label: _labelCase(chorusMarker.label),
+            lines: sectionLines,
             isChorus: true,
           ),
         );
+      } else if (shouldInferChorus) {
+        sections.add(
+          HymnSection(label: 'Chorus', lines: lines, isChorus: true),
+        );
       } else {
         final previousStanzas = sections
-            .where((section) => section.label.startsWith('Stanza '))
+            .where((section) => !section.isChorus)
             .length;
         sections.add(
           HymnSection(label: 'Stanza ${previousStanzas + 1}', lines: lines),
@@ -169,26 +193,89 @@ class HymnSection {
     return sections;
   }
 
+  static String? _stanzaNumber(String value) {
+    return _stanzaMarker(value)?.number;
+  }
+
+  static bool _hasLaterNumberedStanza(List<List<String>> blocks, int start) {
+    for (var i = start; i < blocks.length; i++) {
+      if (blocks[i].isNotEmpty && _stanzaNumber(blocks[i].first) != null) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   static String _plainTextWithBreaks(String value) {
     var text = value;
     text = text.replaceAll(
       RegExp(r'<h1[^>]*>.*?</h1>', caseSensitive: false, dotAll: true),
       '',
     );
-    text = text.replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n');
+    text = text.replaceAll(RegExp(r'</?br\s*/?>', caseSensitive: false), '\n');
     text = text.replaceAll(RegExp(r'</(p|div)>', caseSensitive: false), '\n\n');
     text = text.replaceAll(RegExp(r'<[^>]*>'), '');
+    text = text
+        .replaceAll('&nbsp;', ' ')
+        .replaceAll('&amp;', '&')
+        .replaceAll('&quot;', '"');
     text = text.replaceAll(RegExp(r'[ \t]+'), ' ');
     text = text.replaceAll(RegExp(r'\n{3,}'), '\n\n');
     return text.trim();
   }
 
   static String _labelCase(String value) {
-    final lower = value.toLowerCase();
+    final lower = value.replaceAll(RegExp(r':+$'), '').toLowerCase();
     return lower.isEmpty
         ? value
         : '${lower[0].toUpperCase()}${lower.substring(1)}';
   }
+
+  static List<String> _sectionLinesAfterMarker(
+    List<String> lines,
+    String remainder,
+  ) {
+    final result = <String>[];
+    final cleanRemainder = remainder.trim();
+    if (cleanRemainder.isNotEmpty) result.add(cleanRemainder);
+    result.addAll(lines.skip(1));
+    return result;
+  }
+
+  static _StanzaMarker? _stanzaMarker(String value) {
+    final match = RegExp(r'^(\d+)[\.\)]?\s*(.*)$').firstMatch(value.trim());
+    if (match == null) return null;
+    return _StanzaMarker(
+      number: match.group(1) ?? '',
+      remainder: match.group(2)?.trim() ?? '',
+    );
+  }
+
+  static _ChorusMarker? _chorusMarker(String value) {
+    final match = RegExp(
+      r'^(chorus|refrain)\s*:?\s*(.*)$',
+      caseSensitive: false,
+    ).firstMatch(value.trim());
+    if (match == null) return null;
+    return _ChorusMarker(
+      label: match.group(1) ?? 'Chorus',
+      remainder: match.group(2)?.trim() ?? '',
+    );
+  }
+}
+
+class _StanzaMarker {
+  final String number;
+  final String remainder;
+
+  const _StanzaMarker({required this.number, required this.remainder});
+}
+
+class _ChorusMarker {
+  final String label;
+  final String remainder;
+
+  const _ChorusMarker({required this.label, required this.remainder});
 }
 
 String _hymnEditKey(HymnLanguage language, int hymnId) =>

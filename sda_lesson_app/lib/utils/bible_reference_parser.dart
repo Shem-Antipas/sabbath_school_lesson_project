@@ -158,8 +158,24 @@ class BibleReferenceParser {
       if (parsed.isNotEmpty) {
         return candidate;
       }
+
+      final suffix = _extractValidSuffix(candidate, getBookId);
+      if (suffix != null) return suffix;
     }
 
+    return null;
+  }
+
+  static String? _extractValidSuffix(
+    String candidate,
+    String Function(String) getBookId,
+  ) {
+    final tokenMatches = RegExp(r'\S+').allMatches(candidate).toList();
+    for (var i = 1; i < tokenMatches.length; i++) {
+      final suffix = candidate.substring(tokenMatches[i].start).trim();
+      if (suffix.isEmpty) continue;
+      if (parse(suffix, getBookId).isNotEmpty) return suffix;
+    }
     return null;
   }
 

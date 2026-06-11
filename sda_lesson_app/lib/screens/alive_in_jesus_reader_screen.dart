@@ -8,6 +8,7 @@ import 'package:syncfusion_flutter_pdf/pdf.dart';
 import '../providers/data_providers.dart';
 import '../models/lesson_content.dart';
 import '../services/pdf_lesson_cache_service.dart';
+import '../services/reading_streak_service.dart';
 import '../widgets/skeleton_loader.dart';
 import '../widgets/vertical_reading_progress_bar.dart';
 import 'package:path_provider/path_provider.dart';
@@ -18,12 +19,14 @@ class AliveInJesusReaderScreen extends ConsumerStatefulWidget {
   final String lessonId;
   final String title;
   final String? pdfUrl;
+  final int initialPage;
 
   const AliveInJesusReaderScreen({
     super.key,
     required this.lessonId,
     required this.title,
     this.pdfUrl,
+    this.initialPage = 0,
   });
 
   @override
@@ -44,12 +47,15 @@ class _AliveInJesusReaderScreenState
   Future<LessonContent>? _pdfTextFuture;
   String? _pdfFileUrl;
   Future<File>? _pdfFileFuture;
+  String _streakCoverImage = '';
   double _pdfDownloadProgress = 0;
   final PdfLessonCacheService _pdfCacheService = const PdfLessonCacheService();
 
   @override
   void initState() {
     super.initState();
+    _pdfCurrentPage = widget.initialPage.clamp(0, 2000);
+    _recordReadingStreak(page: _pdfCurrentPage);
     _textScrollController.addListener(_updateTextProgress);
   }
 
@@ -94,6 +100,31 @@ class _AliveInJesusReaderScreenState
       _readingProgressNotifier.value = ((_pdfCurrentPage + 1) / _pdfTotalPages)
           .clamp(0.0, 1.0);
     }
+    _recordReadingStreak(page: _pdfCurrentPage);
+  }
+
+  void _recordReadingStreak({String? coverImage, int? page}) {
+    final cleanCover = coverImage?.trim();
+    if (cleanCover != null && cleanCover.isNotEmpty) {
+      _streakCoverImage = cleanCover;
+    }
+    ReadingStreakService.recordReadInBackground(
+      source: 'alive_in_jesus',
+      resourceId: widget.lessonId,
+      title: widget.title,
+      coverImage: _streakCoverImage.isEmpty
+          ? 'assets/Images/lesson.png'
+          : _streakCoverImage,
+      payload: {
+        'lessonId': widget.lessonId,
+        'title': widget.title,
+        'pdfUrl': widget.pdfUrl,
+        'coverImage': _streakCoverImage.isEmpty
+            ? 'assets/Images/lesson.png'
+            : _streakCoverImage,
+        'page': page,
+      },
+    );
   }
 
   bool _isDayOrSegmentRequest(String lessonId) {
@@ -872,6 +903,7 @@ class _AliveInJesusReaderScreenState
 
   // --- VIEW: READER (HTML Content) ---
   Widget _buildReaderView(LessonContent content, Color primaryColor) {
+    _recordReadingStreak(coverImage: content.cover);
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -1109,6 +1141,7 @@ class _AliveInJesusReaderScreenState
             return KeyedSubtree(
               key: ValueKey('aij-pdf-file-${snapshot.data!.path}'),
               child: PDF(
+                defaultPage: widget.initialPage.clamp(0, 2000),
                 enableSwipe: true,
                 swipeHorizontal: false,
                 autoSpacing: true,

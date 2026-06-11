@@ -8,8 +8,6 @@ import 'package:intl/intl.dart'; // ✅ Added for Date Logic
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ui';
-import 'package:share_plus/share_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 // --- SERVICES & PROVIDERS ---
 import '../services/daily_verse_service.dart';
@@ -37,10 +35,10 @@ import 'alive_in_jesus_screen.dart'; // ✅ Add this import
 import 'alive_in_jesus_reader_screen.dart';
 import 'mission_quarterly_library_screen.dart';
 import 'downloads_screen.dart';
-import '../providers/theme_provider.dart';
-import '../theme/app_theme.dart';
 import '../utils/egw_cover_resolver.dart';
+import '../theme/app_theme.dart';
 import '../widgets/app_ui.dart';
+import '../widgets/reading_streak_card.dart';
 
 // --- WIDGETS ---
 import 'package:sda_lesson_app/widgets/simple_error_view.dart';
@@ -463,7 +461,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             child: Icon(
               icon,
               size: 21,
-              color: isDark ? Colors.lightBlueAccent : const Color(0xFF3453B8),
+              color: isDark
+                  ? AppTokens.darkAccentBlue
+                  : const Color(0xFF3453B8),
             ),
           ),
           const SizedBox(width: 12),
@@ -495,7 +495,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         ),
                         decoration: BoxDecoration(
                           color: isDark
-                              ? Colors.lightBlueAccent.withValues(alpha: 0.14)
+                              ? AppTokens.darkAccentBlue.withValues(alpha: 0.14)
                               : const Color(0xFFDDE9FF),
                           borderRadius: BorderRadius.circular(999),
                         ),
@@ -506,7 +506,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                             fontWeight: FontWeight.w800,
                             letterSpacing: 0.3,
                             color: isDark
-                                ? Colors.lightBlueAccent
+                                ? AppTokens.darkAccentBlue
                                 : const Color(0xFF3559C7),
                           ),
                         ),
@@ -659,409 +659,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     return timeGreeting;
   }
 
-  Future<void> _launchHelpFeedbackEmail(BuildContext context) async {
-    final uri = Uri(
-      scheme: 'mailto',
-      path: 'antipasshem@gmail.com',
-      queryParameters: {'subject': 'Advent Study Hub Feedback'},
-    );
-
-    final ok = await launchUrl(uri);
-    if (!ok && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Could not open email app.")),
-      );
-    }
-  }
-
-  Future<void> _openPrivacyPolicy(BuildContext context) async {
-    final uri = Uri.parse(
-      'https://sites.google.com/view/ash-privacy-policy/home',
-    );
-    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
-    if (!ok && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Could not open Privacy Policy.")),
-      );
-    }
-  }
-
-  Future<void> _shareAppFromDashboard(BuildContext context) async {
-    await Share.share(
-      'Check out Advent Study Hub! Download here: https://play.google.com/store/apps/details?id=adventist.study.hub',
-    );
-  }
-
-  Future<void> _rateAndReview(BuildContext context) async {
-    const packageId = 'adventist.study.hub';
-    final marketUri = Uri.parse('market://details?id=$packageId');
-    final webUri = Uri.parse(
-      'https://play.google.com/store/apps/details?id=$packageId',
-    );
-
-    final openedMarket = await launchUrl(
-      marketUri,
-      mode: LaunchMode.externalApplication,
-    );
-    if (!openedMarket) {
-      final openedWeb = await launchUrl(
-        webUri,
-        mode: LaunchMode.externalApplication,
-      );
-      if (!openedWeb && context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("Could not open Play Store link.")),
-        );
-      }
-    }
-  }
-
-  void _showDashboardSettingsSheet(BuildContext context) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (context) {
-        return Consumer(
-          builder: (context, ref, _) {
-            final themeMode = ref.watch(themeProvider);
-            final theme = Theme.of(context);
-            final colorScheme = theme.colorScheme;
-            final isDark = theme.brightness == Brightness.dark;
-            final accent = isDark
-                ? const Color(0xFF8AB4D6)
-                : AppTokens.brandBlue;
-
-            Widget iconTile(IconData icon, {bool enabled = true}) {
-              final color = enabled ? accent : theme.disabledColor;
-              return Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: enabled ? 0.12 : 0.07),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Icon(icon, color: color, size: 22),
-              );
-            }
-
-            Widget section({
-              required String title,
-              required IconData icon,
-              required List<Widget> children,
-            }) {
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(4, 4, 4, 10),
-                      child: Row(
-                        children: [
-                          Icon(icon, color: accent, size: 20),
-                          const SizedBox(width: 8),
-                          Text(
-                            title,
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              color: colorScheme.onSurface,
-                              fontWeight: FontWeight.w900,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Container(
-                      decoration: BoxDecoration(
-                        color: colorScheme.surface,
-                        borderRadius: BorderRadius.circular(24),
-                        border: Border.all(
-                          color: colorScheme.outlineVariant.withValues(
-                            alpha: 0.65,
-                          ),
-                        ),
-                      ),
-                      child: Column(children: children),
-                    ),
-                  ],
-                ),
-              );
-            }
-
-            Widget actionRow({
-              required IconData icon,
-              required String title,
-              required String subtitle,
-              required VoidCallback onTap,
-              IconData trailingIcon = Icons.chevron_right_rounded,
-            }) {
-              return InkWell(
-                borderRadius: BorderRadius.circular(24),
-                onTap: onTap,
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Row(
-                    children: [
-                      iconTile(icon),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              title,
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                color: colorScheme.onSurface,
-                                fontWeight: FontWeight.w900,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              subtitle,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: colorScheme.onSurface.withValues(
-                                  alpha: 0.62,
-                                ),
-                                height: 1.35,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Icon(
-                        trailingIcon,
-                        color: colorScheme.onSurface.withValues(alpha: 0.5),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            }
-
-            Widget themeOption({
-              required ThemeMode mode,
-              required String label,
-              required IconData icon,
-            }) {
-              final selected = themeMode == mode;
-              return InkWell(
-                borderRadius: BorderRadius.circular(18),
-                onTap: () => ref.read(themeProvider.notifier).setTheme(mode),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: selected
-                        ? accent.withValues(alpha: 0.14)
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(
-                      color: selected
-                          ? accent
-                          : colorScheme.outlineVariant.withValues(alpha: 0.65),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        icon,
-                        color: selected
-                            ? accent
-                            : colorScheme.onSurface.withValues(alpha: 0.62),
-                        size: 20,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          label,
-                          style: theme.textTheme.labelLarge?.copyWith(
-                            color: selected ? accent : colorScheme.onSurface,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                      if (selected)
-                        Icon(
-                          Icons.check_circle_rounded,
-                          color: accent,
-                          size: 18,
-                        ),
-                    ],
-                  ),
-                ),
-              );
-            }
-
-            return DraggableScrollableSheet(
-              expand: false,
-              initialChildSize: 0.78,
-              minChildSize: 0.45,
-              maxChildSize: 0.94,
-              builder: (context, scrollController) => Container(
-                decoration: BoxDecoration(
-                  color: colorScheme.surface,
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(30),
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(
-                        alpha: isDark ? 0.45 : 0.18,
-                      ),
-                      blurRadius: 32,
-                      offset: const Offset(0, -12),
-                    ),
-                  ],
-                ),
-                child: ListView(
-                  controller: scrollController,
-                  padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 52,
-                        height: 5,
-                        decoration: BoxDecoration(
-                          color: colorScheme.onSurface.withValues(alpha: 0.18),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    Container(
-                      padding: const EdgeInsets.all(18),
-                      decoration: BoxDecoration(
-                        color: colorScheme.primary.withValues(alpha: 0.10),
-                        borderRadius: BorderRadius.circular(26),
-                      ),
-                      child: Row(
-                        children: [
-                          iconTile(Icons.settings_rounded),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  "Dashboard Settings",
-                                  style: theme.textTheme.titleLarge?.copyWith(
-                                    fontWeight: FontWeight.w900,
-                                    color: colorScheme.onSurface,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  "Quick controls for appearance, support, and app sharing.",
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: colorScheme.onSurface.withValues(
-                                      alpha: 0.64,
-                                    ),
-                                    height: 1.35,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    section(
-                      title: "Appearance",
-                      icon: Icons.palette_outlined,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.all(14),
-                          child: Column(
-                            children: [
-                              themeOption(
-                                mode: ThemeMode.system,
-                                label: "System",
-                                icon: Icons.brightness_auto_rounded,
-                              ),
-                              const SizedBox(height: 10),
-                              themeOption(
-                                mode: ThemeMode.light,
-                                label: "Light",
-                                icon: Icons.light_mode_rounded,
-                              ),
-                              const SizedBox(height: 10),
-                              themeOption(
-                                mode: ThemeMode.dark,
-                                label: "Dark",
-                                icon: Icons.dark_mode_rounded,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    section(
-                      title: "Support",
-                      icon: Icons.support_agent_rounded,
-                      children: [
-                        actionRow(
-                          icon: Icons.help_outline_rounded,
-                          title: "Help & Feedback",
-                          subtitle: "Email: antipasshem@gmail.com",
-                          onTap: () => _launchHelpFeedbackEmail(context),
-                        ),
-                        actionRow(
-                          icon: Icons.privacy_tip_outlined,
-                          title: "Privacy Policy",
-                          subtitle:
-                              "Read how app data and privacy are handled.",
-                          trailingIcon: Icons.open_in_new_rounded,
-                          onTap: () => _openPrivacyPolicy(context),
-                        ),
-                      ],
-                    ),
-                    section(
-                      title: "Community",
-                      icon: Icons.favorite_border_rounded,
-                      children: [
-                        actionRow(
-                          icon: Icons.share_outlined,
-                          title: "Share App",
-                          subtitle:
-                              "Invite friends and family to study with you.",
-                          onTap: () => _shareAppFromDashboard(context),
-                        ),
-                        actionRow(
-                          icon: Icons.star_rate_rounded,
-                          title: "Rate & Review",
-                          subtitle: "Leave a Play Store review.",
-                          trailingIcon: Icons.open_in_new_rounded,
-                          onTap: () => _rateAndReview(context),
-                        ),
-                      ],
-                    ),
-                    actionRow(
-                      icon: Icons.tune_rounded,
-                      title: "Open Full Settings",
-                      subtitle:
-                          "Reminders, reading experience, highlights, and app info.",
-                      onTap: () {
-                        Navigator.pop(context);
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => const SettingsScreen(),
-                          ),
-                        );
-                      },
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final todayVerse = _todayVerse;
@@ -1156,6 +753,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     _buildExploreCategories(context),
                     const SizedBox(height: 24),
                     _buildDownloadsSummaryCard(context, downloadSummaryAsync),
+                    const SizedBox(height: 24),
+                    _PremiumSectionTitle(
+                      title: 'Study Streak',
+                      color: theme.colorScheme.onSurface,
+                    ),
+                    const SizedBox(height: 12),
+                    const ReadingStreakCard(),
                   ]),
                 ),
               ),
@@ -1271,7 +875,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             _GlassIconButton(
               icon: Icons.settings_rounded,
               tooltip: 'Settings',
-              onTap: () => _showDashboardSettingsSheet(context),
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => const SettingsScreen(),
+                  ),
+                );
+              },
             ),
           ],
         );

@@ -17,8 +17,11 @@ class ApiService {
   final Dio _dio = Dio();
   static final Map<String, List<Quarterly>> _runtimeQuarterlyCache =
       <String, List<Quarterly>>{};
+  static final Map<String, LessonContent> _runtimeLessonContentCache =
+      <String, LessonContent>{};
   static const String _groupQuarterlyCachePrefix = 'quarterly_group_cache_';
   static const String _aijResourcesCachePrefix = 'aij_resources_cache_';
+  static const String _lessonContentCachePrefix = 'lesson_content_cache_';
   static const Duration _quarterlyCacheRefreshAge = Duration(hours: 12);
   static const Map<String, String> _explicitAijTitles = {
     '2026-01-pr': 'Student YAQ1: My God Is Loving',
@@ -1199,7 +1202,54 @@ class ApiService {
     // 2. LOG IT SO WE CAN SEE THE ATTACK
     debugPrint("🎯 FORCE OVERRIDE: Original [$index] -> Target [$fixedIndex]");
 
-    // 3. CONSTRUCT THE URL USING THE FIXED INDEX.
+    final cacheKey = '$_lessonContentCachePrefix${_cacheSafe(fixedIndex)}';
+    final cached = await _readLessonContentCache(cacheKey);
+    if (_hasReadableLessonContent(cached)) {
+      unawaited(
+        _refreshLessonContentCache(
+          fixedIndex: fixedIndex,
+          cacheKey: cacheKey,
+          cached: cached,
+        ),
+      );
+      return cached!;
+    }
+
+    final fresh = await _fetchLessonContentFromNetwork(fixedIndex);
+    if (_hasReadableLessonContent(fresh)) {
+      await _writeLessonContentCache(cacheKey, fresh!);
+      return fresh;
+    }
+
+    if (language != 'en') {
+      debugPrint(
+        "🔄 $language missing at this path, falling back to English...",
+      );
+      return fetchLessonContent(index, language: 'en');
+    }
+    return LessonContent(days: [], title: "Content Unavailable");
+  }
+
+  Future<void> _refreshLessonContentCache({
+    required String fixedIndex,
+    required String cacheKey,
+    LessonContent? cached,
+  }) async {
+    try {
+      final fresh = await _fetchLessonContentFromNetwork(fixedIndex);
+      if (!_hasReadableLessonContent(fresh)) return;
+      await _writeLessonContentCache(
+        cacheKey,
+        _withCachedAdditionalReading(fresh!, cached),
+      );
+    } catch (e) {
+      debugPrint("Lesson content background refresh skipped: $e");
+    }
+  }
+
+  Future<LessonContent?> _fetchLessonContentFromNetwork(
+    String fixedIndex,
+  ) async {
     // Try v2 first because Adventech exposes the selected EGW quotes and
     // lesson-level PDF metadata there, then fall back to v1 for older feeds.
     List<String> parts = fixedIndex.split('/');
@@ -1238,12 +1288,123 @@ class ApiService {
       }
     }
 
-    if (language != 'en') {
-      debugPrint(
-        "🔄 $language missing at this path, falling back to English...",
-      );
-      return fetchLessonContent(index, language: 'en');
+    return null;
+  }
+
+  Future<LessonContent?> _readLessonContentCache(String key) async {
+    if (_runtimeLessonContentCache.containsKey(key)) {
+      return _runtimeLessonContentCache[key];
     }
-    return LessonContent(days: [], title: "Content Unavailable");
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(key);
+      if (raw == null || raw.isEmpty) return null;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return null;
+
+      final content = LessonContent.fromJson(
+        Map<String, dynamic>.from(decoded),
+      );
+      if (_hasReadableLessonContent(content)) {
+        _runtimeLessonContentCache[key] = content;
+      }
+      return content;
+    } catch (e) {
+      debugPrint("Lesson content cache read skipped: $e");
+      return null;
+    }
+  }
+
+  Future<void> _writeLessonContentCache(
+    String key,
+    LessonContent content,
+  ) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _runtimeLessonContentCache[key] = content;
+      await prefs.setString(key, jsonEncode(content.toJson()));
+    } catch (e) {
+      debugPrint("Lesson content cache write skipped: $e");
+    }
+  }
+
+  bool _hasReadableLessonContent(LessonContent? content) {
+    if (content == null) return false;
+    final hasDays = content.days?.isNotEmpty ?? false;
+    final hasContent = content.content?.trim().isNotEmpty ?? false;
+    final hasPdf = content.pdf?.trim().isNotEmpty ?? false;
+    return hasDays || hasContent || hasPdf;
+  }
+
+  LessonContent _withCachedAdditionalReading(
+    LessonContent fresh,
+    LessonContent? cached,
+  ) {
+    return LessonContent(
+      lesson: fresh.lesson ?? cached?.lesson,
+      days: _mergeCachedDayAdditionalReadings(fresh.days, cached?.days),
+      id: fresh.id ?? cached?.id,
+      title: fresh.title ?? cached?.title,
+      subtitle: fresh.subtitle ?? cached?.subtitle,
+      date: fresh.date ?? cached?.date,
+      content: fresh.content ?? cached?.content,
+      additionalReading: _firstNonEmptyHtml(
+        fresh.additionalReading,
+        cached?.additionalReading,
+      ),
+      index: fresh.index ?? cached?.index,
+      cover: fresh.cover ?? cached?.cover,
+      pdf: fresh.pdf ?? cached?.pdf,
+    );
+  }
+
+  List<Day>? _mergeCachedDayAdditionalReadings(
+    List<Day>? freshDays,
+    List<Day>? cachedDays,
+  ) {
+    if (freshDays == null) return cachedDays;
+    if (freshDays.isEmpty) return cachedDays ?? freshDays;
+
+    final cachedByKey = <String, Day>{};
+    for (final day in cachedDays ?? const <Day>[]) {
+      cachedByKey[_dayCacheKey(day)] = day;
+    }
+
+    return freshDays.map((day) {
+      final cached = cachedByKey[_dayCacheKey(day)];
+      final additionalReading = _firstNonEmptyHtml(
+        day.additionalReading,
+        cached?.additionalReading,
+      );
+      if (additionalReading == day.additionalReading) return day;
+      return Day(
+        id: day.id,
+        index: day.index,
+        title: day.title,
+        date: day.date,
+        content: day.content,
+        additionalReading: additionalReading,
+        bible: day.bible,
+      );
+    }).toList();
+  }
+
+  String _dayCacheKey(Day day) {
+    final id = day.id.trim();
+    if (id.isNotEmpty) return id;
+    final index = day.index.trim();
+    if (index.isNotEmpty) return index;
+    return '${day.date}|${day.title}';
+  }
+
+  String? _firstNonEmptyHtml(String? first, String? second) {
+    final firstTrimmed = first?.trim();
+    if (firstTrimmed != null && firstTrimmed.isNotEmpty) return firstTrimmed;
+    final secondTrimmed = second?.trim();
+    if (secondTrimmed != null && secondTrimmed.isNotEmpty) {
+      return secondTrimmed;
+    }
+    return null;
   }
 }

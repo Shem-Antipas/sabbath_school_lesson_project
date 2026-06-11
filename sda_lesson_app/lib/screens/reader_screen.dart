@@ -22,7 +22,10 @@ import '../services/tts_voice_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:intl/intl.dart';
 import '../widgets/app_ui.dart';
+import '../theme/app_theme.dart';
 import '../services/highlight_sync_service.dart';
+import '../services/reading_streak_service.dart';
+import '../utils/highlight_theme.dart';
 // --- STATE PROVIDERS ---
 
 final textSizeProvider = StateProvider<double>((ref) => 18.0);
@@ -145,6 +148,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   String? _focusedLessonHighlightText;
   List<String> _lessonHighlights = <String>[];
   int? _highlightedDayIndex;
+  String? _lastRecordedStreakCover;
 
   // ✅ AUDIO PLAYER VARIABLES
   final FlutterTts flutterTts = FlutterTts();
@@ -162,6 +166,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   @override
   void initState() {
     super.initState();
+    _recordReadingStreak();
     _focusedLessonHighlightText = widget.initialHighlightedText?.trim();
     _initTts();
     _loadLessonHighlights();
@@ -185,6 +190,23 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     final offset = _scrollController.offset.clamp(0.0, max);
     final progress = max <= 0 ? 1.0 : (offset / max);
     _readingProgressNotifier.value = progress.clamp(0.0, 1.0);
+  }
+
+  void _recordReadingStreak({String? coverImage}) {
+    final normalizedCover = (coverImage ?? 'assets/Images/lesson.png').trim();
+    if (_lastRecordedStreakCover == normalizedCover) return;
+    _lastRecordedStreakCover = normalizedCover;
+    ReadingStreakService.recordReadInBackground(
+      source: 'lesson',
+      resourceId: widget.lessonIndex,
+      title: widget.lessonTitle,
+      coverImage: normalizedCover,
+      payload: {
+        'lessonIndex': widget.lessonIndex,
+        'lessonTitle': widget.lessonTitle,
+        'coverImage': normalizedCover,
+      },
+    );
   }
 
   void _resetReadingProgress() {
@@ -497,9 +519,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       final regex = RegExp(RegExp.escape(target), caseSensitive: false);
       result = _replaceOutsideHtmlTags(result, regex, (match) {
         final matchedText = match.group(0) ?? target;
-        final markStyle = isDark
-            ? 'background-color:#FDE68A; color:#111827; border-radius:3px; padding:0 2px;'
-            : 'background-color:#FFF59D; color:inherit; border-radius:3px; padding:0 2px;';
+        final markStyle = AppHighlightTheme.lessonMarkStyle(
+          isDark ? Brightness.dark : Brightness.light,
+        );
         return '<mark style="$markStyle">$matchedText</mark>';
       });
     }
@@ -577,7 +599,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   ) async {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final selectedColor = isDark
-        ? Colors.lightBlueAccent.withValues(alpha: 0.18)
+        ? AppTokens.darkAccentBlue.withValues(alpha: 0.14)
         : Colors.lightBlue.withValues(alpha: 0.14);
     final highlighted = _highlightedDayIndex ?? await _getHighlightedDay();
     if (!mounted) return;
@@ -600,7 +622,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                 leading: CircleAvatar(
                   radius: 16,
                   backgroundColor: isHighlighted
-                      ? Colors.lightBlue
+                      ? AppTokens.interactiveBlueStrong(
+                          Theme.of(context).brightness,
+                        )
                       : Colors.grey.shade300,
                   child: Text(
                     "${index + 1}",
@@ -621,7 +645,12 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                     ? null
                     : Text(_buildDayMetaText(day, index, daysList.length)),
                 trailing: isHighlighted
-                    ? const Icon(Icons.star, color: Colors.lightBlue)
+                    ? Icon(
+                        Icons.star,
+                        color: AppTokens.interactiveBlue(
+                          Theme.of(context).brightness,
+                        ),
+                      )
                     : const Icon(Icons.star_border),
                 onTap: () async {
                   await _setHighlightedDay(index);
@@ -1310,8 +1339,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   }
 
   Color _quarterlyMetaColor(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return isDark ? const Color(0xFF8FD0FF) : const Color(0xFF355C9A);
+    return AppTokens.interactiveBlue(Theme.of(context).brightness);
   }
 
   int _supplementaryResourcePriority(String title) {
@@ -1480,6 +1508,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
           coverImage =
               "https://sabbath-school.adventech.io/api/v1/$parentIndex/cover.png";
         }
+        _recordReadingStreak(coverImage: coverImage);
 
         final asyncDayContent = ref.watch(
           specificDayContentProvider(widget.lessonIndex),
@@ -1624,7 +1653,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
           floatingActionButton: FloatingActionButton(
             mini: true,
-            backgroundColor: isDark ? Colors.grey[800] : Colors.blue,
+            backgroundColor: isDark
+                ? AppTokens.darkAccentBlueSurface
+                : Colors.blue,
             child: const Icon(Icons.arrow_upward, color: Colors.white),
             onPressed: () {
               if (_scrollController.hasClients) {
@@ -2632,8 +2663,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     final textColor = isDark ? Colors.white : Colors.black87;
 
     final selectedColor = isDark
-        ? Colors.blue.withOpacity(0.2)
-        : Colors.blue.withOpacity(0.1);
+        ? AppTokens.darkAccentBlue.withValues(alpha: 0.14)
+        : Colors.blue.withValues(alpha: 0.1);
 
     final highlightedIndex = _highlightedDayIndex;
     return Container(
@@ -2870,7 +2901,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                   label: const Text("Next"),
                   style:
                       ElevatedButton.styleFrom(
-                        backgroundColor: Colors.blue[700],
+                        backgroundColor: AppTokens.interactiveBlueStrong(
+                          Theme.of(context).brightness,
+                        ),
                         foregroundColor: Colors.white,
                       ).copyWith(
                         padding: WidgetStateProperty.all(
@@ -3527,7 +3560,7 @@ class _BibleVerseSheetState extends State<BibleVerseSheet> {
                                   Icons.check_circle,
                                   size: 18,
                                   color: widget.isDark
-                                      ? Colors.lightBlueAccent
+                                      ? AppTokens.darkAccentBlue
                                       : const Color(0xFF7D2D3B),
                                 ),
                             ],
@@ -3633,7 +3666,7 @@ class _BibleVerseSheetState extends State<BibleVerseSheet> {
                           ),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: widget.isDark
-                                ? Colors.blueGrey[800]
+                                ? AppTokens.darkAccentBlueSurface
                                 : const Color(0xFFF5F5F5),
                             foregroundColor: widget.isDark
                                 ? Colors.white

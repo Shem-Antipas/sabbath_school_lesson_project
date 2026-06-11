@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../providers/theme_provider.dart';
 import '../providers/settings_provider.dart'; // ✅ Providers are loaded from here
@@ -11,15 +12,11 @@ import '../services/notification_service.dart';
 import '../theme/app_theme.dart';
 
 Color _settingsAccentColor(BuildContext context) {
-  return Theme.of(context).brightness == Brightness.dark
-      ? const Color(0xFF62B7FF)
-      : AppTokens.brandBlue;
+  return AppTokens.interactiveBlue(Theme.of(context).brightness);
 }
 
 Color _settingsSelectedColor(BuildContext context) {
-  return Theme.of(context).brightness == Brightness.dark
-      ? const Color(0xFF0E5DB8)
-      : AppTokens.brandBlue;
+  return AppTokens.interactiveBlueStrong(Theme.of(context).brightness);
 }
 
 class SettingsScreen extends ConsumerWidget {
@@ -253,7 +250,26 @@ class SettingsScreen extends ConsumerWidget {
             ],
           ),
           _SettingsSection(
-            title: "Support & Community",
+            title: "Support",
+            icon: Icons.support_agent_rounded,
+            children: [
+              _SettingsActionRow(
+                icon: Icons.help_outline_rounded,
+                title: "Help & Feedback",
+                subtitle: "Email the Advent Study Hub support inbox.",
+                onTap: () => _launchHelpFeedbackEmail(context),
+              ),
+              _SettingsActionRow(
+                icon: Icons.privacy_tip_outlined,
+                title: "Privacy Policy",
+                subtitle: "Read how app data and privacy are handled.",
+                trailingIcon: Icons.open_in_new_rounded,
+                onTap: () => _openPrivacyPolicy(context),
+              ),
+            ],
+          ),
+          _SettingsSection(
+            title: "Community",
             icon: Icons.favorite_border_rounded,
             children: [
               _SettingsActionRow(
@@ -266,6 +282,19 @@ class SettingsScreen extends ConsumerWidget {
                   );
                 },
               ),
+              _SettingsActionRow(
+                icon: Icons.star_rate_rounded,
+                title: "Rate & Review",
+                subtitle: "Leave a Play Store review.",
+                trailingIcon: Icons.open_in_new_rounded,
+                onTap: () => _rateAndReview(context),
+              ),
+            ],
+          ),
+          _SettingsSection(
+            title: "App Info",
+            icon: Icons.info_outline_rounded,
+            children: [
               _SettingsActionRow(
                 icon: Icons.info_outline_rounded,
                 title: "About App",
@@ -302,6 +331,57 @@ class SettingsScreen extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  Future<void> _launchHelpFeedbackEmail(BuildContext context) async {
+    final uri = Uri(
+      scheme: 'mailto',
+      path: 'antipasshem@gmail.com',
+      queryParameters: {'subject': 'Advent Study Hub Feedback'},
+    );
+
+    final ok = await launchUrl(uri);
+    if (!ok && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Could not open email app.")),
+      );
+    }
+  }
+
+  Future<void> _openPrivacyPolicy(BuildContext context) async {
+    final uri = Uri.parse(
+      'https://sites.google.com/view/ash-privacy-policy/home',
+    );
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!ok && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Could not open Privacy Policy.")),
+      );
+    }
+  }
+
+  Future<void> _rateAndReview(BuildContext context) async {
+    const packageId = 'adventist.study.hub';
+    final marketUri = Uri.parse('market://details?id=$packageId');
+    final webUri = Uri.parse(
+      'https://play.google.com/store/apps/details?id=$packageId',
+    );
+
+    final openedMarket = await launchUrl(
+      marketUri,
+      mode: LaunchMode.externalApplication,
+    );
+    if (!openedMarket) {
+      final openedWeb = await launchUrl(
+        webUri,
+        mode: LaunchMode.externalApplication,
+      );
+      if (!openedWeb && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Could not open Play Store link.")),
+        );
+      }
+    }
   }
 
   void _showCustomAboutDialog(BuildContext context) {
@@ -510,8 +590,8 @@ class _SettingsHero extends StatelessWidget {
           colors: isDarkMode
               ? [
                   const Color(0xFF07111F),
-                  const Color(0xFF0B2D66),
-                  const Color(0xFF0E5DB8),
+                  AppTokens.darkAccentBlueSurface,
+                  AppTokens.darkAccentBlueStrong,
                 ]
               : [AppTokens.brandBlue, AppTokens.accentCyan],
           begin: Alignment.topLeft,
@@ -520,9 +600,9 @@ class _SettingsHero extends StatelessWidget {
         borderRadius: BorderRadius.circular(30),
         boxShadow: [
           BoxShadow(
-            color: AppTokens.brandBlue.withValues(
-              alpha: isDarkMode ? 0.32 : 0.18,
-            ),
+            color: AppTokens.interactiveBlueStrong(
+              Theme.of(context).brightness,
+            ).withValues(alpha: isDarkMode ? 0.32 : 0.18),
             blurRadius: 26,
             offset: const Offset(0, 14),
           ),
@@ -643,6 +723,7 @@ class _SettingsActionRow extends StatelessWidget {
   final String subtitle;
   final VoidCallback onTap;
   final bool enabled;
+  final IconData trailingIcon;
 
   const _SettingsActionRow({
     required this.icon,
@@ -650,6 +731,7 @@ class _SettingsActionRow extends StatelessWidget {
     required this.subtitle,
     required this.onTap,
     this.enabled = true,
+    this.trailingIcon = Icons.chevron_right_rounded,
   });
 
   @override
@@ -689,10 +771,7 @@ class _SettingsActionRow extends StatelessWidget {
                 ],
               ),
             ),
-            Icon(
-              Icons.chevron_right_rounded,
-              color: foreground.withValues(alpha: 0.5),
-            ),
+            Icon(trailingIcon, color: foreground.withValues(alpha: 0.5)),
           ],
         ),
       ),

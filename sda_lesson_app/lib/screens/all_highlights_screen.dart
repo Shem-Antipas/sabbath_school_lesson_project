@@ -9,6 +9,7 @@ import '../services/bible_api_service.dart';
 import '../services/egw_api_service.dart';
 import '../services/highlight_sync_service.dart';
 import '../utils/egw_cover_resolver.dart';
+import '../utils/highlight_theme.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/skeleton_loader.dart';
 import 'bible_reader_screen.dart';
@@ -284,7 +285,7 @@ class _AllHighlightsScreenState extends State<AllHighlightsScreen> {
             type: 'lesson',
             title: _safePreview(text),
             subtitle: 'Sabbath School Lesson',
-            colorHex: '0xFFFFF59D',
+            colorHex: AppHighlightTheme.yellowStorageHex,
             sortKey: 'lesson:$lessonIndex:$i',
             onOpen: (context) => Navigator.push(
               context,

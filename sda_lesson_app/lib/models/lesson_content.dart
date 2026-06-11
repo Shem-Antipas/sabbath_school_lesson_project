@@ -99,7 +99,10 @@ class LessonContent {
         foundContent ??= getString('text');
         foundContent ??= getString('introduction'); // Common in Intro lessons
       }
-      final additionalReading = extractAdditionalReadingHtml(foundContent);
+      final explicitAdditionalReading = getString('additionalReading');
+      final additionalReading =
+          _nonEmptyHtml(explicitAdditionalReading) ??
+          extractAdditionalReadingHtml(foundContent);
       foundContent = stripAdditionalReadingHtml(foundContent);
 
       // ======================================================
@@ -218,7 +221,10 @@ class Day {
     }
 
     final rawContent = extractContent();
-    final additionalReading = extractAdditionalReadingHtml(rawContent);
+    final explicitAdditionalReading = json['additionalReading']?.toString();
+    final additionalReading =
+        _nonEmptyHtml(explicitAdditionalReading) ??
+        extractAdditionalReadingHtml(rawContent);
 
     return Day(
       id: json['id']?.toString() ?? json['index']?.toString() ?? '',
@@ -279,6 +285,12 @@ String? extractAdditionalReadingHtml(String? html) {
 
   if (selected.isEmpty) return null;
   return selected;
+}
+
+String? _nonEmptyHtml(String? value) {
+  final trimmed = value?.trim();
+  if (trimmed == null || trimmed.isEmpty) return null;
+  return trimmed;
 }
 
 String? stripAdditionalReadingHtml(String? html) {
