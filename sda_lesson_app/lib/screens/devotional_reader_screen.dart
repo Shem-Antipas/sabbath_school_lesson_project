@@ -14,7 +14,10 @@ import '../services/highlight_sync_service.dart';
 import '../services/reading_streak_service.dart';
 import '../services/resource_link_resolver.dart';
 import '../services/tts_voice_service.dart';
+import '../theme/app_theme.dart';
 import '../utils/bible_reference_parser.dart';
+import '../utils/highlight_theme.dart';
+import '../utils/search_highlight_helper.dart';
 import '../widgets/skeleton_loader.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/connection_error_card.dart';
@@ -62,7 +65,7 @@ class DevotionalHighlight {
         paragraphIndex: json['paragraphIndex'],
         startOffset: json['startOffset'],
         endOffset: json['endOffset'],
-        colorHex: json['colorHex'] ?? "0xFFFFF59D",
+        colorHex: json['colorHex'] ?? AppHighlightTheme.yellowStorageHex,
         previewText: (json['previewText'] ?? '').toString(),
       );
 }
@@ -1449,8 +1452,8 @@ class _DevotionalReaderScreenState
                                                           FontWeight.bold,
                                                       fontSize: _fontSize - 4,
                                                       color: isDark
-                                                          ? Colors
-                                                                .lightBlueAccent
+                                                          ? AppTokens
+                                                                .darkAccentBlue
                                                           : Colors.blue[700],
                                                     ),
                                                   ),
@@ -1502,9 +1505,10 @@ class _DevotionalReaderScreenState
                                 final bool containsSearch =
                                     widget.searchQuery != null &&
                                     widget.searchQuery!.isNotEmpty &&
-                                    paraText.toLowerCase().contains(
-                                      widget.searchQuery!.toLowerCase(),
-                                    );
+                                    SearchHighlightHelper.ranges(
+                                      paraText,
+                                      widget.searchQuery!,
+                                    ).isNotEmpty;
 
                                 if (containsSearch) {
                                   WidgetsBinding.instance.addPostFrameCallback((
@@ -1582,15 +1586,18 @@ class _DevotionalReaderScreenState
                                                 ),
                                                 _buildColorButton(
                                                   paraIndex,
-                                                  "0xFFFFF59D",
-                                                  Colors.yellow,
+                                                  AppHighlightTheme
+                                                      .yellowStorageHex,
+                                                  AppHighlightTheme
+                                                      .yellowSwatch,
                                                   editableTextState,
                                                   paraText,
                                                 ),
                                                 _buildColorButton(
                                                   paraIndex,
-                                                  "0xFF64B5F6",
-                                                  Colors.blue,
+                                                  AppHighlightTheme
+                                                      .blueStorageHex,
+                                                  AppHighlightTheme.blueSwatch,
                                                   editableTextState,
                                                   paraText,
                                                 ),
@@ -1840,30 +1847,27 @@ class _DevotionalReaderScreenState
     for (var h in myHighlights) {
       int safeStart = h.startOffset.clamp(0, text.length);
       int safeEnd = h.endOffset.clamp(0, text.length);
+      final highlightStyle = AppHighlightTheme.savedTextHighlight(
+        Color(int.parse(h.colorHex)),
+        isDark ? Brightness.dark : Brightness.light,
+      );
       for (int i = safeStart; i < safeEnd; i++) {
-        charStyles[i]['bgColor'] = Color(int.parse(h.colorHex));
+        charStyles[i]['bgColor'] = highlightStyle.background;
+        charStyles[i]['color'] = highlightStyle.foreground;
       }
     }
 
     // 🔍 Search Highlights
     if (query != null && query.isNotEmpty) {
-      String lowerText = text.toLowerCase();
-      String lowerQuery = query.toLowerCase();
-      int matchIndex = lowerText.indexOf(lowerQuery);
-      while (matchIndex != -1) {
-        for (
-          int i = matchIndex;
-          i < matchIndex + lowerQuery.length && i < text.length;
-          i++
-        ) {
-          charStyles[i]['bgColor'] = isDark
-              ? Colors.tealAccent.withOpacity(0.5)
-              : Colors.yellow;
+      final searchStyle = AppHighlightTheme.search(
+        isDark ? Brightness.dark : Brightness.light,
+      );
+      final ranges = SearchHighlightHelper.ranges(text, query);
+      for (final range in ranges) {
+        for (int i = range.start; i < range.end && i < text.length; i++) {
+          charStyles[i]['bgColor'] = searchStyle.background;
+          charStyles[i]['color'] = searchStyle.foreground;
         }
-        matchIndex = lowerText.indexOf(
-          lowerQuery,
-          matchIndex + lowerQuery.length,
-        );
       }
     }
 

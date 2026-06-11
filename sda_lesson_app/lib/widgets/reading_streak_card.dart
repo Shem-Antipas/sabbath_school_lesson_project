@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../models/book_meta.dart';
 import '../models/mission_quarterly.dart';
@@ -144,6 +145,22 @@ class _ReadingStreakPanel extends StatelessWidget {
                 color: colorScheme.onSurface.withValues(alpha: 0.58),
               ),
             ),
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                icon: const Icon(Icons.bar_chart_rounded),
+                label: const Text('View analytics'),
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const ReadingStreakInsightsScreen(),
+                    ),
+                  );
+                },
+              ),
+            ),
           ],
         ),
       ),
@@ -156,12 +173,12 @@ class _ReadingStreakPanel extends StatelessWidget {
       today.year,
       today.month,
       today.day,
-    ).subtract(Duration(days: (today.weekday + 1) % 7));
+    ).subtract(Duration(days: today.weekday % 7));
     return List<ReadingStreakDay>.generate(7, (index) {
       final date = start.add(Duration(days: index));
       return ReadingStreakDay(
         date: date,
-        label: const ['Sat', 'Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri'][index],
+        label: DateFormat('E').format(date),
         isRead: false,
         isToday: _sameDate(date, today),
       );
@@ -180,6 +197,740 @@ class _ReadingStreakPanel extends StatelessWidget {
 
   bool _sameDate(DateTime a, DateTime b) {
     return a.year == b.year && a.month == b.month && a.day == b.day;
+  }
+}
+
+class ReadingStreakInsightsScreen extends StatefulWidget {
+  const ReadingStreakInsightsScreen({super.key});
+
+  @override
+  State<ReadingStreakInsightsScreen> createState() =>
+      _ReadingStreakInsightsScreenState();
+}
+
+class _ReadingStreakInsightsScreenState
+    extends State<ReadingStreakInsightsScreen> {
+  static final DateFormat _shortDateFormat = DateFormat('MMM d');
+  static final DateFormat _fullDateFormat = DateFormat('EEE, MMM d, yyyy');
+  static final DateFormat _dayKeyFormat = DateFormat('yyyy-MM-dd');
+  DateTime? _selectedWeekStart;
+  DateTime? _selectedDate;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Study Streak')),
+      body: StreamBuilder<int>(
+        stream: ReadingActivityBus.stream,
+        builder: (context, _) {
+          return FutureBuilder<_StreakInsightsData>(
+            future: _loadData(),
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting &&
+                  !snapshot.hasData) {
+                return const Center(child: CircularProgressIndicator());
+              }
+
+              final data = snapshot.data;
+              if (data == null) {
+                return const Center(
+                  child: Text('Study streak data is not available yet.'),
+                );
+              }
+
+              return _StreakInsightsBody(
+                data: data,
+                selectedWeekStart: data.selectedWeek.start,
+                selectedDate: _selectedDate,
+                onWeekChanged: (weekStart) {
+                  setState(() {
+                    _selectedWeekStart = weekStart;
+                    _selectedDate = null;
+                  });
+                },
+                onPickDate: () => _pickDate(data),
+                onClearDate: () => setState(() => _selectedDate = null),
+                dateLabel: _dateLabel,
+                specificDateLabel: _specificDateLabel,
+                specificDateResourceLabel: _specificDateResourceLabel,
+                isSpecificDateMode: _selectedDate != null,
+                visibleEntryCount: _resourceEntryCount(data.visibleEntries),
+                resourceHeading: _selectedDate == null
+                    ? 'Resources read'
+                    : 'Resources read on ${_shortDateFormat.format(_selectedDate!)}',
+                emptyResourceText: _selectedDate == null
+                    ? 'No resources were recorded for this week.'
+                    : 'No resources were recorded for this date.',
+                selectedDateResourceCount: _selectedDate == null
+                    ? null
+                    : _resourceEntryCount(data.visibleEntries),
+                selectedDateRead: _selectedDate == null
+                    ? null
+                    : data.visibleEntries.isNotEmpty ||
+                          data.selectedWeek.days.any(
+                            (day) =>
+                                _sameDate(day.date, _selectedDate!) &&
+                                day.isRead,
+                          ),
+                weekLabel: _weekLabel,
+                dayKey: _dayKey,
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+
+  Future<_StreakInsightsData> _loadData() async {
+    final results = await Future.wait([
+      ReadingStreakService.getSnapshot(),
+      ReadingStreakService.weekSummaries(weeks: 54),
+    ]);
+    final snapshot = results[0] as ReadingStreakSnapshot;
+    final weeks = results[1] as List<ReadingStreakWeekSummary>;
+    final selected = _resolveSelectedWeek(weeks);
+    final weekEntries = await ReadingStreakService.entriesForWeek(
+      selected.start,
+    );
+    final selectedDate = _selectedDate;
+    final visibleEntries = selectedDate == null
+        ? weekEntries
+        : await ReadingStreakService.entriesForDay(selectedDate);
+    return _StreakInsightsData(
+      snapshot: snapshot,
+      weeks: weeks,
+      selectedWeek: selected,
+      weekEntries: weekEntries,
+      visibleEntries: visibleEntries,
+    );
+  }
+
+  ReadingStreakWeekSummary _resolveSelectedWeek(
+    List<ReadingStreakWeekSummary> weeks,
+  ) {
+    if (weeks.isEmpty) {
+      final start = ReadingStreakService.weekStartFor(DateTime.now());
+      return ReadingStreakWeekSummary(
+        start: start,
+        end: start.add(const Duration(days: 6)),
+        readDays: 0,
+        resourceCount: 0,
+        days: List<ReadingStreakDay>.generate(7, (index) {
+          final date = start.add(Duration(days: index));
+          return ReadingStreakDay(
+            date: date,
+            label: DateFormat('E').format(date),
+            isRead: false,
+            isToday: _sameDate(date, DateTime.now()),
+          );
+        }),
+      );
+    }
+
+    final selected = _selectedWeekStart;
+    if (selected == null) return weeks.first;
+    return weeks.firstWhere(
+      (week) => _sameDate(week.start, selected),
+      orElse: () => weeks.first,
+    );
+  }
+
+  Future<void> _pickDate(_StreakInsightsData data) async {
+    final now = DateTime.now();
+    final initialDate = _selectedDate ?? data.selectedWeek.start;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initialDate.isAfter(now) ? now : initialDate,
+      firstDate: now.subtract(const Duration(days: 370)),
+      lastDate: now,
+    );
+    if (picked == null) return;
+    setState(() {
+      _selectedDate = DateTime(picked.year, picked.month, picked.day);
+      _selectedWeekStart = ReadingStreakService.weekStartFor(picked);
+    });
+  }
+
+  String _weekLabel(ReadingStreakWeekSummary week) {
+    return '${_shortDateFormat.format(week.start)} - ${_shortDateFormat.format(week.end)}';
+  }
+
+  String _dateLabel(DateTime? date) {
+    if (date == null) return 'Filter by date';
+    return _fullDateFormat.format(date);
+  }
+
+  String _specificDateLabel(DateTime date) {
+    return _shortDateFormat.format(date);
+  }
+
+  String _specificDateResourceLabel(int count) {
+    return count == 1 ? '1 resource opened' : '$count resources opened';
+  }
+
+  int _resourceEntryCount(List<ReadingStreakEntry> entries) {
+    return entries.where((entry) => entry.source != 'study_session').length;
+  }
+
+  String _dayKey(DateTime date) {
+    return _dayKeyFormat.format(DateTime(date.year, date.month, date.day));
+  }
+
+  bool _sameDate(DateTime a, DateTime b) {
+    return a.year == b.year && a.month == b.month && a.day == b.day;
+  }
+}
+
+class _StreakInsightsData {
+  final ReadingStreakSnapshot snapshot;
+  final List<ReadingStreakWeekSummary> weeks;
+  final ReadingStreakWeekSummary selectedWeek;
+  final List<ReadingStreakEntry> weekEntries;
+  final List<ReadingStreakEntry> visibleEntries;
+
+  const _StreakInsightsData({
+    required this.snapshot,
+    required this.weeks,
+    required this.selectedWeek,
+    required this.weekEntries,
+    required this.visibleEntries,
+  });
+}
+
+class _StreakInsightsBody extends StatelessWidget {
+  final _StreakInsightsData data;
+  final DateTime selectedWeekStart;
+  final DateTime? selectedDate;
+  final ValueChanged<DateTime> onWeekChanged;
+  final VoidCallback onPickDate;
+  final VoidCallback onClearDate;
+  final String Function(ReadingStreakWeekSummary week) weekLabel;
+  final String Function(DateTime? date) dateLabel;
+  final String Function(DateTime date) specificDateLabel;
+  final String Function(int count) specificDateResourceLabel;
+  final String Function(DateTime date) dayKey;
+  final bool isSpecificDateMode;
+  final int visibleEntryCount;
+  final String resourceHeading;
+  final String emptyResourceText;
+  final int? selectedDateResourceCount;
+  final bool? selectedDateRead;
+
+  const _StreakInsightsBody({
+    required this.data,
+    required this.selectedWeekStart,
+    required this.selectedDate,
+    required this.onWeekChanged,
+    required this.onPickDate,
+    required this.onClearDate,
+    required this.weekLabel,
+    required this.dateLabel,
+    required this.specificDateLabel,
+    required this.specificDateResourceLabel,
+    required this.dayKey,
+    required this.isSpecificDateMode,
+    required this.visibleEntryCount,
+    required this.resourceHeading,
+    required this.emptyResourceText,
+    required this.selectedDateResourceCount,
+    required this.selectedDateRead,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(18, 18, 18, 28),
+      children: [
+        _StreakSummaryHeader(snapshot: data.snapshot),
+        const SizedBox(height: 18),
+        if (!isSpecificDateMode) ...[
+          _WeekFilter(
+            weeks: data.weeks,
+            selectedWeekStart: selectedWeekStart,
+            onWeekChanged: onWeekChanged,
+            weekLabel: weekLabel,
+          ),
+          const SizedBox(height: 12),
+        ],
+        _DateFilterButton(
+          label: dateLabel(selectedDate),
+          isActive: selectedDate != null,
+          onPickDate: onPickDate,
+          onClearDate: onClearDate,
+        ),
+        const SizedBox(height: 18),
+        if (selectedDate == null)
+          _WeeklyStreakGraph(
+            week: data.selectedWeek,
+            entries: data.weekEntries,
+            dayKey: dayKey,
+          )
+        else
+          _DateStreakSummaryCard(
+            date: selectedDate!,
+            isRead: selectedDateRead ?? false,
+            resourceCount: selectedDateResourceCount ?? 0,
+            dateLabel: specificDateLabel,
+            resourceLabel: specificDateResourceLabel,
+          ),
+        const SizedBox(height: 22),
+        Text(
+          resourceHeading,
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+        if (isSpecificDateMode) ...[
+          const SizedBox(height: 4),
+          Text(
+            specificDateResourceLabel(visibleEntryCount),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+        const SizedBox(height: 10),
+        if (data.visibleEntries.isEmpty)
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: colorScheme.surfaceContainerHighest.withValues(
+                alpha: 0.36,
+              ),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: colorScheme.outlineVariant),
+            ),
+            child: Text(
+              emptyResourceText,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+          )
+        else
+          ...data.visibleEntries.map(
+            (entry) => Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _StreakResourceTile(
+                entry: entry,
+                closeCurrentRouteOnOpen: false,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _StreakSummaryHeader extends StatelessWidget {
+  final ReadingStreakSnapshot snapshot;
+
+  const _StreakSummaryHeader({required this.snapshot});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: _SummaryStat(
+            label: 'Current streak',
+            value: snapshot.currentStreak.toString(),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _SummaryStat(
+            label: 'This week',
+            value: '${snapshot.weekReadCount}/7',
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _SummaryStat(
+            label: 'Read days',
+            value: snapshot.totalReadDays.toString(),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SummaryStat extends StatelessWidget {
+  final String label;
+  final String value;
+
+  const _SummaryStat({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: colorScheme.primary.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: colorScheme.primary.withValues(alpha: 0.16)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            value,
+            style: theme.textTheme.headlineSmall?.copyWith(
+              color: colorScheme.primary,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            label,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: colorScheme.onSurface.withValues(alpha: 0.68),
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WeekFilter extends StatelessWidget {
+  final List<ReadingStreakWeekSummary> weeks;
+  final DateTime selectedWeekStart;
+  final ValueChanged<DateTime> onWeekChanged;
+  final String Function(ReadingStreakWeekSummary week) weekLabel;
+
+  const _WeekFilter({
+    required this.weeks,
+    required this.selectedWeekStart,
+    required this.onWeekChanged,
+    required this.weekLabel,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final selectedValue = selectedWeekStart.toIso8601String();
+
+    return DropdownButtonFormField<String>(
+      key: ValueKey(selectedValue),
+      initialValue: selectedValue,
+      decoration: InputDecoration(
+        labelText: 'Week',
+        prefixIcon: Icon(
+          Icons.calendar_month_rounded,
+          color: colorScheme.primary,
+        ),
+        filled: true,
+        fillColor: colorScheme.surfaceContainerHighest.withValues(alpha: 0.30),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(color: colorScheme.outlineVariant),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(color: colorScheme.outlineVariant),
+        ),
+      ),
+      style: theme.textTheme.bodyMedium?.copyWith(
+        color: colorScheme.onSurface,
+        fontWeight: FontWeight.w800,
+      ),
+      items: weeks
+          .map(
+            (week) => DropdownMenuItem<String>(
+              value: week.start.toIso8601String(),
+              child: Text(weekLabel(week), overflow: TextOverflow.ellipsis),
+            ),
+          )
+          .toList(),
+      onChanged: (value) {
+        final parsed = DateTime.tryParse(value ?? '');
+        if (parsed != null) onWeekChanged(parsed);
+      },
+    );
+  }
+}
+
+class _DateFilterButton extends StatelessWidget {
+  final String label;
+  final bool isActive;
+  final VoidCallback onPickDate;
+  final VoidCallback onClearDate;
+
+  const _DateFilterButton({
+    required this.label,
+    required this.isActive,
+    required this.onPickDate,
+    required this.onClearDate,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return Row(
+      children: [
+        Expanded(
+          child: OutlinedButton.icon(
+            icon: const Icon(Icons.today_rounded),
+            label: Text(label, overflow: TextOverflow.ellipsis),
+            style: OutlinedButton.styleFrom(
+              alignment: Alignment.centerLeft,
+              foregroundColor: isActive
+                  ? colorScheme.primary
+                  : colorScheme.onSurface,
+              side: BorderSide(
+                color: isActive ? colorScheme.primary : colorScheme.outline,
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+              textStyle: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+            ),
+            onPressed: onPickDate,
+          ),
+        ),
+        if (isActive) ...[
+          const SizedBox(width: 8),
+          IconButton.outlined(
+            tooltip: 'Clear date filter',
+            icon: const Icon(Icons.close_rounded),
+            onPressed: onClearDate,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _WeeklyStreakGraph extends StatelessWidget {
+  final ReadingStreakWeekSummary week;
+  final List<ReadingStreakEntry> entries;
+  final String Function(DateTime date) dayKey;
+
+  const _WeeklyStreakGraph({
+    required this.week,
+    required this.entries,
+    required this.dayKey,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final counts = <String, int>{};
+    for (final entry in entries) {
+      counts[entry.dateKey] = (counts[entry.dateKey] ?? 0) + 1;
+    }
+    var maxCount = 1;
+    for (final count in counts.values) {
+      if (count > maxCount) maxCount = count;
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: colorScheme.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: colorScheme.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${week.readDays}/7 days studied',
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${week.resourceCount} resources opened this week',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 20),
+          SizedBox(
+            height: 142,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                for (final day in week.days) ...[
+                  Expanded(
+                    child: _WeekDayBar(
+                      day: day,
+                      count: counts[dayKey(day.date)] ?? 0,
+                      maxCount: maxCount,
+                    ),
+                  ),
+                  if (day != week.days.last) const SizedBox(width: 8),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DateStreakSummaryCard extends StatelessWidget {
+  final DateTime date;
+  final bool isRead;
+  final int resourceCount;
+  final String Function(DateTime date) dateLabel;
+  final String Function(int count) resourceLabel;
+
+  const _DateStreakSummaryCard({
+    required this.date,
+    required this.isRead,
+    required this.resourceCount,
+    required this.dateLabel,
+    required this.resourceLabel,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: colorScheme.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: colorScheme.outlineVariant),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 58,
+            height: 58,
+            decoration: BoxDecoration(
+              color: isRead
+                  ? colorScheme.primary
+                  : colorScheme.surfaceContainerHighest.withValues(alpha: 0.7),
+              borderRadius: BorderRadius.circular(18),
+            ),
+            alignment: Alignment.center,
+            child: Icon(
+              isRead ? Icons.check_rounded : Icons.remove_rounded,
+              color: isRead ? colorScheme.onPrimary : colorScheme.onSurface,
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  dateLabel(date),
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  isRead ? 'Study recorded on this date' : 'No study recorded',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  resourceLabel(resourceCount),
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: colorScheme.primary,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WeekDayBar extends StatelessWidget {
+  final ReadingStreakDay day;
+  final int count;
+  final int maxCount;
+
+  const _WeekDayBar({
+    required this.day,
+    required this.count,
+    required this.maxCount,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final ratio = count <= 0 ? 0.0 : count / maxCount;
+    final barHeight = count <= 0 ? 18.0 : 34.0 + (ratio * 62.0);
+    final barColor = day.isRead
+        ? colorScheme.primary
+        : colorScheme.surfaceContainerHighest.withValues(
+            alpha: isDark ? 0.46 : 0.72,
+          );
+
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        Text(
+          count > 0 ? count.toString() : '',
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: colorScheme.primary,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+        const SizedBox(height: 6),
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          height: barHeight,
+          decoration: BoxDecoration(
+            color: barColor,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: day.isToday
+                  ? colorScheme.primary
+                  : colorScheme.outlineVariant.withValues(alpha: 0.0),
+              width: 1.4,
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          day.label,
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: day.isToday
+                ? colorScheme.primary
+                : colorScheme.onSurface.withValues(alpha: 0.62),
+            fontWeight: day.isToday ? FontWeight.w900 : FontWeight.w700,
+          ),
+        ),
+      ],
+    );
   }
 }
 
@@ -371,16 +1122,21 @@ class _StreakDayResourcesSheet extends StatelessWidget {
 
 class _StreakResourceTile extends StatelessWidget {
   final ReadingStreakEntry entry;
+  final bool closeCurrentRouteOnOpen;
 
-  const _StreakResourceTile({required this.entry});
+  const _StreakResourceTile({
+    required this.entry,
+    this.closeCurrentRouteOnOpen = true,
+  });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final canOpen = _canOpenEntry(entry);
 
     return InkWell(
-      onTap: () => _openEntry(context),
+      onTap: canOpen ? () => _openEntry(context) : null,
       borderRadius: BorderRadius.circular(14),
       child: Container(
         padding: const EdgeInsets.all(10),
@@ -427,14 +1183,16 @@ class _StreakResourceTile extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(width: 10),
-            Text(
-              'Open',
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: colorScheme.primary,
-                fontWeight: FontWeight.w900,
+            if (canOpen) ...[
+              const SizedBox(width: 10),
+              Text(
+                'Open',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: colorScheme.primary,
+                  fontWeight: FontWeight.w900,
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),
@@ -442,7 +1200,9 @@ class _StreakResourceTile extends StatelessWidget {
   }
 
   void _openEntry(BuildContext context) {
-    Navigator.pop(context);
+    if (closeCurrentRouteOnOpen) {
+      Navigator.pop(context);
+    }
     final payload = entry.payload;
     switch (entry.source) {
       case 'lesson':
@@ -571,9 +1331,15 @@ class _StreakResourceTile extends StatelessWidget {
         return 'Devotional';
       case 'mission':
         return 'Mission Quarterly';
+      case 'study_session':
+        return 'Study session';
       default:
         return 'Resource';
     }
+  }
+
+  static bool _canOpenEntry(ReadingStreakEntry entry) {
+    return entry.source != 'study_session' && entry.payload.isNotEmpty;
   }
 
   static String _string(

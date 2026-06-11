@@ -20,6 +20,30 @@ class AppTokens {
   static const Color brandSurfaceDark = Color(0xFF111827);
   static const Color accentMaroon = Color(0xFF7D2D3B);
   static const Color accentCyan = Color(0xFF42A6B8);
+  static const Color darkAccentBlue = Color(0xFF8BD3E6);
+  static const Color darkAccentBlueStrong = Color(0xFF2F8196);
+  static const Color darkAccentBlueSurface = Color(0xFF12313D);
+  static const Color darkAccentBlueBorder = Color(0xFF315A68);
+
+  static Color interactiveBlue(Brightness brightness) {
+    return brightness == Brightness.dark ? darkAccentBlue : brandBlue;
+  }
+
+  static Color interactiveBlueStrong(Brightness brightness) {
+    return brightness == Brightness.dark ? darkAccentBlueStrong : brandBlue;
+  }
+
+  static Color interactiveBlueSurface(Brightness brightness) {
+    return brightness == Brightness.dark
+        ? darkAccentBlueSurface
+        : const Color(0xFFE0E7FF);
+  }
+
+  static Color interactiveBlueBorder(Brightness brightness) {
+    return brightness == Brightness.dark
+        ? darkAccentBlueBorder
+        : const Color(0xFFB8C7F8);
+  }
 }
 
 class AppTheme {
@@ -132,10 +156,18 @@ class AppTheme {
   }
 
   static ThemeData dark() {
-    final scheme = ColorScheme.fromSeed(
-      seedColor: AppTokens.brandBlue,
-      brightness: Brightness.dark,
-    );
+    final scheme =
+        ColorScheme.fromSeed(
+          seedColor: AppTokens.brandBlue,
+          brightness: Brightness.dark,
+        ).copyWith(
+          primary: AppTokens.darkAccentBlue,
+          onPrimary: AppTokens.brandNavy,
+          primaryContainer: AppTokens.darkAccentBlueSurface,
+          onPrimaryContainer: const Color(0xFFE4F8FD),
+          secondary: AppTokens.accentCyan,
+          onSecondary: AppTokens.brandNavy,
+        );
 
     final baseTextTheme = GoogleFonts.poppinsTextTheme(
       ThemeData.dark().textTheme,

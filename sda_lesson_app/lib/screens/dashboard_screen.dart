@@ -36,6 +36,7 @@ import 'alive_in_jesus_reader_screen.dart';
 import 'mission_quarterly_library_screen.dart';
 import 'downloads_screen.dart';
 import '../utils/egw_cover_resolver.dart';
+import '../theme/app_theme.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/reading_streak_card.dart';
 
@@ -460,7 +461,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             child: Icon(
               icon,
               size: 21,
-              color: isDark ? Colors.lightBlueAccent : const Color(0xFF3453B8),
+              color: isDark
+                  ? AppTokens.darkAccentBlue
+                  : const Color(0xFF3453B8),
             ),
           ),
           const SizedBox(width: 12),
@@ -492,7 +495,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         ),
                         decoration: BoxDecoration(
                           color: isDark
-                              ? Colors.lightBlueAccent.withValues(alpha: 0.14)
+                              ? AppTokens.darkAccentBlue.withValues(alpha: 0.14)
                               : const Color(0xFFDDE9FF),
                           borderRadius: BorderRadius.circular(999),
                         ),
@@ -503,7 +506,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                             fontWeight: FontWeight.w800,
                             letterSpacing: 0.3,
                             color: isDark
-                                ? Colors.lightBlueAccent
+                                ? AppTokens.darkAccentBlue
                                 : const Color(0xFF3559C7),
                           ),
                         ),

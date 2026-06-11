@@ -287,6 +287,7 @@ class HymnalScreen extends ConsumerWidget {
 
     ref.listen(hymnLanguageProvider, (previous, next) {
       ref.read(hymnTopicFilterProvider.notifier).state = 'All';
+      ref.read(hymnSearchProvider.notifier).state = '';
       if (next != HymnLanguage.english) {
         ref.read(audioProvider.notifier).stop();
       }
@@ -427,6 +428,7 @@ class HymnalScreen extends ConsumerWidget {
     List<Hymn> hymns,
     bool isDark,
   ) {
+    final currentLanguage = ref.watch(hymnLanguageProvider);
     return Container(
       color: const Color(0xFF082A5C),
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -434,6 +436,7 @@ class HymnalScreen extends ConsumerWidget {
         children: [
           Expanded(
             child: TextField(
+              key: ValueKey('hymn-search-${currentLanguage.name}'),
               style: TextStyle(color: isDark ? Colors.white : Colors.black),
               onChanged: (val) =>
                   ref.read(hymnSearchProvider.notifier).state = val,

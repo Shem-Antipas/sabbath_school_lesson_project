@@ -11,6 +11,7 @@ class EgwApiService {
   // 🌐 2. ENDPOINTS
   static const String _authUrl = "https://cpanel.egwwritings.org/connect/token";
   static const String _baseUrl = "https://a.egwwritings.org";
+  static const String _authScope = 'writings search';
 
   // 📚 3. ALLOWLIST (The only books we want to see)
   static const List<String> _libraryBookCodes = [
@@ -143,6 +144,59 @@ class EgwApiService {
     } catch (e) {
       print("❌ Network Error: $e");
       return [];
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> searchLibrary({
+    required String query,
+    String language = 'en',
+    int limit = 30,
+  }) async {
+    final searchQuery = query.trim();
+    if (searchQuery.isEmpty) return <Map<String, dynamic>>[];
+
+    try {
+      final token = await _getAccessToken();
+      final uri = Uri.parse('$_baseUrl/search/').replace(
+        queryParameters: {
+          'query': searchQuery,
+          'type': 'basic',
+          'lang': language,
+          'limit': limit.clamp(1, 100).toString(),
+          'snippet': 'long',
+          'offset': '0',
+          'order': 'seq',
+        },
+      );
+
+      final response = await http
+          .get(
+            uri,
+            headers: {
+              'Authorization': 'Bearer $token',
+              'Accept': 'application/json',
+            },
+          )
+          .timeout(const Duration(seconds: 12));
+
+      if (response.statusCode != 200) {
+        debugPrint('❌ EGW search failed: ${response.statusCode}');
+        return <Map<String, dynamic>>[];
+      }
+
+      final decoded = jsonDecode(response.body);
+      final dynamic rawResults = decoded is Map
+          ? (decoded['results'] ?? decoded['rows'])
+          : decoded;
+      if (rawResults is! List) return <Map<String, dynamic>>[];
+
+      return rawResults
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList();
+    } catch (e) {
+      debugPrint('❌ EGW online search error: $e');
+      return <Map<String, dynamic>>[];
     }
   }
 
@@ -288,7 +342,7 @@ class EgwApiService {
             'grant_type': 'client_credentials',
             'client_id': _clientId,
             'client_secret': _clientSecret,
-            'scope': 'writings',
+            'scope': _authScope,
           },
         )
         .timeout(const Duration(seconds: 25));

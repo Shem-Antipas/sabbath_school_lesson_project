@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../theme/app_theme.dart';
+
 enum ModernFeedbackType { success, warning, error, info }
 
 Color _modernAccentFor(
@@ -16,7 +18,9 @@ Color _modernAccentFor(
     case ModernFeedbackType.error:
       return isDark ? const Color(0xFFFF8E8E) : const Color(0xFFC93434);
     case ModernFeedbackType.info:
-      return isDark ? const Color(0xFF72D0FF) : theme.colorScheme.primary;
+      return isDark
+          ? AppTokens.interactiveBlue(theme.brightness)
+          : theme.colorScheme.primary;
   }
 }
 
@@ -231,7 +235,9 @@ class ConnectionErrorCard extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
     final cardColor = isDark ? const Color(0xFF151922) : Colors.white;
-    final accent = isDark ? const Color(0xFF72D0FF) : colorScheme.primary;
+    final accent = isDark
+        ? AppTokens.interactiveBlue(theme.brightness)
+        : colorScheme.primary;
 
     return Center(
       child: Container(
@@ -354,7 +360,9 @@ Future<T?> showModernConnectionDialog<T>({
       final theme = Theme.of(dialogContext);
       final colorScheme = theme.colorScheme;
       final isDark = theme.brightness == Brightness.dark;
-      final accent = isDark ? const Color(0xFF72D0FF) : colorScheme.primary;
+      final accent = isDark
+          ? AppTokens.interactiveBlue(theme.brightness)
+          : colorScheme.primary;
 
       return Dialog(
         insetPadding: const EdgeInsets.symmetric(horizontal: 26),

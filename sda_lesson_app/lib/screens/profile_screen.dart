@@ -441,7 +441,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     ? Icons.verified_rounded
                                     : Icons.error_outline_rounded,
                                 color: user.emailVerified
-                                    ? Colors.blueAccent
+                                    ? AppTokens.interactiveBlue(
+                                        Theme.of(context).brightness,
+                                      )
                                     : Colors.orange,
                               ),
                               IconButton(

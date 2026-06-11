@@ -37,9 +37,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final backgroundColor = Theme.of(context).scaffoldBackgroundColor;
     final appBarColor =
         Theme.of(context).appBarTheme.backgroundColor ?? AppTokens.brandBlue;
-    final activeLangColor = isDark
-        ? Colors.lightBlueAccent
-        : Theme.of(context).colorScheme.primary;
+    final activeLangColor = AppTokens.interactiveBlue(
+      Theme.of(context).brightness,
+    );
     final popupBgColor = isDark ? const Color(0xFF1F1F1F) : Colors.white;
 
     return Scaffold(

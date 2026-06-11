@@ -14,12 +14,15 @@ import '../widgets/vertical_reading_progress_bar.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/skeleton_loader.dart';
 import '../theme/app_theme.dart';
+import '../utils/highlight_theme.dart';
+import '../utils/search_highlight_helper.dart';
 
 class BibleReaderScreen extends ConsumerStatefulWidget {
   final String chapterId;
   final String reference;
   final int? targetVerse;
   final BibleVersion version;
+  final String? searchQuery;
 
   const BibleReaderScreen({
     super.key,
@@ -27,6 +30,7 @@ class BibleReaderScreen extends ConsumerStatefulWidget {
     required this.reference,
     this.targetVerse,
     this.version = BibleVersion.nkjv,
+    this.searchQuery,
   });
 
   @override
@@ -159,6 +163,48 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
     final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
     final hours = duration.inHours;
     return hours > 0 ? '$hours:$minutes:$seconds' : '$minutes:$seconds';
+  }
+
+  List<InlineSpan> _buildSearchHighlightedVerseSpans(
+    String text,
+    TextStyle baseStyle,
+    bool isDark,
+  ) {
+    final query = widget.searchQuery?.trim() ?? '';
+    final ranges = SearchHighlightHelper.ranges(text, query);
+    if (ranges.isEmpty) {
+      return [TextSpan(text: text, style: baseStyle)];
+    }
+
+    final searchStyle = AppHighlightTheme.search(
+      isDark ? Brightness.dark : Brightness.light,
+    );
+    final spans = <InlineSpan>[];
+    var cursor = 0;
+
+    for (final range in ranges) {
+      if (range.start > cursor) {
+        spans.add(
+          TextSpan(text: text.substring(cursor, range.start), style: baseStyle),
+        );
+      }
+      spans.add(
+        TextSpan(
+          text: text.substring(range.start, range.end),
+          style: baseStyle.copyWith(
+            backgroundColor: searchStyle.background,
+            color: searchStyle.foreground,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+      );
+      cursor = range.end;
+    }
+
+    if (cursor < text.length) {
+      spans.add(TextSpan(text: text.substring(cursor), style: baseStyle));
+    }
+    return spans;
   }
 
   // ✅ CLEAN HTML/TEXT FOR TTS
@@ -780,14 +826,14 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final backgroundColor = isDark ? const Color(0xFF121212) : Colors.white;
     final textColor = isDark ? Colors.white : Colors.black;
-    final verseNumberColor = isDark
-        ? const Color(0xFF86D3FF)
-        : AppTokens.brandBlue;
+    final verseNumberColor = AppTokens.interactiveBlue(
+      Theme.of(context).brightness,
+    );
     final selectionColor = isDark
         ? Colors.orange.withValues(alpha: 0.3)
         : const Color(0xFFFFE0B2);
     final targetVerseColor = isDark
-        ? Colors.lightBlue.withValues(alpha: 0.18)
+        ? AppTokens.darkAccentBlue.withValues(alpha: 0.16)
         : Colors.lightBlue.withValues(alpha: 0.22);
     final bool hasSelection = _selectedIndices.isNotEmpty;
 
@@ -961,9 +1007,18 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
                   final isPersistedHighlighted = _persistedHighlights.contains(
                     index,
                   );
-                  final highlightColor = isDark
-                      ? Colors.amber.withValues(alpha: 0.15)
-                      : Colors.amber.withValues(alpha: 0.2);
+                  final persistedHighlightStyle =
+                      AppHighlightTheme.savedTextHighlight(
+                        AppHighlightTheme.yellowSwatch,
+                        isDark ? Brightness.dark : Brightness.light,
+                      );
+                  final highlightColor = persistedHighlightStyle.background;
+                  final highlightedTextColor = isPersistedHighlighted
+                      ? persistedHighlightStyle.foreground
+                      : textColor;
+                  final highlightedVerseNumberColor = isPersistedHighlighted
+                      ? persistedHighlightStyle.foreground
+                      : verseNumberColor;
                   final bgColor = isSelected
                       ? selectionColor
                       : (isTarget
@@ -975,12 +1030,23 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
                       ? Border.all(color: Colors.orange, width: 1.5)
                       : (isTarget
                             ? Border.all(
-                                color: Colors.lightBlue.withValues(alpha: 0.5),
+                                color: AppTokens.interactiveBlueBorder(
+                                  Theme.of(context).brightness,
+                                ),
                                 width: 1,
                               )
                             : (isPersistedHighlighted
-                                  ? Border.all(color: Colors.amber, width: 1)
+                                  ? Border.all(
+                                      color: persistedHighlightStyle.border,
+                                      width: 1.2,
+                                    )
                                   : null));
+                  final verseTextStyle = TextStyle(
+                    fontSize: _fontSize,
+                    color: highlightedTextColor,
+                    height: 1.45,
+                    fontFamily: "Serif",
+                  );
 
                   return GestureDetector(
                     key: ValueKey('bible-verse-$verseNum'),
@@ -1007,12 +1073,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
                       ),
                       child: RichText(
                         text: TextSpan(
-                          style: TextStyle(
-                            fontSize: _fontSize,
-                            color: textColor,
-                            height: 1.45,
-                            fontFamily: "Serif",
-                          ),
+                          style: verseTextStyle,
                           children: [
                             WidgetSpan(
                               child: Transform.translate(
@@ -1021,13 +1082,17 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
                                   "$verseNum ",
                                   style: TextStyle(
                                     fontSize: _fontSize * 0.6,
-                                    color: verseNumberColor,
+                                    color: highlightedVerseNumberColor,
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
                               ),
                             ),
-                            TextSpan(text: verseText),
+                            ..._buildSearchHighlightedVerseSpans(
+                              verseText,
+                              verseTextStyle,
+                              isDark,
+                            ),
                           ],
                         ),
                       ),
@@ -1136,7 +1201,7 @@ class FullScreenBiblePlayer extends StatelessWidget {
                     colors: [
                       AppTokens.brandBlue,
                       isDark
-                          ? const Color(0xFF69D2FF)
+                          ? AppTokens.darkAccentBlueStrong
                           : const Color(0xFF4F8FD9),
                     ],
                   ),

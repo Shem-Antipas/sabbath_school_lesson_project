@@ -9,6 +9,7 @@ import '../screens/egw_book_detail_screen.dart';
 import '../services/bible_api_service.dart';
 import '../services/bible_notes_service.dart';
 import '../services/resource_link_resolver.dart';
+import '../theme/app_theme.dart';
 import '../utils/bible_reference_parser.dart';
 import 'skeleton_loader.dart';
 
@@ -707,9 +708,7 @@ class _LinkedBibleTextState extends State<LinkedBibleText> {
 
     final colorScheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final linkColor = isDark
-        ? const Color(0xFF9DCAFF)
-        : const Color(0xFF075EAD);
+    final linkColor = AppTokens.interactiveBlue(Theme.of(context).brightness);
     final baseStyle = Theme.of(context).textTheme.bodyMedium?.copyWith(
       height: 1.75,
       fontSize: 16,
@@ -1018,7 +1017,7 @@ class _BibleReferencePreviewSheetState
                                   Icons.check_circle,
                                   size: 18,
                                   color: widget.isDark
-                                      ? Colors.lightBlueAccent
+                                      ? AppTokens.darkAccentBlue
                                       : const Color(0xFF7D2D3B),
                                 ),
                             ],
@@ -1109,7 +1108,7 @@ class _BibleReferencePreviewSheetState
                           label: const Text("READ FULL CHAPTER"),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: widget.isDark
-                                ? Colors.blueGrey[800]
+                                ? AppTokens.darkAccentBlueSurface
                                 : const Color(0xFFF5F5F5),
                             foregroundColor: widget.isDark
                                 ? Colors.white

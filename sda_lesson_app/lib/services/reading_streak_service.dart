@@ -91,6 +91,22 @@ class ReadingStreakSnapshot {
   });
 }
 
+class ReadingStreakWeekSummary {
+  final DateTime start;
+  final DateTime end;
+  final int readDays;
+  final int resourceCount;
+  final List<ReadingStreakDay> days;
+
+  const ReadingStreakWeekSummary({
+    required this.start,
+    required this.end,
+    required this.readDays,
+    required this.resourceCount,
+    required this.days,
+  });
+}
+
 class ReadingStreakService {
   static const String _boxName = 'reading_streaks';
   static const String _datesKey = 'read_dates';
@@ -159,7 +175,8 @@ class ReadingStreakService {
 
   static Future<ReadingStreakSnapshot> getSnapshot({DateTime? now}) async {
     final box = await Hive.openBox(_boxName);
-    final dates = _readDateSet(box);
+    final entries = _readEntries(box);
+    final dates = _readDateSet(box)..addAll(_dateKeysFromEntries(entries));
     final today = _dateOnly(now ?? DateTime.now());
     final weekStart = _weekStart(today);
     final week = List<ReadingStreakDay>.generate(7, (index) {
@@ -184,11 +201,73 @@ class ReadingStreakService {
   static Future<List<ReadingStreakEntry>> entriesForDay(DateTime date) async {
     final box = await Hive.openBox(_boxName);
     final dateKey = _dayKey(date);
+    final dates = _readDateSet(box);
     final entries = _readEntries(
       box,
-    ).where((entry) => entry.dateKey == dateKey).toList();
+    ).where((entry) => _entryMatchesDate(entry, dateKey)).toList();
+    entries.sort((a, b) => b.lastReadAt.compareTo(a.lastReadAt));
+    if (entries.isEmpty && dates.contains(dateKey)) {
+      return [_legacyDateMarkerEntry(date)];
+    }
+    return entries;
+  }
+
+  static Future<List<ReadingStreakEntry>> entriesForWeek(
+    DateTime weekStart,
+  ) async {
+    final box = await Hive.openBox(_boxName);
+    final start = _weekStart(_dateOnly(weekStart));
+    final weekKeys = List<String>.generate(
+      7,
+      (index) => _dayKey(start.add(Duration(days: index))),
+    ).toSet();
+    final entries = _readEntries(
+      box,
+    ).where((entry) => _entryMatchesAnyDate(entry, weekKeys)).toList();
     entries.sort((a, b) => b.lastReadAt.compareTo(a.lastReadAt));
     return entries;
+  }
+
+  static Future<List<ReadingStreakWeekSummary>> weekSummaries({
+    DateTime? now,
+    int weeks = 12,
+  }) async {
+    final box = await Hive.openBox(_boxName);
+    final entries = _readEntries(box);
+    final dates = _readDateSet(box)..addAll(_dateKeysFromEntries(entries));
+    final today = _dateOnly(now ?? DateTime.now());
+    final currentWeekStart = _weekStart(today);
+    final count = weeks.clamp(1, 54).toInt();
+
+    return List<ReadingStreakWeekSummary>.generate(count, (weekIndex) {
+      final start = currentWeekStart.subtract(Duration(days: weekIndex * 7));
+      final weekKeys = <String>{};
+      final days = List<ReadingStreakDay>.generate(7, (dayIndex) {
+        final date = start.add(Duration(days: dayIndex));
+        final key = _dayKey(date);
+        weekKeys.add(key);
+        return ReadingStreakDay(
+          date: date,
+          label: _labelFormat.format(date),
+          isRead: dates.contains(key),
+          isToday: _dayKey(date) == _dayKey(today),
+        );
+      });
+
+      return ReadingStreakWeekSummary(
+        start: start,
+        end: start.add(const Duration(days: 6)),
+        readDays: days.where((day) => day.isRead).length,
+        resourceCount: entries
+            .where((entry) => _entryMatchesAnyDate(entry, weekKeys))
+            .length,
+        days: days,
+      );
+    });
+  }
+
+  static DateTime weekStartFor(DateTime date) {
+    return _weekStart(_dateOnly(date));
   }
 
   static Future<void> _upsertEntry(
@@ -270,6 +349,44 @@ class ReadingStreakService {
     return sorted.sublist(sorted.length - 370);
   }
 
+  static Set<String> _dateKeysFromEntries(List<ReadingStreakEntry> entries) {
+    return entries
+        .where((entry) => entry.lastReadAt.millisecondsSinceEpoch > 0)
+        .map((entry) => _dayKey(entry.lastReadAt))
+        .toSet();
+  }
+
+  static bool _entryMatchesDate(ReadingStreakEntry entry, String dateKey) {
+    if (entry.dateKey == dateKey) return true;
+    if (entry.lastReadAt.millisecondsSinceEpoch <= 0) return false;
+    return _dayKey(entry.lastReadAt) == dateKey;
+  }
+
+  static bool _entryMatchesAnyDate(
+    ReadingStreakEntry entry,
+    Set<String> dateKeys,
+  ) {
+    if (dateKeys.contains(entry.dateKey)) return true;
+    if (entry.lastReadAt.millisecondsSinceEpoch <= 0) return false;
+    return dateKeys.contains(_dayKey(entry.lastReadAt));
+  }
+
+  static ReadingStreakEntry _legacyDateMarkerEntry(DateTime date) {
+    final dateKey = _dayKey(date);
+    return ReadingStreakEntry(
+      id: '$dateKey|study_session|legacy',
+      dateKey: dateKey,
+      source: 'study_session',
+      resourceId: dateKey,
+      title: 'Study session',
+      subtitle:
+          'This day was recorded before resource-level streak details were available.',
+      coverImage: '',
+      lastReadAt: _dateOnly(date),
+      payload: const <String, dynamic>{},
+    );
+  }
+
   static int _currentStreak(Set<String> dates, DateTime today) {
     if (dates.isEmpty) return 0;
     var cursor = today;
@@ -290,8 +407,7 @@ class ReadingStreakService {
   }
 
   static DateTime _weekStart(DateTime today) {
-    final daysSinceSaturday = (today.weekday + 1) % 7;
-    return today.subtract(Duration(days: daysSinceSaturday));
+    return today.subtract(Duration(days: today.weekday % 7));
   }
 
   static String _dayKey(DateTime value) {

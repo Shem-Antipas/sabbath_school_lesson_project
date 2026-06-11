@@ -16,7 +16,10 @@ import '../services/highlight_sync_service.dart';
 import '../services/reading_streak_service.dart';
 import '../services/resource_link_resolver.dart';
 import '../services/tts_voice_service.dart';
+import '../theme/app_theme.dart';
 import '../utils/bible_reference_parser.dart';
+import '../utils/highlight_theme.dart';
+import '../utils/search_highlight_helper.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/connection_error_card.dart';
 import '../widgets/skeleton_loader.dart';
@@ -101,6 +104,7 @@ class RangeStyle {
 class EGWBookDetailScreen extends StatefulWidget {
   final BookMeta bookMeta;
   final int initialChapterIndex; // 0-based index from TOC list
+  final int? initialChapterId;
   final String? searchQuery;
   final int initialIndex; // Scroll Item index (for search jumps)
 
@@ -108,6 +112,7 @@ class EGWBookDetailScreen extends StatefulWidget {
     super.key,
     required this.bookMeta,
     this.initialChapterIndex = 0,
+    this.initialChapterId,
     this.searchQuery,
     this.initialIndex = 0,
   });
@@ -230,8 +235,12 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
         );
       }
       _localChapters = tempChapters;
+      final hasInitialSearchQuery =
+          widget.searchQuery?.trim().isNotEmpty ?? false;
 
-      if (widget.initialChapterIndex == 0 && widget.initialIndex == 0) {
+      if (widget.initialChapterIndex == 0 &&
+          widget.initialIndex == 0 &&
+          !hasInitialSearchQuery) {
         final prefs = await SharedPreferences.getInstance();
         _currentChapterIndex =
             prefs.getInt('last_read_chapter_${widget.bookMeta.id}') ?? 0;
@@ -239,10 +248,10 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
 
       await _loadChapterIntoView(
         _currentChapterIndex,
-        resetScroll: widget.initialIndex == 0,
+        resetScroll: widget.initialIndex == 0 || hasInitialSearchQuery,
       );
 
-      if (widget.initialIndex > 0) {
+      if (widget.initialIndex > 0 && !hasInitialSearchQuery) {
         WidgetsBinding.instance.addPostFrameCallback(
           (_) => _scrollToIndex(widget.initialIndex),
         );
@@ -285,16 +294,29 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       }
 
       if (mounted) {
+        final requestedChapterId = widget.initialChapterId;
+        if (requestedChapterId != null && requestedChapterId > 0) {
+          final requestedIndex = _findApiTocIndexByChapterId(
+            toc,
+            requestedChapterId,
+          );
+          if (requestedIndex >= 0) {
+            _currentChapterIndex = requestedIndex;
+          }
+        }
+
         setState(() {
           _apiToc = toc;
         });
       }
+      final hasInitialSearchQuery =
+          widget.searchQuery?.trim().isNotEmpty ?? false;
       await _loadChapterIntoView(
         _currentChapterIndex,
-        resetScroll: widget.initialIndex == 0,
+        resetScroll: widget.initialIndex == 0 || hasInitialSearchQuery,
       );
 
-      if (widget.initialIndex > 0) {
+      if (widget.initialIndex > 0 && !hasInitialSearchQuery) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           _scrollToIndex(widget.initialIndex);
         });
@@ -368,6 +390,25 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       apiChapterNum = int.tryParse(row['puborder'].toString()) ?? apiChapterNum;
     }
     return apiChapterNum;
+  }
+
+  int _findApiTocIndexByChapterId(List<dynamic> toc, int chapterId) {
+    var bestIndex = -1;
+    var bestChapterId = 0;
+    for (var i = 0; i < toc.length; i++) {
+      final row = toc[i];
+      if (row is! Map) continue;
+      final resolved = _extractApiChapterNumberFromTocRow(
+        Map<String, dynamic>.from(row),
+        i + 1,
+      );
+      if (resolved == chapterId) return i;
+      if (resolved > 0 && resolved <= chapterId && resolved > bestChapterId) {
+        bestChapterId = resolved;
+        bestIndex = i;
+      }
+    }
+    return bestIndex;
   }
 
   Future<String> _fetchApiChapterContentWithRetry(
@@ -686,6 +727,10 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     final normalizedQuery = _normalizeForSearch(query);
     if (normalizedQuery.isEmpty) return -1;
 
+    var bestIndex = -1;
+    var bestScore = 0;
+    final keywords = SearchHighlightHelper.keywords(normalizedQuery);
+
     for (int i = 0; i < _currentViewItems.length; i++) {
       final item = _currentViewItems[i];
       if (item.type == ItemType.navigation) continue;
@@ -693,15 +738,28 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       if (text.contains(normalizedQuery)) {
         return i;
       }
+
+      if (keywords.isEmpty) continue;
+      final score = keywords.where((keyword) => text.contains(keyword)).length;
+      if (score == keywords.length) {
+        return i;
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        bestIndex = i;
+      }
     }
-    return -1;
+    return bestScore > 0 ? bestIndex : -1;
   }
 
   void _tryJumpToInitialSearchResult(int chapterIndex) {
     if (_didInitialSearchJump) return;
     final query = widget.searchQuery?.trim() ?? '';
     if (query.isEmpty) return;
-    if (chapterIndex != widget.initialChapterIndex) return;
+    if (widget.initialChapterId == null &&
+        chapterIndex != widget.initialChapterIndex) {
+      return;
+    }
 
     int targetIndex = _findItemIndexForQuery(query);
     if (targetIndex < 0) {
@@ -1650,8 +1708,8 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
                 ),
                 _buildColorButton(
                   index,
-                  "0xFFFFF59D",
-                  Colors.yellow.shade200,
+                  AppHighlightTheme.yellowStorageHex,
+                  AppHighlightTheme.yellowSwatch,
                   editableTextState,
                 ),
                 _buildColorButton(
@@ -1668,8 +1726,8 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
                 ),
                 _buildColorButton(
                   index,
-                  "0xFF64B5F6",
-                  Colors.blue.shade300,
+                  AppHighlightTheme.blueStorageHex,
+                  AppHighlightTheme.blueSwatch,
                   editableTextState,
                 ),
                 _buildColorButton(
@@ -1785,7 +1843,7 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     final Color textColor = isHeader
         ? (isDark ? Colors.white : _appBlue)
         : (Theme.of(context).textTheme.bodyMedium?.color ?? Colors.black87);
-    final Color citationColor = isDark ? Colors.lightBlueAccent : _appBlue;
+    final Color citationColor = isDark ? AppTokens.darkAccentBlue : _appBlue;
     final TextStyle baseStyle = isHeader
         ? TextStyle(
             fontSize: _fontSize + 6,
@@ -1879,26 +1937,25 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     for (var h in myHighlights) {
       int safeStart = h.startOffset.clamp(0, text.length);
       int safeEnd = h.endOffset.clamp(0, text.length);
+      final highlightStyle = AppHighlightTheme.savedTextHighlight(
+        Color(int.parse(h.colorHex)),
+        isDark ? Brightness.dark : Brightness.light,
+      );
       for (int i = safeStart; i < safeEnd; i++) {
-        charStyles[i]['bgColor'] = Color(int.parse(h.colorHex));
+        charStyles[i]['bgColor'] = highlightStyle.background;
+        charStyles[i]['textColor'] = highlightStyle.foreground;
       }
     }
     if (query != null && query.isNotEmpty) {
-      String lowerText = text.toLowerCase();
-      String lowerQuery = query.toLowerCase();
-      int matchIndex = lowerText.indexOf(lowerQuery);
-      while (matchIndex != -1) {
-        for (
-          int i = matchIndex;
-          i < matchIndex + lowerQuery.length && i < text.length;
-          i++
-        ) {
-          charStyles[i]['bgColor'] = Colors.yellow;
+      final searchStyle = AppHighlightTheme.search(
+        isDark ? Brightness.dark : Brightness.light,
+      );
+      final ranges = SearchHighlightHelper.ranges(text, query);
+      for (final range in ranges) {
+        for (int i = range.start; i < range.end && i < text.length; i++) {
+          charStyles[i]['bgColor'] = searchStyle.background;
+          charStyles[i]['textColor'] = searchStyle.foreground;
         }
-        matchIndex = lowerText.indexOf(
-          lowerQuery,
-          matchIndex + lowerQuery.length,
-        );
       }
     }
 

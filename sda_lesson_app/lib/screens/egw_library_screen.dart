@@ -55,6 +55,17 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
   final Map<String, double> _downloadProgress = {};
   Map<String, Map<String, dynamic>> _downloadManifests = {};
 
+  Set<String> get _offlineSearchableBookIds {
+    final ids = <String>{..._downloadedBooks};
+    for (final entry in _downloadManifests.entries) {
+      final downloadedCount = (entry.value['downloadedCount'] as num?) ?? 0;
+      if (downloadedCount > 0) {
+        ids.add(entry.key);
+      }
+    }
+    return ids;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -875,7 +886,10 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
               icon: const Icon(Icons.search),
               onPressed: () => showSearch(
                 context: context,
-                delegate: EGWSearchDelegate(_allBooks),
+                delegate: EGWSearchDelegate(
+                  _allBooks,
+                  offlineBookIds: _offlineSearchableBookIds,
+                ),
               ),
             ),
           ],
@@ -1145,8 +1159,11 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
 // --- SEARCH DELEGATE ---
 class EGWSearchDelegate extends SearchDelegate {
   final List<BookMeta> books;
+  final Set<String> offlineBookIds;
   final EgwApiService _apiService = EgwApiService();
-  EGWSearchDelegate(this.books);
+
+  EGWSearchDelegate(this.books, {Set<String>? offlineBookIds})
+    : offlineBookIds = offlineBookIds ?? const <String>{};
 
   @override
   List<Widget>? buildActions(BuildContext context) => [
@@ -1203,6 +1220,7 @@ class EGWSearchDelegate extends SearchDelegate {
                 .toString();
 
             final int chapterIdx = result['chapterIndex'];
+            final int? chapterId = result['chapterId'] as int?;
             final int localIdx = result['localIndex'];
 
             return ListTile(
@@ -1239,6 +1257,7 @@ class EGWSearchDelegate extends SearchDelegate {
                     builder: (context) => EGWBookDetailScreen(
                       bookMeta: book,
                       initialChapterIndex: chapterIdx,
+                      initialChapterId: chapterId,
                       initialIndex: localIdx,
                       searchQuery: query,
                     ),
@@ -1264,51 +1283,65 @@ class EGWSearchDelegate extends SearchDelegate {
       );
     }
 
-    final results = books.where((book) {
-      return book.title.toLowerCase().contains(query.toLowerCase());
-    }).toList();
+    return FutureBuilder<bool>(
+      future: _hasNetworkConnection(),
+      builder: (context, snapshot) {
+        final online = snapshot.data ?? true;
+        final source = online
+            ? books
+            : books.where((book) => offlineBookIds.contains(book.id)).toList();
+        final results = source.where((book) {
+          return book.title.toLowerCase().contains(query.toLowerCase());
+        }).toList();
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (results.isNotEmpty) ...[
-          const Padding(
-            padding: EdgeInsets.all(12.0),
-            child: Text("Books found:", style: TextStyle(color: Colors.grey)),
-          ),
-          Expanded(
-            child: ListView.builder(
-              itemCount: results.length,
-              itemBuilder: (context, index) {
-                final book = results[index];
-                return ListTile(
-                  leading: Image.asset(
-                    book.coverImage,
-                    width: 30,
-                    errorBuilder: (_, __, ___) => const Icon(Icons.book),
-                  ),
-                  title: Text(book.title),
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) =>
-                            EGWBookDetailScreen(bookMeta: book),
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (results.isNotEmpty) ...[
+              const Padding(
+                padding: EdgeInsets.all(12.0),
+                child: Text(
+                  "Books found:",
+                  style: TextStyle(color: Colors.grey),
+                ),
+              ),
+              Expanded(
+                child: ListView.builder(
+                  itemCount: results.length,
+                  itemBuilder: (context, index) {
+                    final book = results[index];
+                    return ListTile(
+                      leading: Image.asset(
+                        book.coverImage,
+                        width: 30,
+                        errorBuilder: (_, __, ___) => const Icon(Icons.book),
                       ),
+                      title: Text(book.title),
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) =>
+                                EGWBookDetailScreen(bookMeta: book),
+                          ),
+                        );
+                      },
                     );
                   },
-                );
-              },
-            ),
-          ),
-        ] else
-          const AppEmptyState(
-            icon: Icons.find_in_page_outlined,
-            title: "No Title Match",
-            subtitle: "Press enter to search chapter keywords across books.",
-            compact: true,
-          ),
-      ],
+                ),
+              ),
+            ] else
+              AppEmptyState(
+                icon: Icons.find_in_page_outlined,
+                title: "No Title Match",
+                subtitle: online
+                    ? "Press enter to search chapter keywords across books."
+                    : "Offline search only includes downloaded EGW books.",
+                compact: true,
+              ),
+          ],
+        );
+      },
     );
   }
 
@@ -1350,8 +1383,9 @@ class EGWSearchDelegate extends SearchDelegate {
     BookMeta book,
     String rawQuery,
     int chapterIndex,
-    String matchedIn,
-  ) {
+    String matchedIn, {
+    int? chapterId,
+  }) {
     final int matchCount = _countMatches(text, rawQuery);
     if (matchCount <= 0) return;
 
@@ -1366,10 +1400,92 @@ class EGWSearchDelegate extends SearchDelegate {
       'chapterTitle': chapterTitle,
       'snippet': snippet,
       'chapterIndex': chapterIndex,
+      if (chapterId != null) 'chapterId': chapterId,
       'localIndex': localIndex,
       'matchCount': matchCount,
       'matchedIn': matchedIn,
     });
+  }
+
+  Future<List<Map<String, dynamic>>> _searchOnlineBooks(String rawQuery) async {
+    final rawResults = await _apiService.searchLibrary(query: rawQuery);
+    if (rawResults.isEmpty) return <Map<String, dynamic>>[];
+
+    final searchResults = <Map<String, dynamic>>[];
+    for (final raw in rawResults) {
+      final book = _bookForOnlineSearchResult(raw);
+      if (book == null) continue;
+
+      final snippet = _stripSearchMarkup(
+        (raw['snippet'] ?? raw['content'] ?? '').toString(),
+      );
+      if (snippet.trim().isEmpty) continue;
+
+      final refcode = (raw['refcode_short'] ?? '').toString().trim();
+      final pubName = (raw['pub_name'] ?? book.title).toString().trim();
+      final chapterTitle = refcode.isNotEmpty ? refcode : pubName;
+      final chapterId = _extractChapterIdFromSearchResult(raw);
+      final matchedIn = refcode.isNotEmpty
+          ? 'Online Search • $refcode'
+          : 'Online Search';
+      final matchCount = _countMatches(snippet, rawQuery);
+
+      searchResults.add({
+        'book': book,
+        'chapterTitle': chapterTitle,
+        'snippet': snippet,
+        'chapterIndex': 0,
+        if (chapterId != null) 'chapterId': chapterId,
+        'localIndex': 0,
+        'matchCount': matchCount <= 0 ? 1 : matchCount,
+        'matchedIn': matchedIn,
+      });
+    }
+
+    return searchResults;
+  }
+
+  BookMeta? _bookForOnlineSearchResult(Map<String, dynamic> raw) {
+    final pubCode = (raw['pub_code'] ?? '').toString().toUpperCase().trim();
+    final pubName = _normalizeSearchText((raw['pub_name'] ?? '').toString());
+    final paraId = (raw['para_id'] ?? '').toString();
+    final paraBookId = paraId.contains('.') ? paraId.split('.').first : '';
+
+    for (final book in books) {
+      if (paraBookId.isNotEmpty && book.id == paraBookId) return book;
+      if (pubCode.isNotEmpty &&
+          book.tags.any((tag) => tag.toUpperCase() == pubCode)) {
+        return book;
+      }
+      if (pubName.isNotEmpty && _normalizeSearchText(book.title) == pubName) {
+        return book;
+      }
+    }
+    return null;
+  }
+
+  int? _extractChapterIdFromSearchResult(Map<String, dynamic> raw) {
+    final paraId = (raw['para_id'] ?? '').toString();
+    if (paraId.contains('.')) {
+      return int.tryParse(paraId.split('.').last);
+    }
+    if (paraId.isNotEmpty) return int.tryParse(paraId);
+    for (final key in const ['chapter_id', 'chapter', 'id', 'puborder']) {
+      final value = raw[key];
+      if (value == null) continue;
+      final parsed = int.tryParse(value.toString());
+      if (parsed != null && parsed > 0) return parsed;
+    }
+    return null;
+  }
+
+  String _stripSearchMarkup(String value) {
+    return value
+        .replaceAll(RegExp(r'</?mark>', caseSensitive: false), '')
+        .replaceAll(RegExp(r'<[^>]*>'), '')
+        .replaceAll('&nbsp;', ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
   }
 
   String _normalizeSearchText(String input) {
@@ -1534,8 +1650,9 @@ class EGWSearchDelegate extends SearchDelegate {
 
   Future<List<Map<String, dynamic>>> _loadBookTocFromCacheOrApi(
     Box cacheBox,
-    BookMeta book,
-  ) async {
+    BookMeta book, {
+    bool allowNetwork = true,
+  }) async {
     final String tocKey = 'egw_toc_list_${book.id}';
     List<dynamic> toc = <dynamic>[];
     final dynamic cached = cacheBox.get(tocKey);
@@ -1546,7 +1663,7 @@ class EGWSearchDelegate extends SearchDelegate {
       toc = cached;
     }
 
-    if (toc.isEmpty) {
+    if (toc.isEmpty && allowNetwork) {
       try {
         toc = await _apiService
             .fetchTableOfContents(book.id)
@@ -1586,9 +1703,12 @@ class EGWSearchDelegate extends SearchDelegate {
 
     List<Map<String, dynamic>> searchResults = <Map<String, dynamic>>[];
     final bool online = await _hasNetworkConnection();
+    final titleSource = online
+        ? books
+        : books.where((book) => offlineBookIds.contains(book.id)).toList();
 
     // 1. First, add Title Matches
-    for (var book in books) {
+    for (var book in titleSource) {
       if (_normalizeSearchText(book.title).contains(normalizedQuery)) {
         _addResult(
           searchResults,
@@ -1603,13 +1723,25 @@ class EGWSearchDelegate extends SearchDelegate {
       }
     }
 
-    final Box cacheBox = await Hive.openBox('devotionals_cache');
+    if (online) {
+      final onlineResults = await _searchOnlineBooks(rawQuery);
+      searchResults.addAll(onlineResults);
+      return _mergeResultsByChapter(searchResults);
+    }
 
-    // 2. Deep search stays local-first so results remain fast and useful offline.
-    for (var book in books) {
+    final Box cacheBox = await Hive.openBox('devotionals_cache');
+    final offlineBooks = books.where((book) {
+      return book.filePath.isNotEmpty || offlineBookIds.contains(book.id);
+    }).toList();
+
+    // 2. Deep search is cache-only when offline.
+    for (var book in offlineBooks) {
       try {
-        final bool hasOfflineData = await _hasOfflineDataForBook(book.id);
-        if (!hasOfflineData && !online) {
+        final bool hasOfflineData =
+            book.filePath.isNotEmpty ||
+            offlineBookIds.contains(book.id) ||
+            await _hasOfflineDataForBook(book.id);
+        if (!hasOfflineData) {
           continue;
         }
 
@@ -1619,7 +1751,11 @@ class EGWSearchDelegate extends SearchDelegate {
           final Map<String, dynamic> data = json.decode(response);
           chapters = (data['chapters'] as List?) ?? <dynamic>[];
         } else {
-          chapters = await _loadBookTocFromCacheOrApi(cacheBox, book);
+          chapters = await _loadBookTocFromCacheOrApi(
+            cacheBox,
+            book,
+            allowNetwork: false,
+          );
         }
 
         for (int i = 0; i < chapters.length; i++) {
@@ -1659,21 +1795,6 @@ class EGWSearchDelegate extends SearchDelegate {
             final dynamic cachedChapter = cacheBox.get(cacheKey);
             if (cachedChapter is Map) {
               rawContent = (cachedChapter['content'] ?? '').toString();
-            }
-            if (rawContent.trim().isEmpty && hasOfflineData) {
-              try {
-                rawContent = await _apiService
-                    .fetchChapterContent(book.id, chapterId)
-                    .timeout(const Duration(seconds: 10));
-                if (rawContent.trim().isNotEmpty) {
-                  await cacheBox.put(cacheKey, {
-                    'title': title,
-                    'content': rawContent,
-                  });
-                }
-              } catch (_) {
-                continue;
-              }
             }
             if (rawContent.trim().isEmpty) continue;
           }

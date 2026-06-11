@@ -12,15 +12,11 @@ import '../services/notification_service.dart';
 import '../theme/app_theme.dart';
 
 Color _settingsAccentColor(BuildContext context) {
-  return Theme.of(context).brightness == Brightness.dark
-      ? const Color(0xFF62B7FF)
-      : AppTokens.brandBlue;
+  return AppTokens.interactiveBlue(Theme.of(context).brightness);
 }
 
 Color _settingsSelectedColor(BuildContext context) {
-  return Theme.of(context).brightness == Brightness.dark
-      ? const Color(0xFF0E5DB8)
-      : AppTokens.brandBlue;
+  return AppTokens.interactiveBlueStrong(Theme.of(context).brightness);
 }
 
 class SettingsScreen extends ConsumerWidget {
@@ -594,8 +590,8 @@ class _SettingsHero extends StatelessWidget {
           colors: isDarkMode
               ? [
                   const Color(0xFF07111F),
-                  const Color(0xFF0B2D66),
-                  const Color(0xFF0E5DB8),
+                  AppTokens.darkAccentBlueSurface,
+                  AppTokens.darkAccentBlueStrong,
                 ]
               : [AppTokens.brandBlue, AppTokens.accentCyan],
           begin: Alignment.topLeft,
@@ -604,9 +600,9 @@ class _SettingsHero extends StatelessWidget {
         borderRadius: BorderRadius.circular(30),
         boxShadow: [
           BoxShadow(
-            color: AppTokens.brandBlue.withValues(
-              alpha: isDarkMode ? 0.32 : 0.18,
-            ),
+            color: AppTokens.interactiveBlueStrong(
+              Theme.of(context).brightness,
+            ).withValues(alpha: isDarkMode ? 0.32 : 0.18),
             blurRadius: 26,
             offset: const Offset(0, 14),
           ),

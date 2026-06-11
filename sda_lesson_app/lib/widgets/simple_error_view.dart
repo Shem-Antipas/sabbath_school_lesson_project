@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../theme/app_theme.dart';
+
 class SimpleErrorView extends StatelessWidget {
   final VoidCallback onRetry;
   final bool isCompact;
@@ -17,7 +19,9 @@ class SimpleErrorView extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
-    final accent = isDark ? const Color(0xFF72D0FF) : colorScheme.primary;
+    final accent = isDark
+        ? AppTokens.interactiveBlue(theme.brightness)
+        : colorScheme.primary;
 
     return Material(
       color: Colors.transparent,

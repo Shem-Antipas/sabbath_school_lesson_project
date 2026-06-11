@@ -53,7 +53,8 @@ class OriginalLessonLayoutScreen extends ConsumerWidget {
         body: const AppEmptyState(
           icon: Icons.picture_as_pdf_outlined,
           title: 'Original layout unavailable',
-          subtitle: 'We could not load the original lesson layout right now.',
+          subtitle:
+              'We could not load the original lesson resources right now.',
         ),
       ),
       data: (parentContent) {
@@ -181,7 +182,7 @@ class OriginalLessonLayoutScreen extends ConsumerWidget {
     if (hasTalking || resourceLinks['talkingPoints'] != null) {
       tabs.add(
         _OriginalLayoutTab(
-          title: 'Original Layout',
+          title: 'Talking Points',
           pdfUrl:
               resourceLinks['talkingPoints'] ??
               _fallbackTalkingPointsPdfUrl(parentLessonIndex),
@@ -241,7 +242,7 @@ class OriginalLessonLayoutScreen extends ConsumerWidget {
 
       return links;
     } catch (e) {
-      debugPrint('Adventech original-layout PDF lookup failed: $e');
+      debugPrint('Adventech talking-points PDF lookup failed: $e');
       return const <String, String>{};
     }
   }
@@ -384,14 +385,14 @@ class _OriginalLayoutTabView extends StatelessWidget {
   Widget build(BuildContext context) {
     final pdfUrl = tab.pdfUrl?.trim() ?? '';
     if (pdfUrl.isEmpty) {
-      return const Column(
+      return Column(
         children: [
           Expanded(
             child: AppEmptyState(
               icon: Icons.picture_as_pdf_outlined,
-              title: 'Original layout unavailable',
+              title: '${tab.title} unavailable',
               subtitle:
-                  'This weekly section does not expose an in-app scoped PDF yet.',
+                  'This weekly section does not expose an in-app PDF yet.',
             ),
           ),
         ],
@@ -412,13 +413,12 @@ class _OriginalLayoutTabView extends StatelessWidget {
     ).fromUrl(
       pdfUrl,
       placeholder: (progress) => Center(
-        child: Text('Loading original layout: ${progress.toStringAsFixed(0)}%'),
+        child: Text('Loading ${tab.title}: ${progress.toStringAsFixed(0)}%'),
       ),
       errorWidget: (_) => AppEmptyState(
         icon: Icons.picture_as_pdf_outlined,
         title: tab.title,
-        subtitle:
-            'The scoped original-layout PDF could not be rendered in-app.',
+        subtitle: 'The scoped PDF could not be rendered in-app.',
       ),
     );
   }
