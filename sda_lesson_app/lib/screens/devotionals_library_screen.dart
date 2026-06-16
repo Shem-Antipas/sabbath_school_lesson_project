@@ -1429,6 +1429,7 @@ class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
 // -----------------------------------------------------------------------------
 class MonthSelectionScreen extends StatelessWidget {
   final DevotionalBook book;
+  final String? searchQuery;
 
   final List<String> months = const [
     'January',
@@ -1445,7 +1446,7 @@ class MonthSelectionScreen extends StatelessWidget {
     'December',
   ];
 
-  const MonthSelectionScreen({super.key, required this.book});
+  const MonthSelectionScreen({super.key, required this.book, this.searchQuery});
 
   @override
   Widget build(BuildContext context) {
@@ -1490,6 +1491,7 @@ class MonthSelectionScreen extends StatelessWidget {
                     coverImagePath: book.imagePath,
                     monthIndex: index + 1,
                     monthName: months[index],
+                    searchQuery: searchQuery,
                   ),
                 ),
               );

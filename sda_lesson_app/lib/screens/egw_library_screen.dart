@@ -11,6 +11,7 @@ import '../services/highlight_sync_service.dart';
 import '../services/analytics_service.dart';
 import '../services/sync_service.dart';
 import '../utils/egw_cover_resolver.dart';
+import '../utils/search_highlight_helper.dart';
 import 'egw_book_detail_screen.dart';
 import 'egw_toc_screen.dart';
 import '../widgets/app_ui.dart';
@@ -1497,46 +1498,11 @@ class EGWSearchDelegate extends SearchDelegate {
   }
 
   int _matchStart(String text, String rawQuery) {
-    final normalizedText = _normalizeSearchText(text);
-    final normalizedQuery = _normalizeSearchText(rawQuery);
-    if (normalizedQuery.isEmpty) return 0;
-
-    // Flexible phrase matching for any number of words.
-    final tokens = normalizedQuery
-        .split(' ')
-        .where((t) => t.isNotEmpty)
-        .toList();
-    if (tokens.isNotEmpty) {
-      final pattern = tokens.map(RegExp.escape).join(r'\s+');
-      final m = RegExp(
-        pattern,
-        caseSensitive: false,
-      ).firstMatch(normalizedText);
-      if (m != null) {
-        return m.start.clamp(0, text.length);
-      }
-    }
-
-    final idx = normalizedText.indexOf(normalizedQuery);
-    return idx >= 0 ? idx.clamp(0, text.length) : 0;
+    return SearchHighlightHelper.firstRange(text, rawQuery)?.start ?? 0;
   }
 
   int _countMatches(String text, String rawQuery) {
-    final normalizedText = _normalizeSearchText(text);
-    final normalizedQuery = _normalizeSearchText(rawQuery);
-    if (normalizedText.isEmpty || normalizedQuery.isEmpty) return 0;
-
-    final tokens = normalizedQuery
-        .split(' ')
-        .where((t) => t.isNotEmpty)
-        .toList();
-    if (tokens.isEmpty) return 0;
-    final pattern = tokens.map(RegExp.escape).join(r'\s+');
-    final matches = RegExp(
-      pattern,
-      caseSensitive: false,
-    ).allMatches(normalizedText);
-    return matches.length;
+    return SearchHighlightHelper.countMatches(text, rawQuery);
   }
 
   List<Map<String, dynamic>> _mergeResultsByChapter(
@@ -1709,7 +1675,7 @@ class EGWSearchDelegate extends SearchDelegate {
 
     // 1. First, add Title Matches
     for (var book in titleSource) {
-      if (_normalizeSearchText(book.title).contains(normalizedQuery)) {
+      if (_countMatches(book.title, rawQuery) > 0) {
         _addResult(
           searchResults,
           book.title,
@@ -1769,7 +1735,7 @@ class EGWSearchDelegate extends SearchDelegate {
           }
 
           // If query matches chapter title, add quick result.
-          if (_normalizeSearchText(title).contains(normalizedQuery)) {
+          if (_countMatches(title, rawQuery) > 0) {
             _addResult(
               searchResults,
               title,
@@ -1844,7 +1810,7 @@ class EGWSearchDelegate extends SearchDelegate {
               List<String> sentences = chunk.split(sentenceSplit);
 
               if (sentences.length <= 8) {
-                if (_normalizeSearchText(chunk).contains(normalizedQuery)) {
+                if (_countMatches(chunk, rawQuery) > 0) {
                   _addResult(
                     searchResults,
                     chunk,
@@ -1867,9 +1833,7 @@ class EGWSearchDelegate extends SearchDelegate {
 
                   if (sentenceCount >= 8 || buffer.length > 800) {
                     String subChunk = buffer.toString().trim();
-                    if (_normalizeSearchText(
-                      subChunk,
-                    ).contains(normalizedQuery)) {
+                    if (_countMatches(subChunk, rawQuery) > 0) {
                       _addResult(
                         searchResults,
                         subChunk,
@@ -1888,9 +1852,7 @@ class EGWSearchDelegate extends SearchDelegate {
                 }
                 if (buffer.isNotEmpty) {
                   String subChunk = buffer.toString().trim();
-                  if (_normalizeSearchText(
-                    subChunk,
-                  ).contains(normalizedQuery)) {
+                  if (_countMatches(subChunk, rawQuery) > 0) {
                     _addResult(
                       searchResults,
                       subChunk,

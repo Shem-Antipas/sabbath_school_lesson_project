@@ -5,6 +5,7 @@ import '../providers/data_providers.dart';
 import 'alive_in_jesus_reader_screen.dart';
 import '../models/lesson.dart';
 import '../services/pdf_lesson_cache_service.dart';
+import '../utils/search_highlight_helper.dart';
 import '../widgets/skeleton_loader.dart';
 
 class AliveInJesusDetailScreen extends ConsumerStatefulWidget {
@@ -53,6 +54,10 @@ class _AliveInJesusDetailScreenState
     final primaryColor = colorScheme.primary;
     final onPrimary = colorScheme.onPrimary;
     final isDark = theme.brightness == Brightness.dark;
+    final appBarBrightness = ThemeData.estimateBrightnessForColor(primaryColor);
+    final searchFillColor = appBarBrightness == Brightness.dark
+        ? Colors.white.withValues(alpha: 0.14)
+        : Colors.black.withValues(alpha: 0.08);
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
@@ -67,7 +72,22 @@ class _AliveInJesusDetailScreenState
                   hintStyle: TextStyle(
                     color: onPrimary.withValues(alpha: 0.75),
                   ),
+                  filled: true,
+                  fillColor: searchFillColor,
                   border: InputBorder.none,
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
                 ),
                 onChanged: (value) =>
                     setState(() => _searchQuery = value.toLowerCase()),
@@ -373,22 +393,28 @@ class _AliveInJesusDetailScreenState
   List<dynamic> _filterRawLessons(List<dynamic> lessons) {
     if (_searchQuery.isEmpty) return lessons;
     return lessons.where((lesson) {
-      final title = (lesson['title'] ?? '').toString().toLowerCase();
-      return title.contains(_searchQuery);
+      final title = (lesson['title'] ?? '').toString();
+      return SearchHighlightHelper.countMatches(title, _searchQuery) > 0;
     }).toList();
   }
 
   List<Lesson> _filterModelLessons(List<Lesson> lessons) {
     if (_searchQuery.isEmpty) return lessons;
     return lessons
-        .where((lesson) => lesson.title.toLowerCase().contains(_searchQuery))
+        .where(
+          (lesson) =>
+              SearchHighlightHelper.countMatches(lesson.title, _searchQuery) >
+              0,
+        )
         .toList();
   }
 
   List<_PdfResource> _filterPdfResources(List<_PdfResource> resources) {
     if (_searchQuery.isEmpty) return resources;
     return resources
-        .where((r) => r.title.toLowerCase().contains(_searchQuery))
+        .where(
+          (r) => SearchHighlightHelper.countMatches(r.title, _searchQuery) > 0,
+        )
         .toList();
   }
 

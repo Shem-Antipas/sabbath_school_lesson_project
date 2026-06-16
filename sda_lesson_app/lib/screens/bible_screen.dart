@@ -10,6 +10,7 @@ import '../widgets/app_ui.dart';
 import '../widgets/skeleton_loader.dart';
 import '../widgets/bible_notes_sheet.dart';
 import '../theme/app_theme.dart';
+import '../utils/search_highlight_helper.dart';
 
 class BibleScreen extends ConsumerStatefulWidget {
   final String? initialBook;
@@ -149,9 +150,7 @@ class _BibleScreenState extends ConsumerState<BibleScreen> {
     final backgroundColor = isDark
         ? const Color(0xFF121212)
         : const Color(0xFFF7F4F2);
-    final activeColor = AppTokens.interactiveBlueStrong(
-      Theme.of(context).brightness,
-    );
+    const activeColor = AppTokens.brandBlue;
     final Color inactiveColor = isDark
         ? (Colors.grey[800] ?? Colors.grey)
         : (Colors.grey[300] ?? Colors.grey);
@@ -465,7 +464,12 @@ class BibleSearchDelegate extends SearchDelegate {
   @override
   Widget buildResults(BuildContext context) {
     if (query.length < 3) {
-      return const Center(child: Text("Type at least 3 characters..."));
+      return const Center(
+        child: Text(
+          "Type at least 3 characters...",
+          textAlign: TextAlign.center,
+        ),
+      );
     }
 
     // ✅ Return a Stateful Widget to handle Filter State
@@ -478,13 +482,22 @@ class BibleSearchDelegate extends SearchDelegate {
 
   @override
   Widget buildSuggestions(BuildContext context) {
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        const Icon(Icons.menu_book, size: 60, color: Colors.grey),
-        const SizedBox(height: 10),
-        Text("Searching in ${searchVersion.label}"),
-      ],
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.menu_book, size: 60, color: Colors.grey),
+            const SizedBox(height: 10),
+            Text(
+              "Searching in ${searchVersion.label}",
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -511,10 +524,10 @@ class _SearchResultsViewState extends State<_SearchResultsView> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final activeColor = AppTokens.interactiveBlueStrong(
-      Theme.of(context).brightness,
-    );
-    final inactiveColor = isDark ? Colors.grey[800] : Colors.grey[200];
+    const activeColor = AppTokens.brandBlue;
+    final inactiveColor = isDark
+        ? const Color(0xFF1F2937)
+        : (Colors.grey[200] ?? const Color(0xFFE5E7EB));
     final textColor = isDark ? Colors.white : Colors.black;
 
     return Column(
@@ -529,7 +542,7 @@ class _SearchResultsViewState extends State<_SearchResultsView> {
                 "All",
                 'ALL',
                 activeColor,
-                inactiveColor!,
+                inactiveColor,
                 textColor,
               ),
               const SizedBox(width: 8),
@@ -571,8 +584,13 @@ class _SearchResultsViewState extends State<_SearchResultsView> {
               }
               if (!snapshot.hasData || snapshot.data!.isEmpty) {
                 return Center(
-                  child: Text(
-                    "No results found in ${widget.searchVersion.label}.",
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    child: Text(
+                      "No results found in ${widget.searchVersion.label}.",
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: textColor),
+                    ),
                   ),
                 );
               }
@@ -584,18 +602,38 @@ class _SearchResultsViewState extends State<_SearchResultsView> {
                 itemCount: sortedResults.length,
                 itemBuilder: (context, index) {
                   final item = sortedResults[index];
+                  final referenceColor = isDark
+                      ? Colors.white
+                      : AppTokens.brandBlue;
+                  final verseText = (item['text'] ?? '').toString();
+                  final matchCount = SearchHighlightHelper.countMatches(
+                    verseText,
+                    widget.query,
+                  );
                   return ListTile(
                     title: Text(
                       item['reference'] ?? "Unknown",
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontWeight: FontWeight.bold,
-                        color: AppTokens.brandBlue,
+                        color: referenceColor,
                       ),
                     ),
                     subtitle: Text(
-                      item['text'] ?? "",
+                      verseText,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: isDark ? Colors.white70 : Colors.black87,
+                      ),
+                    ),
+                    trailing: matchCount > 0
+                        ? AppMatchBadge(count: matchCount)
+                        : null,
+                    iconColor: isDark ? Colors.white70 : null,
+                    textColor: textColor,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 6,
                     ),
                     onTap: () {
                       int? targetVerse = int.tryParse(
@@ -642,7 +680,11 @@ class _SearchResultsViewState extends State<_SearchResultsView> {
             color: isSelected ? activeColor : inactiveColor,
             borderRadius: BorderRadius.circular(20),
             border: Border.all(
-              color: isSelected ? activeColor : Colors.transparent,
+              color: isSelected
+                  ? activeColor
+                  : (Theme.of(context).brightness == Brightness.dark
+                        ? Colors.white12
+                        : Colors.transparent),
             ),
           ),
           alignment: Alignment.center,

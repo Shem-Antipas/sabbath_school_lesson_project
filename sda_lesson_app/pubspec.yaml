@@ -107,6 +107,7 @@ flutter:
     - assets/data/
     - assets/midi/
     - assets/Images/egw/
+    - assets/content/mission_quarterly/
 
 flutter_launcher_icons:
   android: "launcher_icon"

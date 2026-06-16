@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../providers/devotional_provider.dart'; // ✅ Import new provider model
 import '../screens/devotional_reader_screen.dart';
+import 'search_highlight_helper.dart';
 import '../widgets/app_ui.dart';
 
 class LocalDevotionalSearchDelegate extends SearchDelegate {
@@ -52,19 +53,13 @@ class LocalDevotionalSearchDelegate extends SearchDelegate {
   Widget buildSuggestions(BuildContext context) => _buildList(context);
 
   int _countMatches(String text, String query) {
-    final q = query.trim().toLowerCase();
-    if (q.isEmpty) return 0;
-    final normalized = text.toLowerCase();
-    return RegExp(
-      RegExp.escape(q),
-      caseSensitive: false,
-    ).allMatches(normalized).length;
+    return SearchHighlightHelper.countMatches(text, query);
   }
 
   Widget _buildList(BuildContext context) {
     final cleanQuery = query.toLowerCase().trim();
 
-    if (cleanQuery.isEmpty) {
+    if (cleanQuery.length < 3) {
       return const AppEmptyState(
         icon: Icons.manage_search_rounded,
         title: "Search This Book",

@@ -401,13 +401,14 @@ Shared from Advent Study Hub
                   ),
                 ),
               ),
-              IconButton(
+              IconButton.filled(
+                style: IconButton.styleFrom(
+                  backgroundColor: const Color(0xFF082A5C),
+                  foregroundColor: Colors.white,
+                ),
                 icon: Icon(
-                  isPlaying
-                      ? Icons.pause_circle_filled
-                      : Icons.play_circle_fill,
-                  size: 34,
-                  color: const Color(0xFF082A5C),
+                  isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  size: 28,
                 ),
                 onPressed: () async {
                   if (isCurrentPlayingHymn) {

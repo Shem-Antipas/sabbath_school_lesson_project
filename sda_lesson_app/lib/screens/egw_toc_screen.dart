@@ -8,6 +8,7 @@ import 'egw_book_detail_screen.dart';
 import '../widgets/app_ui.dart';
 import '../theme/app_theme.dart';
 import '../widgets/skeleton_loader.dart';
+import '../utils/search_highlight_helper.dart';
 
 class EGWTableOfContentsScreen extends StatefulWidget {
   final BookMeta bookMeta;
@@ -278,19 +279,135 @@ class EGWBookSearchDelegate extends SearchDelegate {
         .trim();
   }
 
-  int _countMatches(String text, String rawQuery) {
-    final haystack = _normalizeSearchText(text);
-    final normalizedQuery = _normalizeSearchText(rawQuery);
-    if (haystack.isEmpty || normalizedQuery.isEmpty) return 0;
+  Map<String, dynamic> _parseHtmlContent(String rawHtml) {
+    String processed = rawHtml
+        .replaceAll(
+          RegExp(r'<sup[^>]*>.*?<\/sup>', caseSensitive: false, dotAll: true),
+          '',
+        )
+        .replaceAll(RegExp(r'<\/h[1-6]>', caseSensitive: false), '\n\n')
+        .replaceAll(RegExp(r'<h[1-6][^>]*>', caseSensitive: false), '')
+        .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
+        .replaceAll(RegExp(r'<\/p>', caseSensitive: false), '\n\n')
+        .replaceAll(RegExp(r'<\/div>', caseSensitive: false), '\n\n')
+        .replaceAll(RegExp(r'\n\s*\n'), '\n\n');
 
-    final tokens = normalizedQuery
-        .split(' ')
-        .where((t) => t.isNotEmpty)
-        .toList();
-    if (tokens.isEmpty) return 0;
+    processed = processed
+        .replaceAll(RegExp(r'<b>', caseSensitive: false), '[[[BOLD]]]')
+        .replaceAll(RegExp(r'<\/b>', caseSensitive: false), '[[[END_BOLD]]]')
+        .replaceAll(RegExp(r'<[^>]*>'), '')
+        .replaceAll('&nbsp;', ' ')
+        .replaceAll('&amp;', '&')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#8217;', "'")
+        .replaceAll('&#8220;', '"')
+        .replaceAll('&#8221;', '"')
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>')
+        .replaceAll('[[[BOLD]]]', '<b>')
+        .replaceAll('[[[END_BOLD]]]', '</b>');
 
-    final pattern = tokens.map(RegExp.escape).join(r'\s+');
-    return RegExp(pattern, caseSensitive: false).allMatches(haystack).length;
+    final boldRanges = <_SearchRangeStyle>[];
+    final cleanBuffer = StringBuffer();
+    final boldExp = RegExp(r'<b>(.*?)</b>', dotAll: true);
+    String remaining = processed;
+
+    while (remaining.isNotEmpty) {
+      final match = boldExp.firstMatch(remaining);
+      if (match == null) {
+        cleanBuffer.write(remaining);
+        break;
+      }
+      cleanBuffer.write(remaining.substring(0, match.start));
+      final start = cleanBuffer.length;
+      cleanBuffer.write(match.group(1) ?? '');
+      final end = cleanBuffer.length;
+      boldRanges.add(_SearchRangeStyle(start: start, end: end));
+      remaining = remaining.substring(match.end);
+    }
+
+    return {'text': cleanBuffer.toString().trim(), 'boldRanges': boldRanges};
+  }
+
+  void _addResult(
+    List<Map<String, dynamic>> list,
+    String text,
+    int localIndex,
+    String chapterTitle,
+    String rawQuery,
+    int chapterIndex,
+    String chapterNumber,
+    String matchedIn, {
+    int? chapterId,
+    bool allowKeywordFallback = true,
+  }) {
+    final matchCount = SearchHighlightHelper.countMatches(
+      text,
+      rawQuery,
+      allowKeywordFallback: allowKeywordFallback,
+    );
+    if (matchCount <= 0) return;
+
+    final matchIndex =
+        SearchHighlightHelper.firstRange(
+          text,
+          rawQuery,
+          allowKeywordFallback: allowKeywordFallback,
+        )?.start ??
+        0;
+    final start = (matchIndex - 20).clamp(0, text.length);
+    final end = (matchIndex + rawQuery.length + 50).clamp(0, text.length);
+    final snippet = "...${text.substring(start, end).replaceAll('\n', ' ')}...";
+
+    list.add({
+      'chapterIndex': chapterIndex,
+      'chapterTitle': chapterTitle,
+      'chapterNumber': chapterNumber,
+      if (chapterId != null) 'chapterId': chapterId,
+      'localIndex': localIndex,
+      'matchCount': matchCount,
+      'matchedIn': matchedIn,
+      'snippet': snippet,
+    });
+  }
+
+  List<Map<String, dynamic>> _mergeResultsByChapter(
+    List<Map<String, dynamic>> rawResults,
+  ) {
+    final merged = <int, Map<String, dynamic>>{};
+    for (final item in rawResults) {
+      final chapterIndex = (item['chapterIndex'] as int?) ?? 0;
+      final existing = merged[chapterIndex];
+      if (existing == null) {
+        merged[chapterIndex] = Map<String, dynamic>.from(item);
+        continue;
+      }
+
+      existing['matchCount'] =
+          ((existing['matchCount'] as int?) ?? 0) +
+          ((item['matchCount'] as int?) ?? 0);
+
+      final currentLocal = (existing['localIndex'] as int?) ?? 0;
+      final incomingLocal = (item['localIndex'] as int?) ?? currentLocal;
+      if (incomingLocal < currentLocal) {
+        existing['localIndex'] = incomingLocal;
+        existing['snippet'] = item['snippet'];
+      }
+
+      final tags = <String>{
+        ...(existing['matchedIn']?.toString().split(' + ') ?? const []),
+        ...(item['matchedIn']?.toString().split(' + ') ?? const []),
+      }..removeWhere((tag) => tag.trim().isEmpty);
+      existing['matchedIn'] = tags.join(' + ');
+
+      existing['chapterId'] ??= item['chapterId'];
+    }
+
+    return merged.values.toList()..sort((a, b) {
+      final left = (a['chapterIndex'] as int?) ?? 0;
+      final right = (b['chapterIndex'] as int?) ?? 0;
+      return left.compareTo(right);
+    });
   }
 
   Widget _buildTocSuggestions(BuildContext context) {
@@ -302,8 +419,8 @@ class EGWBookSearchDelegate extends SearchDelegate {
       );
     }
 
-    final normalizedQuery = _normalizeSearchText(query);
     final List<Map<String, dynamic>> suggestions = [];
+    final allowKeywordFallback = !query.trim().contains(RegExp(r'\s+'));
 
     for (int i = 0; i < chapters.length; i++) {
       final chapter = chapters[i];
@@ -315,8 +432,12 @@ class EGWBookSearchDelegate extends SearchDelegate {
                   (i + 1))
               .toString();
 
-      final haystack = _normalizeSearchText("$title $number");
-      final tocMatches = _countMatches(haystack, normalizedQuery);
+      final haystack = "$title $number";
+      final tocMatches = SearchHighlightHelper.countMatches(
+        haystack,
+        query,
+        allowKeywordFallback: allowKeywordFallback,
+      );
       if (tocMatches <= 0) continue;
 
       suggestions.add({
@@ -387,13 +508,22 @@ class EGWBookSearchDelegate extends SearchDelegate {
   Widget _buildResultTile(BuildContext context, Map<String, dynamic> result) {
     final String matchedIn = (result['matchedIn'] ?? 'TOC').toString();
     final int matchCount = (result['matchCount'] as int?) ?? 1;
+    final String snippet = (result['snippet'] ?? '').toString();
     return ListTile(
       title: Text(
         result['chapterTitle']?.toString() ?? 'Chapter',
         style: const TextStyle(fontWeight: FontWeight.bold),
       ),
-      subtitle: Text("Chapter ${result['chapterNumber']} • $matchedIn"),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text("Chapter ${result['chapterNumber']} • $matchedIn"),
+          if (snippet.isNotEmpty)
+            Text(snippet, maxLines: 2, overflow: TextOverflow.ellipsis),
+        ],
+      ),
       trailing: AppMatchBadge(count: matchCount),
+      isThreeLine: snippet.isNotEmpty,
       onTap: () {
         Navigator.push(
           context,
@@ -401,6 +531,8 @@ class EGWBookSearchDelegate extends SearchDelegate {
             builder: (context) => EGWBookDetailScreen(
               bookMeta: bookMeta,
               initialChapterIndex: result['chapterIndex'] as int,
+              initialChapterId: result['chapterId'] as int?,
+              initialIndex: (result['localIndex'] as int?) ?? 0,
               searchQuery: query.trim(),
             ),
           ),
@@ -413,30 +545,8 @@ class EGWBookSearchDelegate extends SearchDelegate {
     final String normalizedQuery = _normalizeSearchText(rawQuery);
     if (normalizedQuery.isEmpty) return <Map<String, dynamic>>[];
 
-    final Map<int, Map<String, dynamic>> byChapter =
-        <int, Map<String, dynamic>>{};
-
-    for (int i = 0; i < chapters.length; i++) {
-      final chapter = chapters[i];
-      final title = (chapter['title'] ?? "Chapter ${i + 1}").toString();
-      final number =
-          (chapter['chapter_number'] ??
-                  chapter['chapter'] ??
-                  chapter['id'] ??
-                  (i + 1))
-              .toString();
-      final haystack = _normalizeSearchText("$title $number");
-      final tocMatches = _countMatches(haystack, normalizedQuery);
-      if (tocMatches <= 0) continue;
-      byChapter[i] = {
-        'chapterIndex': i,
-        'chapterTitle': title,
-        'chapterNumber': number,
-        'matchedIn': 'TOC',
-        'matchCount': tocMatches,
-      };
-    }
-
+    final sources = <_ChapterSearchSource>[];
+    var hasPhraseMatchInBook = false;
     final Box cacheBox = await Hive.openBox('devotionals_cache');
     for (int i = 0; i < chapters.length; i++) {
       final chapter = chapters[i];
@@ -447,13 +557,13 @@ class EGWBookSearchDelegate extends SearchDelegate {
                   chapter['id'] ??
                   (i + 1))
               .toString();
+      final int chapterId = _extractApiChapterNumber(chapter, i + 1);
 
       String content = '';
       if (bookMeta.filePath.isNotEmpty) {
         content = (chapter['content'] ?? '').toString();
       } else {
-        final int apiChapterNum = _extractApiChapterNumber(chapter, i + 1);
-        final String cacheKey = 'egw_${bookMeta.id}_chap_$apiChapterNum';
+        final String cacheKey = 'egw_${bookMeta.id}_chap_$chapterId';
         final dynamic cachedChapter = cacheBox.get(cacheKey);
         if (cachedChapter is Map) {
           content = (cachedChapter['content'] ?? '').toString();
@@ -462,7 +572,7 @@ class EGWBookSearchDelegate extends SearchDelegate {
         if (content.trim().isEmpty) {
           try {
             content = await _apiService
-                .fetchChapterContent(bookMeta.id, apiChapterNum)
+                .fetchChapterContent(bookMeta.id, chapterId)
                 .timeout(const Duration(seconds: 10));
             if (content.trim().isNotEmpty) {
               await cacheBox.put(cacheKey, {
@@ -477,35 +587,150 @@ class EGWBookSearchDelegate extends SearchDelegate {
         }
       }
 
-      final keywordMatches = _countMatches(content, normalizedQuery);
-      if (keywordMatches > 0) {
-        final existing = byChapter[i];
-        if (existing != null) {
-          existing['matchCount'] =
-              ((existing['matchCount'] as int?) ?? 0) + keywordMatches;
-          final matchedIn = (existing['matchedIn'] ?? '').toString();
-          if (!matchedIn.contains('Keyword')) {
-            existing['matchedIn'] = '$matchedIn + Keyword';
-          }
-        } else {
-          byChapter[i] = {
-            'chapterIndex': i,
-            'chapterTitle': title,
-            'chapterNumber': number,
-            'matchedIn': 'Keyword',
-            'matchCount': keywordMatches,
-          };
+      final parsed = _parseHtmlContent(content);
+      final fullCleanText = (parsed['text'] ?? '').toString();
+      final fullBoldRanges =
+          (parsed['boldRanges'] as List?)?.cast<_SearchRangeStyle>() ??
+          const <_SearchRangeStyle>[];
+      final tocHaystack = "$title $number";
+
+      hasPhraseMatchInBook =
+          hasPhraseMatchInBook ||
+          SearchHighlightHelper.hasPhraseMatch(tocHaystack, rawQuery) ||
+          SearchHighlightHelper.hasPhraseMatch(fullCleanText, rawQuery);
+
+      sources.add(
+        _ChapterSearchSource(
+          chapterIndex: i,
+          chapterId: chapterId,
+          title: title,
+          number: number,
+          tocHaystack: tocHaystack,
+          cleanText: fullCleanText,
+          boldRanges: fullBoldRanges,
+        ),
+      );
+    }
+
+    final rawResults = <Map<String, dynamic>>[];
+    final allowKeywordFallback = !hasPhraseMatchInBook;
+
+    for (final source in sources) {
+      final title = source.title;
+      final number = source.number;
+      final chapterId = source.chapterId;
+
+      _addResult(
+        rawResults,
+        source.tocHaystack,
+        0,
+        title,
+        rawQuery,
+        source.chapterIndex,
+        number,
+        'TOC',
+        chapterId: chapterId,
+        allowKeywordFallback: allowKeywordFallback,
+      );
+
+      final hardParagraphs = source.cleanText.split('\n\n');
+      var currentGlobalOffset = 0;
+      var localItemIndex = 1;
+
+      for (final paragraph in hardParagraphs) {
+        if (paragraph.trim().isEmpty) {
+          currentGlobalOffset += paragraph.length + 2;
+          continue;
         }
+
+        final chunkStart = currentGlobalOffset;
+        final chunkEnd = chunkStart + paragraph.length;
+
+        final splitPoints = <int>[];
+        for (final range in source.boldRanges) {
+          if (range.start > chunkStart && range.start < chunkEnd) {
+            splitPoints.add(range.start - chunkStart);
+          }
+        }
+        splitPoints.sort();
+
+        final boldSplitChunks = <String>[];
+        var previousSplit = 0;
+        for (final point in splitPoints) {
+          boldSplitChunks.add(paragraph.substring(previousSplit, point).trim());
+          previousSplit = point;
+        }
+        boldSplitChunks.add(paragraph.substring(previousSplit).trim());
+
+        for (final chunk in boldSplitChunks) {
+          if (chunk.isEmpty) continue;
+
+          final sentenceSplit = RegExp(r'(?<=[.?!])\s+');
+          final sentences = chunk.split(sentenceSplit);
+
+          if (sentences.length <= 8) {
+            _addResult(
+              rawResults,
+              chunk,
+              localItemIndex,
+              title,
+              rawQuery,
+              source.chapterIndex,
+              number,
+              'Keyword',
+              chapterId: chapterId,
+              allowKeywordFallback: allowKeywordFallback,
+            );
+            localItemIndex++;
+          } else {
+            final buffer = StringBuffer();
+            var sentenceCount = 0;
+            for (final sentence in sentences) {
+              buffer.write(sentence.trim());
+              buffer.write(' ');
+              sentenceCount++;
+
+              if (sentenceCount >= 8 || buffer.length > 800) {
+                _addResult(
+                  rawResults,
+                  buffer.toString().trim(),
+                  localItemIndex,
+                  title,
+                  rawQuery,
+                  source.chapterIndex,
+                  number,
+                  'Keyword',
+                  chapterId: chapterId,
+                  allowKeywordFallback: allowKeywordFallback,
+                );
+                localItemIndex++;
+                buffer.clear();
+                sentenceCount = 0;
+              }
+            }
+
+            if (buffer.isNotEmpty) {
+              _addResult(
+                rawResults,
+                buffer.toString().trim(),
+                localItemIndex,
+                title,
+                rawQuery,
+                source.chapterIndex,
+                number,
+                'Keyword',
+                chapterId: chapterId,
+                allowKeywordFallback: allowKeywordFallback,
+              );
+              localItemIndex++;
+            }
+          }
+        }
+        currentGlobalOffset += paragraph.length + 2;
       }
     }
 
-    final results = byChapter.values.toList()
-      ..sort((a, b) {
-        final left = (a['chapterIndex'] as int?) ?? 0;
-        final right = (b['chapterIndex'] as int?) ?? 0;
-        return left.compareTo(right);
-      });
-    return results;
+    return _mergeResultsByChapter(rawResults);
   }
 
   int _extractApiChapterNumber(dynamic chapter, int fallback) {
@@ -534,4 +759,31 @@ class EGWBookSearchDelegate extends SearchDelegate {
 
     return number;
   }
+}
+
+class _SearchRangeStyle {
+  final int start;
+  final int end;
+
+  const _SearchRangeStyle({required this.start, required this.end});
+}
+
+class _ChapterSearchSource {
+  final int chapterIndex;
+  final int chapterId;
+  final String title;
+  final String number;
+  final String tocHaystack;
+  final String cleanText;
+  final List<_SearchRangeStyle> boldRanges;
+
+  const _ChapterSearchSource({
+    required this.chapterIndex,
+    required this.chapterId,
+    required this.title,
+    required this.number,
+    required this.tocHaystack,
+    required this.cleanText,
+    required this.boldRanges,
+  });
 }

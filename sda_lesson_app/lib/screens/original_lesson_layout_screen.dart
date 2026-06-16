@@ -179,14 +179,14 @@ class OriginalLessonLayoutScreen extends ConsumerWidget {
       );
     }
 
-    if (hasTalking || resourceLinks['talkingPoints'] != null) {
+    final talkingPointsPdf =
+        resourceLinks['talkingPoints'] ??
+        _fallbackTalkingPointsPdfUrl(parentLessonIndex);
+    if (hasTalking ||
+        resourceLinks['talkingPoints'] != null ||
+        talkingPointsPdf.isNotEmpty) {
       tabs.add(
-        _OriginalLayoutTab(
-          title: 'Talking Points',
-          pdfUrl:
-              resourceLinks['talkingPoints'] ??
-              _fallbackTalkingPointsPdfUrl(parentLessonIndex),
-        ),
+        _OriginalLayoutTab(title: 'Talking Points', pdfUrl: talkingPointsPdf),
       );
     }
 
@@ -373,7 +373,7 @@ class _OriginalLayoutTab {
   final String title;
   final String? pdfUrl;
 
-  const _OriginalLayoutTab({required this.title, required this.pdfUrl});
+  const _OriginalLayoutTab({required this.title, this.pdfUrl});
 }
 
 class _OriginalLayoutTabView extends StatelessWidget {

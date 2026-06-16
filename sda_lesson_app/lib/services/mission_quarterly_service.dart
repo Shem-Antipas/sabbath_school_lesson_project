@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
@@ -13,16 +15,27 @@ import 'package:syncfusion_flutter_pdf/pdf.dart';
 import '../models/mission_quarterly.dart';
 
 class MissionQuarterlyService {
-  static const String adultUrl = 'https://am.adventistmission.org/mq-adult';
+  static const String adultUrl =
+      'https://adventistmission.org/mission-awareness/mission-quarterlies/youth-and-adult/articles';
   static const String childrenUrl =
+      'https://adventistmission.org/mission-awareness/mission-quarterlies/children/articles';
+  static const String _legacyAdultUrl =
+      'https://am.adventistmission.org/mq-adult';
+  static const String _legacyChildrenUrl =
       'https://am.adventistmission.org/mq-children';
+  static const String _assetRoot = 'assets/content/mission_quarterly/';
   static const String _libraryCacheBox = 'mission_quarterly_cache';
-  static const String _libraryCacheKey = 'mission_quarterly_library_v2';
+  static const String _libraryCacheKey =
+      'mission_quarterly_library_v5_manifest';
+  static const String _remoteLibraryStoragePath =
+      'mission_quarterly/library.json';
+  static const bool _allowDirectAdventistRuntimeFetch = false;
+  static const String _storyContentCachePrefix = 'mission_story_content_';
   static const String _topicsCachePrefix = 'mission_quarterly_topics_';
   static const Map<String, String> _missionPageHeaders = {
     'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
     'Accept-Language': 'en-US,en;q=0.9',
-    'Referer': 'https://am.adventistmission.org/',
+    'Referer': 'https://adventistmission.org/',
     'User-Agent':
         'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 '
         '(KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36',
@@ -30,7 +43,7 @@ class MissionQuarterlyService {
   static const Map<String, String> pdfRequestHeaders = {
     'Accept': 'application/pdf,*/*;q=0.8',
     'Accept-Language': 'en-US,en;q=0.9',
-    'Referer': adultUrl,
+    'Referer': 'https://adventistmission.org/',
     'User-Agent':
         'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 '
         '(KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36',
@@ -38,35 +51,30 @@ class MissionQuarterlyService {
 
   Future<Map<MissionQuarterlyAudience, List<MissionQuarterlyIssue>>>
   fetchLibrary({bool forceRefresh = false}) async {
-    final cached = await _readCachedLibrary();
-
-    if (!forceRefresh && _hasCachedLibrary(cached)) {
-      unawaited(_refreshLibraryCache());
-      return _sortLibrary(cached);
+    final bundled = await _loadBundledLibrary();
+    if (_hasCachedLibrary(bundled)) {
+      unawaited(_writeCachedLibrary(bundled));
+      return _sortLibrary(bundled);
     }
 
-    if (!forceRefresh) {
-      final fallback = _fallbackLibrary();
-      unawaited(_writeCachedLibrary(fallback));
-      unawaited(_refreshLibraryCache());
-      return fallback;
+    final cached = await _readCachedLibrary();
+    if (!forceRefresh && _hasCachedLibrary(cached)) {
+      unawaited(_refreshNetworkLibraryCache());
+      return _sortLibrary(cached);
     }
 
     try {
       final fresh = await _fetchLibraryFromNetwork();
-      return fresh;
+      if (_hasCachedLibrary(fresh)) return fresh;
     } catch (e) {
       debugPrint('MissionQuarterlyService library fetch failed: $e');
-      if (_hasCachedLibrary(cached)) {
-        return _sortLibrary(cached);
-      }
-      final fallback = _fallbackLibrary();
-      unawaited(_writeCachedLibrary(fallback));
-      return fallback;
+      if (!_hasCachedLibrary(cached)) rethrow;
     }
+
+    return _sortLibrary(cached);
   }
 
-  Future<void> _refreshLibraryCache() async {
+  Future<void> _refreshNetworkLibraryCache() async {
     try {
       await _fetchLibraryFromNetwork();
     } catch (e) {
@@ -76,9 +84,27 @@ class MissionQuarterlyService {
 
   Future<Map<MissionQuarterlyAudience, List<MissionQuarterlyIssue>>>
   _fetchLibraryFromNetwork() async {
+    final manifest = await _fetchLibraryFromRemoteManifest();
+    if (_hasCachedLibrary(manifest)) {
+      await _writeCachedLibrary(manifest);
+      return manifest;
+    }
+
+    if (!_allowDirectAdventistRuntimeFetch) {
+      throw Exception('No app-owned Mission Quarterly manifest available');
+    }
+
     final results = await Future.wait([
-      _fetchIssuesForAudience(MissionQuarterlyAudience.adultYouth, adultUrl),
-      _fetchIssuesForAudience(MissionQuarterlyAudience.children, childrenUrl),
+      _fetchIssuesForAudience(
+        MissionQuarterlyAudience.adultYouth,
+        adultUrl,
+        fallbackUrl: _legacyAdultUrl,
+      ),
+      _fetchIssuesForAudience(
+        MissionQuarterlyAudience.children,
+        childrenUrl,
+        fallbackUrl: _legacyChildrenUrl,
+      ),
     ]);
     final adult = results[0];
     final children = results[1];
@@ -87,14 +113,67 @@ class MissionQuarterlyService {
       MissionQuarterlyAudience.adultYouth: adult,
       MissionQuarterlyAudience.children: children,
     });
+    if (!_hasCachedLibrary(fresh)) {
+      throw Exception('No Mission Quarterly stories returned from source');
+    }
     await _writeCachedLibrary(fresh);
     return fresh;
+  }
+
+  Future<Map<MissionQuarterlyAudience, List<MissionQuarterlyIssue>>>
+  _fetchLibraryFromRemoteManifest() async {
+    try {
+      final bytes = await FirebaseStorage.instance
+          .ref(_remoteLibraryStoragePath)
+          .getData(8 * 1024 * 1024);
+      if (bytes == null || bytes.isEmpty) return const {};
+
+      final decoded = jsonDecode(utf8.decode(bytes));
+      if (decoded is! Map) return const {};
+
+      return _libraryFromDecodedMap(decoded);
+    } catch (e) {
+      debugPrint('Mission remote manifest fetch skipped: $e');
+      return const {};
+    }
+  }
+
+  Map<MissionQuarterlyAudience, List<MissionQuarterlyIssue>>
+  _libraryFromDecodedMap(Map<dynamic, dynamic> decoded) {
+    List<MissionQuarterlyIssue> parseList(
+      MissionQuarterlyAudience audience,
+      dynamic value,
+    ) {
+      if (value is! List) return const <MissionQuarterlyIssue>[];
+      return value
+          .whereType<Map>()
+          .map((item) => _issueFromJson(audience, item))
+          .whereType<MissionQuarterlyIssue>()
+          .toList();
+    }
+
+    final adultRaw =
+        decoded['adultYouth'] ?? decoded['adult'] ?? decoded['youthAdult'];
+    final childrenRaw = decoded['children'];
+
+    return _sortLibrary({
+      MissionQuarterlyAudience.adultYouth: parseList(
+        MissionQuarterlyAudience.adultYouth,
+        adultRaw,
+      ),
+      MissionQuarterlyAudience.children: parseList(
+        MissionQuarterlyAudience.children,
+        childrenRaw,
+      ),
+    });
   }
 
   static final Map<String, List<MissionQuarterlyTopic>> _tocCache = {};
   static final Map<String, Uint8List?> _coverImageCache = {};
 
   Future<Uint8List?> fetchIssueCoverImage(MissionQuarterlyIssue issue) async {
+    if (issue.effectivePdfUrl.trim().isEmpty) return null;
+
     if (_coverImageCache.containsKey(issue.pdfUrl)) {
       return _coverImageCache[issue.pdfUrl];
     }
@@ -223,116 +302,746 @@ class MissionQuarterlyService {
 
   Future<List<MissionQuarterlyIssue>> _fetchIssuesForAudience(
     MissionQuarterlyAudience audience,
+    String landingUrl, {
+    String fallbackUrl = '',
+  }) async {
+    try {
+      final primary = await _fetchIssuesFromListing(audience, landingUrl);
+      if (primary.isNotEmpty) return primary;
+    } catch (e) {
+      debugPrint('MissionQuarterlyService primary error ($landingUrl): $e');
+    }
+
+    if (fallbackUrl.trim().isNotEmpty) {
+      try {
+        final fallback = await _fetchIssuesFromListing(audience, fallbackUrl);
+        if (fallback.isNotEmpty) return fallback;
+      } catch (e) {
+        debugPrint('MissionQuarterlyService fallback error ($fallbackUrl): $e');
+      }
+    }
+
+    return _fallbackIssuesForAudience(audience);
+  }
+
+  Future<List<MissionQuarterlyIssue>> _fetchIssuesFromListing(
+    MissionQuarterlyAudience audience,
     String landingUrl,
   ) async {
-    try {
-      final response = await http.get(
-        Uri.parse(landingUrl),
-        headers: _missionPageHeaders,
+    final listingResponse = await http
+        .get(Uri.parse(landingUrl), headers: _missionPageHeaders)
+        .timeout(const Duration(seconds: 18));
+    if (listingResponse.statusCode != 200 ||
+        listingResponse.bodyBytes.isEmpty) {
+      throw Exception(
+        'Failed to load mission listing (${listingResponse.statusCode})',
       );
-      if (response.statusCode != 200) {
-        throw Exception('Failed to load mission page (${response.statusCode})');
-      }
-
-      final body = utf8.decode(response.bodyBytes);
-      final doc = html_parser.parse(body);
-      final issues = <String, MissionQuarterlyIssue>{};
-
-      final currentLabel = _extractFirstQuarterLabel(doc);
-      final currentDownloadUrl = _extractCurrentDownloadUrl(doc, landingUrl);
-      final landingCover = _extractCoverFromLanding(doc, landingUrl);
-
-      if (currentLabel != null && currentDownloadUrl.isNotEmpty) {
-        final parsed = _parseQuarterLabel(currentLabel);
-        if (parsed != null) {
-          final normalizedCurrentPdf = _preferPdfUrl(
-            currentDownloadUrl,
-            audience,
-            parsed.$1,
-            parsed.$2,
-          );
-          final key = '${parsed.$1}-Q${parsed.$2}';
-          issues[key] = MissionQuarterlyIssue(
-            audience: audience,
-            title: _quarterTitle(parsed.$1, parsed.$2),
-            year: parsed.$1,
-            quarter: parsed.$2,
-            humanDate: _humanDate(parsed.$1, parsed.$2),
-            pdfUrl: normalizedCurrentPdf,
-            sourceUrl: landingUrl,
-            coverUrl: landingCover,
-          );
-        }
-      }
-
-      for (final anchor in doc.querySelectorAll('a[href]')) {
-        final text = anchor.text.trim();
-        final href = (anchor.attributes['href'] ?? '').trim();
-        if (href.isEmpty) continue;
-        if (_isMissionOfferingBankText(text) ||
-            _isMissionOfferingBankUrl(href)) {
-          continue;
-        }
-
-        final parsed = _parseQuarterLabel(text);
-        if (parsed == null) continue;
-
-        final year = parsed.$1;
-        final quarter = parsed.$2;
-        final key = '$year-Q$quarter';
-        final absolute = _toAbsoluteUrl(href, landingUrl);
-
-        issues[key] = MissionQuarterlyIssue(
-          audience: audience,
-          title: _quarterTitle(year, quarter),
-          year: year,
-          quarter: quarter,
-          humanDate: _humanDate(year, quarter),
-          pdfUrl: _preferPdfUrl(absolute, audience, year, quarter),
-          sourceUrl: absolute,
-          coverUrl: landingCover,
-        );
-      }
-
-      const fromKey = (2025 * 10) + 1; // Q1 2025
-      final now = DateTime.now();
-      final currentQuarter = ((now.month - 1) ~/ 3) + 1;
-      final toKey = (now.year * 10) + currentQuarter;
-
-      final out =
-          issues.values
-              .where((i) => i.sortKey >= fromKey && i.sortKey <= toKey)
-              .toList()
-            ..sort((a, b) => b.sortKey.compareTo(a.sortKey));
-
-      // Fill any missing quarter with a predictable PDF URL pattern.
-      final withFallbacks = _fillMissingQuarters(audience, out, landingCover);
-      withFallbacks.sort((a, b) => b.sortKey.compareTo(a.sortKey));
-      return withFallbacks;
-    } catch (e) {
-      debugPrint('MissionQuarterlyService error ($landingUrl): $e');
-      return _fallbackIssuesForAudience(audience);
     }
+
+    final rawListingHtml = utf8.decode(listingResponse.bodyBytes);
+    if (_isSecurityCheckpointHtml(rawListingHtml)) {
+      throw Exception('Mission listing blocked by security checkpoint');
+    }
+
+    final listingDoc = html_parser.parse(rawListingHtml);
+    const fromKey = (2025 * 10) + 1; // Q1 2025
+    final now = DateTime.now();
+    final currentQuarter = ((now.month - 1) ~/ 3) + 1;
+    final toKey = (now.year * 10) + currentQuarter;
+
+    final stories = _extractStoriesFromListing(
+      audience: audience,
+      listingUrl: landingUrl,
+      doc: listingDoc,
+    );
+
+    if (stories.isEmpty) {
+      final articleUrls = await _crawlMissionArticleUrls(landingUrl);
+      for (final url in articleUrls) {
+        final story = await _fetchStoryFromArticle(audience, url);
+        if (story == null) continue;
+        final key = (story.year * 10) + story.quarter;
+        if (key < fromKey || key > toKey) continue;
+        stories.add(story);
+      }
+    }
+
+    return _issuesFromStories(
+      audience: audience,
+      landingUrl: landingUrl,
+      stories: stories.where((story) {
+        final key = (story.year * 10) + story.quarter;
+        return key >= fromKey && key <= toKey;
+      }).toList(),
+    );
   }
 
   List<MissionQuarterlyIssue> _fallbackIssuesForAudience(
     MissionQuarterlyAudience audience,
   ) {
-    final issues = _fillMissingQuarters(audience, const [], '');
-    issues.sort((a, b) => b.sortKey.compareTo(a.sortKey));
-    return issues;
+    return const <MissionQuarterlyIssue>[];
   }
 
-  Map<MissionQuarterlyAudience, List<MissionQuarterlyIssue>>
-  _fallbackLibrary() {
-    return _sortLibrary({
-      MissionQuarterlyAudience.adultYouth: _fallbackIssuesForAudience(
-        MissionQuarterlyAudience.adultYouth,
-      ),
-      MissionQuarterlyAudience.children: _fallbackIssuesForAudience(
-        MissionQuarterlyAudience.children,
-      ),
+  List<MissionQuarterlyIssue> _issuesFromStories({
+    required MissionQuarterlyAudience audience,
+    required String landingUrl,
+    required List<MissionQuarterlyStory> stories,
+  }) {
+    final grouped = <String, List<MissionQuarterlyStory>>{};
+    for (final story in stories) {
+      final key = '${story.year}-Q${story.quarter}';
+      grouped.putIfAbsent(key, () => <MissionQuarterlyStory>[]).add(story);
+    }
+
+    final out = <MissionQuarterlyIssue>[];
+    for (final entry in grouped.entries) {
+      final quarterStories = entry.value
+        ..sort((a, b) {
+          final byDate = a.date.compareTo(b.date);
+          if (byDate != 0) return byDate;
+          return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+        });
+
+      final first = quarterStories.first;
+      final normalizedStories = <MissionQuarterlyStory>[];
+      for (var i = 0; i < quarterStories.length && i < 13; i++) {
+        final story = quarterStories[i];
+        normalizedStories.add(
+          MissionQuarterlyStory(
+            id: '${_quarterIssueId(story.year, story.quarter, audience)}-week-${(i + 1).toString().padLeft(2, '0')}',
+            year: story.year,
+            quarter: story.quarter,
+            audience: audience,
+            weekNumber: i + 1,
+            title: story.title,
+            date: story.date,
+            slug: story.slug,
+            sourceUrl: story.sourceUrl,
+            filePath: story.filePath,
+            pdfUrl: story.pdfUrl,
+            localPdfPath: story.localPdfPath,
+            heroImageUrl: story.heroImageUrl,
+            localHeroImagePath: story.localHeroImagePath,
+            markdownContent: story.markdownContent,
+            originalHtmlBackup: story.originalHtmlBackup,
+            createdAt: story.createdAt,
+            updatedAt: DateTime.now().toIso8601String(),
+          ),
+        );
+      }
+
+      out.add(
+        MissionQuarterlyIssue(
+          audience: audience,
+          id: _quarterIssueId(first.year, first.quarter, audience),
+          title: _missionQuarterTitle(first.year, first.quarter, audience),
+          year: first.year,
+          quarter: first.quarter,
+          humanDate: _humanDate(first.year, first.quarter),
+          sourceUrl: landingUrl,
+          coverUrl: normalizedStories
+              .map((story) => story.heroImageUrl)
+              .firstWhere((url) => url.trim().isNotEmpty, orElse: () => ''),
+          stories: normalizedStories,
+        ),
+      );
+    }
+
+    out.sort((a, b) => b.sortKey.compareTo(a.sortKey));
+    return out;
+  }
+
+  List<MissionQuarterlyStory> _extractStoriesFromListing({
+    required MissionQuarterlyAudience audience,
+    required String listingUrl,
+    required dom.Document doc,
+  }) {
+    final body = doc.body;
+    if (body == null) return const <MissionQuarterlyStory>[];
+
+    final nodes = body.querySelectorAll('h1, h2, h3, h4, p, li, a').toList();
+    final stories = <MissionQuarterlyStory>[];
+    final seen = <String>{};
+    int? currentYear;
+
+    for (var i = 0; i < nodes.length; i++) {
+      final node = nodes[i];
+      final text = _cleanMissionHtmlText(node.text);
+      final headingQuarter = _parseQuarterHeading(text);
+      if (headingQuarter != null) {
+        currentYear = headingQuarter.year;
+      }
+
+      if (node.localName != 'a') continue;
+      if (!_isMissionStoryAnchor(node, listingUrl)) continue;
+
+      final title = text;
+      final lowerTitle = title.toLowerCase();
+      if (title.length < 3 ||
+          lowerTitle == 'read more' ||
+          lowerTitle.contains('download')) {
+        continue;
+      }
+
+      final sourceUrl = _normalizedMissionUrl(
+        _toAbsoluteUrl(node.attributes['href'] ?? '', listingUrl),
+      );
+      if (sourceUrl.isEmpty || !seen.add(sourceUrl)) continue;
+
+      final date = _findListingStoryDate(
+        nodes,
+        i,
+        listingUrl: listingUrl,
+        currentYear: currentYear,
+      );
+      if (date == null) continue;
+
+      final excerpt = _findListingStoryExcerpt(
+        nodes,
+        i,
+        listingUrl: listingUrl,
+      );
+      final quarter = ((date.month - 1) ~/ 3) + 1;
+      final now = DateTime.now().toIso8601String();
+
+      stories.add(
+        MissionQuarterlyStory(
+          id: '',
+          year: date.year,
+          quarter: quarter,
+          audience: audience,
+          weekNumber: 0,
+          title: title,
+          date: _dateOnly(date),
+          slug: _slugFromUrl(sourceUrl),
+          sourceUrl: sourceUrl,
+          filePath: '',
+          markdownContent: excerpt,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+    }
+
+    stories.sort((a, b) {
+      final byDate = a.date.compareTo(b.date);
+      if (byDate != 0) return byDate;
+      return a.title.toLowerCase().compareTo(b.title.toLowerCase());
     });
+    return stories;
+  }
+
+  bool _isMissionStoryAnchor(dom.Element node, String baseUrl) {
+    final absolute = _toAbsoluteUrl(node.attributes['href'] ?? '', baseUrl);
+    final uri = Uri.tryParse(absolute);
+    return uri != null && _isMissionStoryUrl(uri, baseUrl);
+  }
+
+  bool _isMissionStoryUrl(Uri uri, String listingUrl) {
+    final host = uri.host.toLowerCase();
+    final path = uri.path.replaceFirst(RegExp(r'/+$'), '');
+    final listingPath = Uri.parse(
+      listingUrl,
+    ).path.replaceFirst(RegExp(r'/+$'), '');
+
+    final isCanonicalHost =
+        host == 'adventistmission.org' || host == 'www.adventistmission.org';
+    final isCanonicalMissionStory =
+        isCanonicalHost &&
+        path.startsWith('$listingPath/') &&
+        path != listingPath;
+
+    final isLegacyMissionStory =
+        host == 'am.adventistmission.org' &&
+        RegExp(r'^/[ac]\d+$').hasMatch(path);
+
+    return isCanonicalMissionStory || isLegacyMissionStory;
+  }
+
+  String _normalizedMissionUrl(String value) {
+    final uri = Uri.tryParse(value);
+    if (uri == null) return '';
+    return uri.replace(fragment: '').toString();
+  }
+
+  bool _isSecurityCheckpointHtml(String rawHtml) {
+    final lower = rawHtml.toLowerCase();
+    return lower.contains('vercel security checkpoint') ||
+        lower.contains('/.well-known/vercel/security') ||
+        lower.contains('we\'re verifying your browser') ||
+        lower.contains('enable javascript to continue');
+  }
+
+  ({int year, int quarter})? _parseQuarterHeading(String value) {
+    final match = RegExp(
+      r'\b(1st|2nd|3rd|4th|first|second|third|fourth)\s+Quarter\s+(20\d{2})\b',
+      caseSensitive: false,
+    ).firstMatch(value);
+    if (match == null) return null;
+
+    final quarterText = (match.group(1) ?? '').toLowerCase();
+    final quarter = switch (quarterText) {
+      '1st' || 'first' => 1,
+      '2nd' || 'second' => 2,
+      '3rd' || 'third' => 3,
+      '4th' || 'fourth' => 4,
+      _ => 0,
+    };
+    final year = int.tryParse(match.group(2) ?? '');
+    if (quarter <= 0 || year == null) return null;
+    return (year: year, quarter: quarter);
+  }
+
+  DateTime? _findListingStoryDate(
+    List<dom.Element> nodes,
+    int storyIndex, {
+    required String listingUrl,
+    required int? currentYear,
+  }) {
+    for (
+      var i = storyIndex + 1;
+      i < nodes.length && i <= storyIndex + 10;
+      i++
+    ) {
+      final node = nodes[i];
+      final text = _cleanMissionHtmlText(node.text);
+      if (text.isEmpty) continue;
+      if (_parseQuarterHeading(text) != null) return null;
+      if (i > storyIndex + 1 && _isMissionStoryAnchor(node, listingUrl)) {
+        return null;
+      }
+
+      final parsed = _parseArticleDate(text);
+      if (parsed != null) return parsed;
+
+      final partial = _parseMonthDay(text, currentYear);
+      if (partial != null) return partial;
+    }
+    return null;
+  }
+
+  String _findListingStoryExcerpt(
+    List<dom.Element> nodes,
+    int storyIndex, {
+    required String listingUrl,
+  }) {
+    for (
+      var i = storyIndex + 1;
+      i < nodes.length && i <= storyIndex + 12;
+      i++
+    ) {
+      final node = nodes[i];
+      final text = _cleanMissionHtmlText(node.text);
+      if (text.isEmpty) continue;
+      if (_parseQuarterHeading(text) != null) break;
+      if (i > storyIndex + 1 && _isMissionStoryAnchor(node, listingUrl)) break;
+
+      final lower = text.toLowerCase();
+      if (lower == 'read more' || lower.contains('download now')) continue;
+      if (_parseArticleDate(text) != null ||
+          _parseMonthDay(text, 2000) != null) {
+        continue;
+      }
+      if (text.length >= 35) return text;
+    }
+    return '';
+  }
+
+  Future<List<String>> _crawlMissionArticleUrls(String listingUrl) async {
+    final seenPages = <String>{};
+    final pendingPages = <String>[listingUrl];
+    final articleUrls = <String>{};
+    final listingPath = Uri.parse(
+      listingUrl,
+    ).path.replaceFirst(RegExp(r'/+$'), '');
+
+    while (pendingPages.isNotEmpty && seenPages.length < 6) {
+      final pageUrl = pendingPages.removeAt(0);
+      if (!seenPages.add(pageUrl)) continue;
+
+      final response = await http
+          .get(Uri.parse(pageUrl), headers: _missionPageHeaders)
+          .timeout(const Duration(seconds: 18));
+      if (response.statusCode != 200 || response.bodyBytes.isEmpty) {
+        throw Exception(
+          'Failed to load mission articles (${response.statusCode})',
+        );
+      }
+
+      final rawHtml = utf8.decode(response.bodyBytes);
+      if (_isSecurityCheckpointHtml(rawHtml)) {
+        throw Exception('Mission articles blocked by security checkpoint');
+      }
+
+      final doc = html_parser.parse(rawHtml);
+      for (final anchor in doc.querySelectorAll('a[href]')) {
+        final href = (anchor.attributes['href'] ?? '').trim();
+        final absolute = _toAbsoluteUrl(href, pageUrl);
+        if (absolute.isEmpty) continue;
+        final uri = Uri.tryParse(absolute);
+        if (uri == null) continue;
+        final path = uri.path.replaceFirst(RegExp(r'/+$'), '');
+        final text = anchor.text.toLowerCase().trim();
+
+        if (_isMissionStoryUrl(uri, listingUrl)) {
+          articleUrls.add(uri.replace(fragment: '').toString());
+          continue;
+        }
+
+        final isListingPage = path == listingPath;
+        final looksPaged =
+            uri.query.isNotEmpty ||
+            text.contains('next') ||
+            text.contains('older') ||
+            text.contains('more');
+        if (isListingPage && looksPaged) {
+          final normalized = uri.replace(fragment: '').toString();
+          if (!seenPages.contains(normalized) &&
+              !pendingPages.contains(normalized)) {
+            pendingPages.add(normalized);
+          }
+        }
+      }
+    }
+
+    final out = articleUrls.toList()..sort();
+    return out;
+  }
+
+  Future<MissionQuarterlyStory?> _fetchStoryFromArticle(
+    MissionQuarterlyAudience audience,
+    String url,
+  ) async {
+    try {
+      final response = await http
+          .get(Uri.parse(url), headers: _missionPageHeaders)
+          .timeout(const Duration(seconds: 18));
+      if (response.statusCode != 200 || response.bodyBytes.isEmpty) {
+        return null;
+      }
+
+      final rawHtml = utf8.decode(response.bodyBytes);
+      if (_isSecurityCheckpointHtml(rawHtml)) {
+        throw Exception('Mission story blocked by security checkpoint');
+      }
+
+      final doc = html_parser.parse(rawHtml);
+      final date = _extractArticleDate(doc, rawHtml, url);
+      if (date == null) return null;
+
+      final title = _extractArticleTitle(doc, rawHtml);
+      if (title.trim().isEmpty) return null;
+
+      final body = _extractArticleBody(doc);
+      final markdown = _markdownFromMissionHtml(body);
+      if (markdown.trim().length < 80) return null;
+
+      final quarter = ((date.month - 1) ~/ 3) + 1;
+      final heroImage = _extractArticleHeroImage(doc, rawHtml, url);
+      return MissionQuarterlyStory(
+        id: '',
+        year: date.year,
+        quarter: quarter,
+        audience: audience,
+        weekNumber: 0,
+        title: title,
+        date: _dateOnly(date),
+        slug: _slugFromUrl(url),
+        sourceUrl: url,
+        filePath: '',
+        heroImageUrl: heroImage,
+        markdownContent: markdown,
+        originalHtmlBackup: body.innerHtml.trim(),
+        createdAt: DateTime.now().toIso8601String(),
+        updatedAt: DateTime.now().toIso8601String(),
+      );
+    } catch (e) {
+      debugPrint('Mission story fetch skipped ($url): $e');
+      return null;
+    }
+  }
+
+  DateTime? _extractArticleDate(
+    dom.Document doc,
+    String rawHtml,
+    String sourceUrl,
+  ) {
+    for (final selector in const [
+      'meta[property="article:published_time"]',
+      'meta[name="date"]',
+      'meta[name="pubdate"]',
+    ]) {
+      final value = doc.querySelector(selector)?.attributes['content'];
+      final parsed = _parseArticleDate(value ?? '');
+      if (parsed != null) return parsed;
+    }
+
+    for (final time in doc.querySelectorAll('time')) {
+      final parsed =
+          _parseArticleDate(time.attributes['datetime'] ?? '') ??
+          _parseArticleDate(time.text);
+      if (parsed != null) return parsed;
+    }
+
+    final scanEnd = rawHtml.length < 9000 ? rawHtml.length : 9000;
+    final parsedFromHtml = _parseArticleDate(rawHtml.substring(0, scanEnd));
+    if (parsedFromHtml != null) return parsedFromHtml;
+
+    return _parseMissionSabbathDate(doc, rawHtml, sourceUrl);
+  }
+
+  DateTime? _parseArticleDate(String value) {
+    final text = value.replaceAll('\u00a0', ' ');
+    final iso = RegExp(r'(\d{4})-(\d{2})-(\d{2})').firstMatch(text);
+    if (iso != null) {
+      return DateTime(
+        int.parse(iso.group(1)!),
+        int.parse(iso.group(2)!),
+        int.parse(iso.group(3)!),
+      );
+    }
+
+    final monthMatch = RegExp(
+      r'(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2}),\s+(\d{4})',
+      caseSensitive: false,
+    ).firstMatch(text);
+    if (monthMatch == null) return null;
+
+    const months = {
+      'january': 1,
+      'february': 2,
+      'march': 3,
+      'april': 4,
+      'may': 5,
+      'june': 6,
+      'july': 7,
+      'august': 8,
+      'september': 9,
+      'october': 10,
+      'november': 11,
+      'december': 12,
+    };
+    final month = months[(monthMatch.group(1) ?? '').toLowerCase()];
+    if (month == null) return null;
+    return DateTime(
+      int.parse(monthMatch.group(3)!),
+      month,
+      int.parse(monthMatch.group(2)!),
+    );
+  }
+
+  DateTime? _parseMonthDay(String value, int? year) {
+    if (year == null) return null;
+    final text = value.replaceAll('\u00a0', ' ');
+    final monthMatch = RegExp(
+      r'(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2})(?!,\s*\d{4})',
+      caseSensitive: false,
+    ).firstMatch(text);
+    if (monthMatch == null) return null;
+
+    const months = {
+      'january': 1,
+      'february': 2,
+      'march': 3,
+      'april': 4,
+      'may': 5,
+      'june': 6,
+      'july': 7,
+      'august': 8,
+      'september': 9,
+      'october': 10,
+      'november': 11,
+      'december': 12,
+    };
+    final month = months[(monthMatch.group(1) ?? '').toLowerCase()];
+    if (month == null) return null;
+    return DateTime(year, month, int.parse(monthMatch.group(2)!));
+  }
+
+  DateTime? _parseMissionSabbathDate(
+    dom.Document doc,
+    String rawHtml,
+    String sourceUrl,
+  ) {
+    final year =
+        _yearFromMissionStoryUrl(sourceUrl) ?? _extractMissionYear(doc);
+    if (year == null) return null;
+
+    final text = _cleanMissionHtmlText(doc.body?.text ?? rawHtml);
+    final match = RegExp(
+      r'(?:story is for Sabbath|Sabbath),?\s+(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2})',
+      caseSensitive: false,
+    ).firstMatch(text);
+    if (match == null) return null;
+
+    const months = {
+      'january': 1,
+      'february': 2,
+      'march': 3,
+      'april': 4,
+      'may': 5,
+      'june': 6,
+      'july': 7,
+      'august': 8,
+      'september': 9,
+      'october': 10,
+      'november': 11,
+      'december': 12,
+    };
+    final month = months[(match.group(1) ?? '').toLowerCase()];
+    if (month == null) return null;
+
+    return DateTime(year, month, int.parse(match.group(2)!));
+  }
+
+  int? _yearFromMissionStoryUrl(String url) {
+    final slug = _slugFromUrl(url);
+    final match = RegExp(r'^[ac](\d{2})\d+$').firstMatch(slug);
+    if (match == null) return null;
+    return 2000 + int.parse(match.group(1)!);
+  }
+
+  int? _extractMissionYear(dom.Document doc) {
+    final text = _cleanMissionHtmlText(doc.body?.text ?? '');
+    final match = RegExp(r'\b(20\d{2})\b').firstMatch(text);
+    if (match == null) return null;
+    return int.tryParse(match.group(1)!);
+  }
+
+  String _extractArticleTitle(dom.Document doc, String rawHtml) {
+    final metaTitle =
+        doc.querySelector('meta[property="og:title"]')?.attributes['content'] ??
+        doc.querySelector('meta[name="twitter:title"]')?.attributes['content'];
+    final title = (metaTitle ?? doc.querySelector('h1')?.text ?? '')
+        .replaceAll(RegExp(r'\s+\|\s+Adventist Mission.*$'), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (title.isNotEmpty) return title;
+    return _cleanMissionHtmlText(doc.querySelector('title')?.text ?? '');
+  }
+
+  dom.Element _extractArticleBody(dom.Document doc) {
+    final candidates = [
+      ...doc.querySelectorAll('article'),
+      ...doc.querySelectorAll('main'),
+      if (doc.body != null) doc.body!,
+    ];
+    for (final candidate in candidates) {
+      final text = candidate.text.replaceAll(RegExp(r'\s+'), ' ').trim();
+      if (text.length > 120) return candidate;
+    }
+    return doc.body ?? dom.Element.tag('body');
+  }
+
+  String _extractArticleHeroImage(
+    dom.Document doc,
+    String rawHtml,
+    String baseUrl,
+  ) {
+    final meta =
+        doc.querySelector('meta[property="og:image"]')?.attributes['content'] ??
+        doc.querySelector('meta[name="twitter:image"]')?.attributes['content'];
+    if ((meta ?? '').trim().isNotEmpty) return _toAbsoluteUrl(meta!, baseUrl);
+    final src = doc
+        .querySelector('article img[src], main img[src]')
+        ?.attributes['src'];
+    return _toAbsoluteUrl(src ?? '', baseUrl);
+  }
+
+  String _markdownFromMissionHtml(dom.Element body) {
+    final buffer = StringBuffer();
+    for (final node in body.querySelectorAll(
+      'h1, h2, h3, h4, p, blockquote, li, img',
+    )) {
+      final tag = node.localName ?? '';
+      if (_isNoiseNode(node)) continue;
+
+      if (tag == 'img') {
+        final src = (node.attributes['src'] ?? '').trim();
+        if (src.isEmpty) continue;
+        final alt = _cleanMissionHtmlText(node.attributes['alt'] ?? '');
+        buffer.writeln('\n![${alt.isEmpty ? 'Mission image' : alt}]($src)\n');
+        continue;
+      }
+
+      final text = _cleanMissionHtmlText(node.text);
+      if (text.isEmpty || _isMissionArticleNoise(text)) continue;
+
+      if (tag == 'h1') {
+        buffer.writeln('\n# $text\n');
+      } else if (tag == 'h2' || tag == 'h3' || tag == 'h4') {
+        buffer.writeln('\n## $text\n');
+      } else if (tag == 'blockquote') {
+        buffer.writeln('\n> $text\n');
+      } else if (tag == 'li') {
+        buffer.writeln('- $text');
+      } else {
+        buffer.writeln('\n$text\n');
+      }
+    }
+    return buffer.toString().replaceAll(RegExp(r'\n{3,}'), '\n\n').trim();
+  }
+
+  bool _isNoiseNode(dom.Element node) {
+    final marker = '${node.className} ${node.id}'.toLowerCase();
+    return marker.contains('nav') ||
+        marker.contains('menu') ||
+        marker.contains('footer') ||
+        marker.contains('share') ||
+        marker.contains('social') ||
+        marker.contains('newsletter') ||
+        marker.contains('breadcrumb');
+  }
+
+  bool _isMissionArticleNoise(String text) {
+    final lower = text.toLowerCase();
+    return lower.contains('sign up for our newsletter') ||
+        lower.contains('share this') ||
+        lower == 'adventist mission' ||
+        lower.contains('mission offering bank') ||
+        lower.contains('download this issue');
+  }
+
+  String _cleanMissionHtmlText(String raw) {
+    return raw.replaceAll('\u00a0', ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+  }
+
+  String _dateOnly(DateTime value) {
+    return '${value.year.toString().padLeft(4, '0')}-'
+        '${value.month.toString().padLeft(2, '0')}-'
+        '${value.day.toString().padLeft(2, '0')}';
+  }
+
+  String _slugFromUrl(String url) {
+    final path = Uri.tryParse(url)?.path ?? '';
+    final parts = path.split('/').where((part) => part.isNotEmpty).toList();
+    final slug = parts.isEmpty ? '' : parts.last;
+    return slug
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9._-]+'), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+  }
+
+  String _quarterIssueId(
+    int year,
+    int quarter,
+    MissionQuarterlyAudience audience,
+  ) {
+    final category = audience == MissionQuarterlyAudience.children
+        ? 'children'
+        : 'youth-adult';
+    return '$year-Q$quarter-$category';
+  }
+
+  String _missionQuarterTitle(
+    int year,
+    int quarter,
+    MissionQuarterlyAudience audience,
+  ) {
+    final prefix = audience == MissionQuarterlyAudience.children
+        ? 'Children’s'
+        : 'Youth & Adult';
+    return '$prefix Mission Quarterly $year Q$quarter';
   }
 
   bool _hasCachedLibrary(
@@ -365,28 +1074,7 @@ class MissionQuarterlyService {
       final decoded = raw is String ? jsonDecode(raw) : raw;
       if (decoded is! Map) return const {};
 
-      List<MissionQuarterlyIssue> parseList(
-        MissionQuarterlyAudience audience,
-        dynamic value,
-      ) {
-        if (value is! List) return const <MissionQuarterlyIssue>[];
-        return value
-            .whereType<Map>()
-            .map((item) => _issueFromJson(audience, item))
-            .whereType<MissionQuarterlyIssue>()
-            .toList();
-      }
-
-      return _sortLibrary({
-        MissionQuarterlyAudience.adultYouth: parseList(
-          MissionQuarterlyAudience.adultYouth,
-          decoded['adultYouth'],
-        ),
-        MissionQuarterlyAudience.children: parseList(
-          MissionQuarterlyAudience.children,
-          decoded['children'],
-        ),
-      });
+      return _libraryFromDecodedMap(decoded);
     } catch (e) {
       debugPrint('Mission library cache read skipped: $e');
       return const {};
@@ -415,6 +1103,8 @@ class MissionQuarterlyService {
 
   Map<String, dynamic> _issueToJson(MissionQuarterlyIssue issue) {
     return {
+      'id': issue.effectiveId,
+      'status': issue.status,
       'title': issue.title,
       'year': issue.year,
       'quarter': issue.quarter,
@@ -422,6 +1112,10 @@ class MissionQuarterlyService {
       'pdfUrl': issue.pdfUrl,
       'sourceUrl': issue.sourceUrl,
       'coverUrl': issue.coverUrl,
+      'localCoverPath': issue.localCoverPath,
+      'originalPdfUrl': issue.originalPdfUrl,
+      'originalPdfLocalPath': issue.originalPdfLocalPath,
+      'stories': issue.stories.map(_storyToJson).toList(),
     };
   }
 
@@ -432,9 +1126,11 @@ class MissionQuarterlyService {
     final year = int.tryParse((raw['year'] ?? '').toString()) ?? 0;
     final quarter = int.tryParse((raw['quarter'] ?? '').toString()) ?? 0;
     final pdfUrl = (raw['pdfUrl'] ?? '').toString();
-    if (year <= 0 || quarter <= 0 || pdfUrl.trim().isEmpty) return null;
+    if (year <= 0 || quarter <= 0) return null;
     return MissionQuarterlyIssue(
       audience: audience,
+      id: (raw['id'] ?? '').toString(),
+      status: (raw['status'] ?? 'published').toString(),
       title: (raw['title'] ?? _quarterTitle(year, quarter)).toString(),
       year: year,
       quarter: quarter,
@@ -442,7 +1138,457 @@ class MissionQuarterlyService {
       pdfUrl: pdfUrl,
       sourceUrl: (raw['sourceUrl'] ?? pdfUrl).toString(),
       coverUrl: (raw['coverUrl'] ?? '').toString(),
+      localCoverPath: (raw['localCoverPath'] ?? '').toString(),
+      originalPdfUrl: (raw['originalPdfUrl'] ?? '').toString(),
+      originalPdfLocalPath: (raw['originalPdfLocalPath'] ?? '').toString(),
+      stories: _storiesFromJson(audience, year, quarter, raw['stories']),
     );
+  }
+
+  Future<Map<MissionQuarterlyAudience, List<MissionQuarterlyIssue>>>
+  _loadBundledLibrary() async {
+    try {
+      final manifestLibrary = await _loadBundledManifestLibrary();
+      if (_hasCachedLibrary(manifestLibrary)) {
+        return manifestLibrary;
+      }
+
+      final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
+      final quarterPaths =
+          manifest
+              .listAssets()
+              .where(
+                (path) =>
+                    path.startsWith(_assetRoot) &&
+                    path.endsWith('/quarter.yml'),
+              )
+              .toList()
+            ..sort();
+
+      final adult = <MissionQuarterlyIssue>[];
+      final children = <MissionQuarterlyIssue>[];
+
+      for (final path in quarterPaths) {
+        final raw = await rootBundle.loadString(path);
+        final issue = _issueFromQuarterYaml(path, raw);
+        if (issue == null) continue;
+        if (issue.audience == MissionQuarterlyAudience.children) {
+          children.add(issue);
+        } else {
+          adult.add(issue);
+        }
+      }
+
+      return _sortLibrary({
+        MissionQuarterlyAudience.adultYouth: adult,
+        MissionQuarterlyAudience.children: children,
+      });
+    } catch (e) {
+      debugPrint('Mission bundled library load skipped: $e');
+      return const {};
+    }
+  }
+
+  Future<Map<MissionQuarterlyAudience, List<MissionQuarterlyIssue>>>
+  _loadBundledManifestLibrary() async {
+    try {
+      final raw = await rootBundle.loadString('${_assetRoot}library.json');
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return const {};
+      return _libraryFromDecodedMap(decoded);
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  MissionQuarterlyIssue? _issueFromQuarterYaml(String assetPath, String raw) {
+    final yaml = _parseQuarterYaml(raw);
+    final year = int.tryParse((yaml['year'] ?? '').toString()) ?? 0;
+    final quarter = _parseQuarterValue((yaml['quarter'] ?? '').toString());
+    final category = (yaml['category'] ?? '').toString();
+    final audience = _audienceFromCategory(category);
+    if (year <= 0 || quarter <= 0 || audience == null) return null;
+
+    final baseDir = assetPath.substring(0, assetPath.lastIndexOf('/'));
+    final id = (yaml['id'] ?? '').toString();
+    final coverValue = (yaml['cover'] ?? '').toString().trim();
+    final coverImageUrl = (yaml['coverImageUrl'] ?? '').toString().trim();
+    final originalPdfUrl = (yaml['originalPdfUrl'] ?? '').toString().trim();
+    final originalPdfLocalPath = (yaml['originalPdfLocalPath'] ?? '')
+        .toString()
+        .trim();
+    final pdfUrl = (yaml['pdfUrl'] ?? originalPdfUrl).toString().trim();
+    final stories = _storiesFromQuarterYaml(
+      audience: audience,
+      year: year,
+      quarter: quarter,
+      baseDir: baseDir,
+      issueId: id,
+      rawStories: yaml['stories'],
+    );
+
+    return MissionQuarterlyIssue(
+      audience: audience,
+      id: id,
+      status: (yaml['status'] ?? 'published').toString(),
+      title: (yaml['title'] ?? _quarterTitle(year, quarter)).toString(),
+      year: year,
+      quarter: quarter,
+      humanDate: _humanDate(year, quarter),
+      pdfUrl: pdfUrl,
+      sourceUrl: (yaml['sourceUrl'] ?? '').toString(),
+      coverUrl: coverImageUrl.isNotEmpty || _isRemoteUrl(coverValue)
+          ? (coverImageUrl.isNotEmpty ? coverImageUrl : coverValue)
+          : '',
+      localCoverPath: coverValue.isNotEmpty && !_isRemoteUrl(coverValue)
+          ? '$baseDir/$coverValue'
+          : '',
+      originalPdfUrl: originalPdfUrl,
+      originalPdfLocalPath:
+          originalPdfLocalPath.isNotEmpty && !_isRemoteUrl(originalPdfLocalPath)
+          ? '$baseDir/$originalPdfLocalPath'
+          : originalPdfLocalPath,
+      stories: stories,
+    );
+  }
+
+  List<MissionQuarterlyStory> _storiesFromQuarterYaml({
+    required MissionQuarterlyAudience audience,
+    required int year,
+    required int quarter,
+    required String baseDir,
+    required String issueId,
+    required dynamic rawStories,
+  }) {
+    if (rawStories is! List) return const <MissionQuarterlyStory>[];
+    return rawStories
+        .whereType<Map<String, String>>()
+        .map((raw) {
+          final week = int.tryParse((raw['week'] ?? '').toString()) ?? 0;
+          final file = (raw['file'] ?? '').trim();
+          final pdfUrl = (raw['pdfUrl'] ?? '').trim();
+          final rawLocalPdf = (raw['localPdfPath'] ?? raw['pdfLocalPath'] ?? '')
+              .trim();
+          if (week <= 0 ||
+              (file.isEmpty && pdfUrl.isEmpty && rawLocalPdf.isEmpty)) {
+            return null;
+          }
+          final heroImage = (raw['heroImage'] ?? '').trim();
+          final heroImageUrl = (raw['heroImageUrl'] ?? '').trim();
+          return MissionQuarterlyStory(
+            id:
+                (raw['id'] ??
+                        '$issueId-week-${week.toString().padLeft(2, '0')}')
+                    .trim(),
+            year: year,
+            quarter: quarter,
+            audience: audience,
+            weekNumber: week,
+            title: (raw['title'] ?? 'Week $week').trim(),
+            date: (raw['date'] ?? '').trim(),
+            slug: (raw['slug'] ?? '').trim(),
+            sourceUrl: (raw['sourceUrl'] ?? '').trim(),
+            filePath: file.isEmpty ? '' : '$baseDir/$file',
+            pdfUrl: pdfUrl,
+            localPdfPath: rawLocalPdf.isNotEmpty && !_isRemoteUrl(rawLocalPdf)
+                ? '$baseDir/$rawLocalPdf'
+                : rawLocalPdf,
+            heroImageUrl: heroImageUrl.isNotEmpty
+                ? heroImageUrl
+                : _isRemoteUrl(heroImage)
+                ? heroImage
+                : '',
+            localHeroImagePath: heroImage.isNotEmpty && !_isRemoteUrl(heroImage)
+                ? '$baseDir/$heroImage'
+                : '',
+            createdAt: (raw['createdAt'] ?? '').trim(),
+            updatedAt: (raw['updatedAt'] ?? '').trim(),
+          );
+        })
+        .whereType<MissionQuarterlyStory>()
+        .toList()
+      ..sort((a, b) => a.weekNumber.compareTo(b.weekNumber));
+  }
+
+  Future<MissionQuarterlyStoryContent> fetchStoryContent(
+    MissionQuarterlyStory story,
+  ) async {
+    if (story.sourceUrl.trim().isNotEmpty) {
+      final cached = await _readCachedStoryContent(story);
+      if (cached != null) return cached;
+
+      final fresh = await _fetchStoryFromArticle(
+        story.audience,
+        story.sourceUrl,
+      );
+      if (fresh != null && fresh.markdownContent.trim().isNotEmpty) {
+        final content = MissionQuarterlyStoryContent(
+          story: story,
+          markdownContent: fresh.markdownContent,
+          originalHtmlBackup: fresh.originalHtmlBackup,
+        );
+        await _writeCachedStoryContent(story, content);
+        return content;
+      }
+    }
+
+    if (story.markdownContent.trim().isNotEmpty) {
+      return MissionQuarterlyStoryContent(
+        story: story,
+        markdownContent: story.markdownContent,
+        originalHtmlBackup: story.originalHtmlBackup,
+      );
+    }
+
+    if (story.filePath.trim().isEmpty) {
+      throw Exception('Mission story content is not available yet.');
+    }
+
+    final raw = await rootBundle.loadString(story.filePath);
+    final parsed = _parseMarkdownWithFrontmatter(raw);
+    return MissionQuarterlyStoryContent(
+      story: story,
+      markdownContent: parsed.$1,
+      originalHtmlBackup: parsed.$2,
+    );
+  }
+
+  Future<MissionQuarterlyStoryContent?> _readCachedStoryContent(
+    MissionQuarterlyStory story,
+  ) async {
+    try {
+      final box = await Hive.openBox(_libraryCacheBox);
+      final raw = box.get(_storyContentCacheKey(story));
+      if (raw == null) return null;
+      final decoded = raw is String ? jsonDecode(raw) : raw;
+      if (decoded is! Map) return null;
+      final markdown = (decoded['markdownContent'] ?? '').toString();
+      if (markdown.trim().isEmpty) return null;
+      return MissionQuarterlyStoryContent(
+        story: story,
+        markdownContent: markdown,
+        originalHtmlBackup: (decoded['originalHtmlBackup'] ?? '').toString(),
+      );
+    } catch (e) {
+      debugPrint('Mission story cache read skipped: $e');
+      return null;
+    }
+  }
+
+  Future<void> _writeCachedStoryContent(
+    MissionQuarterlyStory story,
+    MissionQuarterlyStoryContent content,
+  ) async {
+    try {
+      final box = await Hive.openBox(_libraryCacheBox);
+      await box.put(
+        _storyContentCacheKey(story),
+        jsonEncode({
+          'updatedAt': DateTime.now().toIso8601String(),
+          'markdownContent': content.markdownContent,
+          'originalHtmlBackup': content.originalHtmlBackup,
+        }),
+      );
+    } catch (e) {
+      debugPrint('Mission story cache write skipped: $e');
+    }
+  }
+
+  String _storyContentCacheKey(MissionQuarterlyStory story) {
+    final source = story.sourceUrl.trim().isNotEmpty
+        ? story.sourceUrl.trim()
+        : story.id;
+    final encoded = base64Url.encode(utf8.encode(source));
+    return '$_storyContentCachePrefix$encoded';
+  }
+
+  Map<String, dynamic> _parseQuarterYaml(String raw) {
+    final out = <String, dynamic>{};
+    final stories = <Map<String, String>>[];
+    Map<String, String>? currentStory;
+    var inStories = false;
+
+    for (final originalLine in raw.split('\n')) {
+      final line = originalLine.replaceAll('\r', '');
+      final trimmed = line.trim();
+      if (trimmed.isEmpty || trimmed.startsWith('#')) continue;
+
+      if (trimmed == 'stories:') {
+        inStories = true;
+        out['stories'] = stories;
+        continue;
+      }
+
+      if (inStories) {
+        if (trimmed.startsWith('- ')) {
+          currentStory = <String, String>{};
+          stories.add(currentStory);
+          final rest = trimmed.substring(2).trim();
+          if (rest.contains(':')) {
+            final entry = _splitYamlEntry(rest);
+            currentStory[entry.$1] = entry.$2;
+          }
+          continue;
+        }
+
+        if (line.startsWith(' ') && currentStory != null) {
+          final entry = _splitYamlEntry(trimmed);
+          if (entry.$1.isNotEmpty) currentStory[entry.$1] = entry.$2;
+          continue;
+        }
+
+        inStories = false;
+      }
+
+      final entry = _splitYamlEntry(trimmed);
+      if (entry.$1.isNotEmpty) out[entry.$1] = entry.$2;
+    }
+
+    out['stories'] = stories;
+    return out;
+  }
+
+  (String, String) _splitYamlEntry(String line) {
+    final index = line.indexOf(':');
+    if (index < 0) return ('', '');
+    final key = line.substring(0, index).trim();
+    final rawValue = line.substring(index + 1).trim();
+    return (key, _parseYamlScalar(rawValue));
+  }
+
+  String _parseYamlScalar(String value) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty || trimmed == 'null') return '';
+    if ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+        (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
+      try {
+        if (trimmed.startsWith('"')) return jsonDecode(trimmed).toString();
+        return trimmed.substring(1, trimmed.length - 1);
+      } catch (_) {
+        return trimmed.substring(1, trimmed.length - 1);
+      }
+    }
+    return trimmed;
+  }
+
+  int _parseQuarterValue(String value) {
+    final cleaned = value.trim().toUpperCase().replaceFirst('Q', '');
+    final quarter = int.tryParse(cleaned) ?? 0;
+    return quarter >= 1 && quarter <= 4 ? quarter : 0;
+  }
+
+  MissionQuarterlyAudience? _audienceFromCategory(String category) {
+    final normalized = category.trim().toLowerCase().replaceAll('-', '_');
+    if (normalized == 'children') return MissionQuarterlyAudience.children;
+    if (normalized == 'youth_adult' ||
+        normalized == 'adult_youth' ||
+        normalized == 'youth_and_adult') {
+      return MissionQuarterlyAudience.adultYouth;
+    }
+    return null;
+  }
+
+  bool _isRemoteUrl(String value) {
+    final lower = value.trim().toLowerCase();
+    return lower.startsWith('http://') || lower.startsWith('https://');
+  }
+
+  (String, String) _parseMarkdownWithFrontmatter(String raw) {
+    final normalized = raw.replaceAll('\r\n', '\n');
+    if (!normalized.startsWith('---\n')) return (normalized.trim(), '');
+
+    final end = normalized.indexOf('\n---', 4);
+    if (end < 0) return (normalized.trim(), '');
+
+    final frontmatter = normalized.substring(4, end);
+    final content = normalized.substring(end + 4).trim();
+    var originalHtml = '';
+    for (final line in frontmatter.split('\n')) {
+      final entry = _splitYamlEntry(line.trim());
+      if (entry.$1 == 'originalHtmlBackup') {
+        originalHtml = entry.$2;
+        break;
+      }
+    }
+    return (content, originalHtml);
+  }
+
+  Map<String, dynamic> _storyToJson(MissionQuarterlyStory story) {
+    return {
+      'id': story.id,
+      'year': story.year,
+      'quarter': story.quarter,
+      'category': story.audience == MissionQuarterlyAudience.children
+          ? 'children'
+          : 'youth_adult',
+      'weekNumber': story.weekNumber,
+      'title': story.title,
+      'date': story.date,
+      'slug': story.slug,
+      'sourceUrl': story.sourceUrl,
+      'filePath': story.filePath,
+      'pdfUrl': story.pdfUrl,
+      'localPdfPath': story.localPdfPath,
+      'heroImageUrl': story.heroImageUrl,
+      'localHeroImagePath': story.localHeroImagePath,
+      'markdownContent': story.markdownContent,
+      'originalHtmlBackup': story.originalHtmlBackup,
+      'createdAt': story.createdAt,
+      'updatedAt': story.updatedAt,
+    };
+  }
+
+  List<MissionQuarterlyStory> _storiesFromJson(
+    MissionQuarterlyAudience audience,
+    int year,
+    int quarter,
+    dynamic rawStories,
+  ) {
+    if (rawStories is! List) return const <MissionQuarterlyStory>[];
+    return rawStories
+        .whereType<Map>()
+        .map((raw) {
+          final week =
+              int.tryParse(
+                (raw['weekNumber'] ?? raw['week'] ?? '').toString(),
+              ) ??
+              0;
+          final filePath = (raw['filePath'] ?? '').toString();
+          final pdfUrl = (raw['pdfUrl'] ?? '').toString();
+          final localPdfPath =
+              (raw['localPdfPath'] ?? raw['pdfLocalPath'] ?? '').toString();
+          final markdownContent = (raw['markdownContent'] ?? '').toString();
+          if (week <= 0 ||
+              (filePath.isEmpty &&
+                  markdownContent.trim().isEmpty &&
+                  pdfUrl.isEmpty &&
+                  localPdfPath.isEmpty)) {
+            return null;
+          }
+          return MissionQuarterlyStory(
+            id: (raw['id'] ?? '').toString(),
+            year: int.tryParse((raw['year'] ?? '').toString()) ?? year,
+            quarter: int.tryParse((raw['quarter'] ?? '').toString()) ?? quarter,
+            audience: audience,
+            weekNumber: week,
+            title: (raw['title'] ?? 'Week $week').toString(),
+            date: (raw['date'] ?? '').toString(),
+            slug: (raw['slug'] ?? '').toString(),
+            sourceUrl: (raw['sourceUrl'] ?? '').toString(),
+            filePath: filePath,
+            pdfUrl: pdfUrl,
+            localPdfPath: localPdfPath,
+            heroImageUrl: (raw['heroImageUrl'] ?? '').toString(),
+            localHeroImagePath: (raw['localHeroImagePath'] ?? '').toString(),
+            markdownContent: markdownContent,
+            originalHtmlBackup: (raw['originalHtmlBackup'] ?? '').toString(),
+            createdAt: (raw['createdAt'] ?? '').toString(),
+            updatedAt: (raw['updatedAt'] ?? '').toString(),
+          );
+        })
+        .whereType<MissionQuarterlyStory>()
+        .toList()
+      ..sort((a, b) => a.weekNumber.compareTo(b.weekNumber));
   }
 
   Future<List<MissionQuarterlyTopic>> _readCachedTopics(
@@ -713,39 +1859,6 @@ class MissionQuarterlyService {
     ).hasMatch(text.trim());
   }
 
-  List<MissionQuarterlyIssue> _fillMissingQuarters(
-    MissionQuarterlyAudience audience,
-    List<MissionQuarterlyIssue> existing,
-    String coverUrl,
-  ) {
-    final byKey = <String, MissionQuarterlyIssue>{
-      for (final issue in existing) '${issue.year}-Q${issue.quarter}': issue,
-    };
-
-    final now = DateTime.now();
-    final currentQuarter = ((now.month - 1) ~/ 3) + 1;
-    for (int year = 2025; year <= now.year; year++) {
-      final maxQuarter = year == now.year ? currentQuarter : 4;
-      for (int quarter = 1; quarter <= maxQuarter; quarter++) {
-        final key = '$year-Q$quarter';
-        if (byKey.containsKey(key)) continue;
-        final pdfUrl = _syntheticPdfUrl(audience, year, quarter);
-        byKey[key] = MissionQuarterlyIssue(
-          audience: audience,
-          title: _quarterTitle(year, quarter),
-          year: year,
-          quarter: quarter,
-          humanDate: _humanDate(year, quarter),
-          pdfUrl: pdfUrl,
-          sourceUrl: pdfUrl,
-          coverUrl: coverUrl,
-        );
-      }
-    }
-
-    return byKey.values.toList();
-  }
-
   List<MissionQuarterlyTopic> _parseTopicsFromExtractedText(String raw) {
     if (raw.trim().isEmpty) return const <MissionQuarterlyTopic>[];
     final lines = raw
@@ -874,56 +1987,6 @@ class MissionQuarterlyService {
     return false;
   }
 
-  String? _extractFirstQuarterLabel(dom.Document doc) {
-    final quarterPattern = RegExp(r'(1st|2nd|3rd|4th)\s+Quarter\s+\d{4}');
-    for (final node in doc.querySelectorAll('h1, h2, h3, h4, p, strong, a')) {
-      final text = node.text.trim();
-      if (quarterPattern.hasMatch(text)) {
-        return quarterPattern.firstMatch(text)?.group(0);
-      }
-    }
-    return null;
-  }
-
-  String _extractCurrentDownloadUrl(dom.Document doc, String landingUrl) {
-    for (final anchor in doc.querySelectorAll('a[href]')) {
-      final text = anchor.text.toLowerCase().trim();
-      final href = (anchor.attributes['href'] ?? '').trim();
-      if (href.isEmpty) continue;
-      if (_isMissionOfferingBankText(text) || _isMissionOfferingBankUrl(href)) {
-        continue;
-      }
-      if (text.contains('download this issue')) {
-        return _toAbsoluteUrl(href, landingUrl);
-      }
-    }
-
-    for (final anchor in doc.querySelectorAll('a[href]')) {
-      final href = (anchor.attributes['href'] ?? '').trim();
-      if (href.isEmpty) continue;
-      if (_isMissionOfferingBankUrl(href)) continue;
-      if (href.toLowerCase().endsWith('.pdf')) {
-        return _toAbsoluteUrl(href, landingUrl);
-      }
-    }
-    return '';
-  }
-
-  String _extractCoverFromLanding(dom.Document doc, String landingUrl) {
-    for (final img in doc.querySelectorAll('img[src]')) {
-      final src = (img.attributes['src'] ?? '').trim();
-      if (src.isEmpty) continue;
-      final lower = src.toLowerCase();
-      if (lower.contains('mqadult') ||
-          lower.contains('mqchildren') ||
-          lower.contains('quarter') ||
-          lower.contains('cover')) {
-        return _toAbsoluteUrl(src, landingUrl);
-      }
-    }
-    return '';
-  }
-
   (int, int)? _parseQuarterLabel(String raw) {
     final match = RegExp(
       r'(1st|2nd|3rd|4th)\s+Quarter\s+(\d{4})',
@@ -962,39 +2025,6 @@ class MissionQuarterlyService {
       3 => 'July · August · September $year',
       _ => 'October · November · December $year',
     };
-  }
-
-  String _preferPdfUrl(
-    String absoluteUrl,
-    MissionQuarterlyAudience audience,
-    int year,
-    int quarter,
-  ) {
-    final raw = absoluteUrl.trim();
-    if (raw.isEmpty) return _syntheticPdfUrl(audience, year, quarter);
-
-    final uri = Uri.tryParse(raw);
-    final lowerPath = (uri?.path ?? raw.split('?').first).toLowerCase();
-    final expectedPrefix = audience == MissionQuarterlyAudience.adultYouth
-        ? 'mqa'
-        : 'mqc';
-    final yy = (year % 100).toString().padLeft(2, '0');
-    final expectedFile = '$expectedPrefix${yy}q$quarter.pdf';
-
-    if (lowerPath.endsWith(expectedFile)) return raw;
-    return _syntheticPdfUrl(audience, year, quarter);
-  }
-
-  String _syntheticPdfUrl(
-    MissionQuarterlyAudience audience,
-    int year,
-    int quarter,
-  ) {
-    final yy = (year % 100).toString().padLeft(2, '0');
-    final prefix = audience == MissionQuarterlyAudience.adultYouth
-        ? 'mqa'
-        : 'mqc';
-    return 'https://am.adventistmission.org/$prefix${yy}q$quarter.pdf';
   }
 
   String _toAbsoluteUrl(String href, String baseUrl) {

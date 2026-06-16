@@ -55,6 +55,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
   late String _currentChapterId;
   late String _currentReference;
   int? _highlightedVerseIndex;
+  bool _searchPhraseMatchInLoadedVerses = false;
 
   // ✅ AUDIO PLAYER VARIABLES
   final FlutterTts flutterTts = FlutterTts();
@@ -171,7 +172,11 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
     bool isDark,
   ) {
     final query = widget.searchQuery?.trim() ?? '';
-    final ranges = SearchHighlightHelper.ranges(text, query);
+    final ranges = SearchHighlightHelper.ranges(
+      text,
+      query,
+      allowKeywordFallback: !_searchPhraseMatchInLoadedVerses,
+    );
     if (ranges.isEmpty) {
       return [TextSpan(text: text, style: baseStyle)];
     }
@@ -833,7 +838,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
         ? Colors.orange.withValues(alpha: 0.3)
         : const Color(0xFFFFE0B2);
     final targetVerseColor = isDark
-        ? AppTokens.darkAccentBlue.withValues(alpha: 0.16)
+        ? Colors.lightBlue.withValues(alpha: 0.24)
         : Colors.lightBlue.withValues(alpha: 0.22);
     final bool hasSelection = _selectedIndices.isNotEmpty;
 
@@ -849,47 +854,55 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
                 "${_selectedIndices.length} Selected",
                 style: const TextStyle(fontSize: 18, color: Colors.white),
               )
-            : InkWell(
-                onTap: _showQuickNavigationSheet,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 4,
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              _currentReference,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
+            : const Text("Bible", style: TextStyle(color: Colors.white)),
+        bottom: hasSelection
+            ? null
+            : PreferredSize(
+                preferredSize: const Size.fromHeight(50),
+                child: InkWell(
+                  onTap: _showQuickNavigationSheet,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(56, 0, 56, 8),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                _currentReference,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                  height: 1.15,
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 4),
-                          const Icon(
-                            Icons.arrow_drop_down,
-                            color: Colors.white70,
-                            size: 18,
-                          ),
-                        ],
-                      ),
-                      Text(
-                        currentVersion.label,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w300,
-                          color: Colors.white70,
+                            const SizedBox(width: 4),
+                            const Icon(
+                              Icons.arrow_drop_down,
+                              color: Colors.white70,
+                              size: 18,
+                            ),
+                          ],
                         ),
-                      ),
-                    ],
+                        Text(
+                          currentVersion.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w300,
+                            color: Colors.white70,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -977,6 +990,14 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
           if (_loadedVerses.isEmpty) {
             return const Center(child: Text("No Verses Found"));
           }
+          _searchPhraseMatchInLoadedVerses =
+              (widget.searchQuery?.trim().isNotEmpty ?? false) &&
+              _loadedVerses.any(
+                (verse) => SearchHighlightHelper.hasPhraseMatch(
+                  verse['text'] ?? '',
+                  widget.searchQuery!,
+                ),
+              );
 
           int safeScrollIndex = 0;
           if (_highlightedVerseIndex != null) {

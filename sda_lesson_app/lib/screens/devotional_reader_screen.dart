@@ -1340,6 +1340,15 @@ class _DevotionalReaderScreenState
                       final List<String> cleanParagraphs = _reflowText(
                         reading.content,
                       );
+                      final query = widget.searchQuery?.trim() ?? '';
+                      final hasPhraseMatchInReading =
+                          query.isNotEmpty &&
+                          cleanParagraphs.any(
+                            (paragraph) => SearchHighlightHelper.hasPhraseMatch(
+                              paragraph,
+                              query,
+                            ),
+                          );
 
                       return NotificationListener<ScrollUpdateNotification>(
                         onNotification: (notification) {
@@ -1503,11 +1512,12 @@ class _DevotionalReaderScreenState
                               ) {
                                 final paraText = cleanParagraphs[paraIndex];
                                 final bool containsSearch =
-                                    widget.searchQuery != null &&
-                                    widget.searchQuery!.isNotEmpty &&
+                                    query.isNotEmpty &&
                                     SearchHighlightHelper.ranges(
                                       paraText,
-                                      widget.searchQuery!,
+                                      query,
+                                      allowKeywordFallback:
+                                          !hasPhraseMatchInReading,
                                     ).isNotEmpty;
 
                                 if (containsSearch) {
@@ -1539,10 +1549,12 @@ class _DevotionalReaderScreenState
                                       TextSpan(
                                         children: _buildRichText(
                                           paraText,
-                                          widget.searchQuery,
+                                          query,
                                           paraIndex,
                                           textColor,
                                           isDark,
+                                          allowKeywordFallback:
+                                              !hasPhraseMatchInReading,
                                         ),
                                       ),
                                       textAlign: TextAlign.justify,
@@ -1778,8 +1790,9 @@ class _DevotionalReaderScreenState
     String? query,
     int paraIndex,
     Color? baseColor,
-    bool isDark,
-  ) {
+    bool isDark, {
+    bool allowKeywordFallback = true,
+  }) {
     List<Map<String, dynamic>> charStyles = List.generate(
       text.length,
       (index) => {
@@ -1862,7 +1875,11 @@ class _DevotionalReaderScreenState
       final searchStyle = AppHighlightTheme.search(
         isDark ? Brightness.dark : Brightness.light,
       );
-      final ranges = SearchHighlightHelper.ranges(text, query);
+      final ranges = SearchHighlightHelper.ranges(
+        text,
+        query,
+        allowKeywordFallback: allowKeywordFallback,
+      );
       for (final range in ranges) {
         for (int i = range.start; i < range.end && i < text.length; i++) {
           charStyles[i]['bgColor'] = searchStyle.background;
