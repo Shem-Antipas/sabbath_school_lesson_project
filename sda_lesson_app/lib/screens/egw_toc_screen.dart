@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -245,7 +246,7 @@ class _EGWTableOfContentsScreenState extends State<EGWTableOfContentsScreen> {
   }
 }
 
-// --- SEARCH DELEGATE (Local Books Only) ---
+// --- SEARCH DELEGATE ---
 class EGWBookSearchDelegate extends SearchDelegate {
   final BookMeta bookMeta;
   final List<dynamic> chapters;
@@ -541,9 +542,176 @@ class EGWBookSearchDelegate extends SearchDelegate {
     );
   }
 
+  Future<bool> _hasNetworkConnection() async {
+    final List<ConnectivityResult> results = await Connectivity()
+        .checkConnectivity();
+    return !results.contains(ConnectivityResult.none);
+  }
+
+  List<Map<String, dynamic>> _searchTocOnly(String rawQuery) {
+    final rawResults = <Map<String, dynamic>>[];
+    final allowKeywordFallback = !rawQuery.trim().contains(RegExp(r'\s+'));
+
+    for (int i = 0; i < chapters.length; i++) {
+      final chapter = chapters[i];
+      final title = (chapter['title'] ?? "Chapter ${i + 1}").toString();
+      final number =
+          (chapter['chapter_number'] ??
+                  chapter['chapter'] ??
+                  chapter['id'] ??
+                  (i + 1))
+              .toString();
+      final chapterId = _extractApiChapterNumber(chapter, i + 1);
+
+      _addResult(
+        rawResults,
+        "$title $number",
+        0,
+        title,
+        rawQuery,
+        i,
+        number,
+        'TOC',
+        chapterId: chapterId,
+        allowKeywordFallback: allowKeywordFallback,
+      );
+    }
+
+    return rawResults;
+  }
+
+  Future<List<Map<String, dynamic>>> _searchOnlineBook(String rawQuery) async {
+    final rawResults = await _apiService.searchLibrary(
+      query: rawQuery,
+      limit: 100,
+    );
+    if (rawResults.isEmpty) return <Map<String, dynamic>>[];
+
+    final searchResults = <Map<String, dynamic>>[];
+    for (final raw in rawResults) {
+      if (!_onlineResultBelongsToBook(raw)) continue;
+
+      final snippet = _stripSearchMarkup(
+        (raw['snippet'] ?? raw['content'] ?? '').toString(),
+      );
+      if (snippet.trim().isEmpty) continue;
+
+      final refcode = (raw['refcode_short'] ?? '').toString().trim();
+      final chapterId = _extractChapterIdFromSearchResult(raw);
+      final chapterIndex = chapterId == null
+          ? 0
+          : _chapterIndexForChapterId(chapterId);
+      final chapterTitle = _chapterTitleForIndex(
+        chapterIndex,
+        fallback: refcode.isNotEmpty ? refcode : bookMeta.title,
+      );
+      final chapterNumber = _chapterNumberForIndex(
+        chapterIndex,
+        fallback: chapterId?.toString() ?? '${chapterIndex + 1}',
+      );
+      final matchCount = SearchHighlightHelper.countMatches(snippet, rawQuery);
+
+      searchResults.add({
+        'chapterIndex': chapterIndex,
+        'chapterTitle': chapterTitle,
+        'chapterNumber': chapterNumber,
+        if (chapterId != null) 'chapterId': chapterId,
+        'localIndex': 0,
+        'matchCount': matchCount <= 0 ? 1 : matchCount,
+        'matchedIn': refcode.isNotEmpty
+            ? 'Online Search • $refcode'
+            : 'Online Search',
+        'snippet': snippet,
+      });
+    }
+
+    return searchResults;
+  }
+
+  bool _onlineResultBelongsToBook(Map<String, dynamic> raw) {
+    final pubCode = (raw['pub_code'] ?? '').toString().toUpperCase().trim();
+    final pubName = _normalizeSearchText((raw['pub_name'] ?? '').toString());
+    final paraId = (raw['para_id'] ?? '').toString();
+    final paraBookId = paraId.contains('.') ? paraId.split('.').first : '';
+
+    if (paraBookId.isNotEmpty && paraBookId == bookMeta.id) return true;
+    if (pubCode.isNotEmpty &&
+        bookMeta.tags.any((tag) => tag.toUpperCase() == pubCode)) {
+      return true;
+    }
+    return pubName.isNotEmpty &&
+        _normalizeSearchText(bookMeta.title) == pubName;
+  }
+
+  int? _extractChapterIdFromSearchResult(Map<String, dynamic> raw) {
+    final paraId = (raw['para_id'] ?? '').toString();
+    if (paraId.contains('.')) {
+      return int.tryParse(paraId.split('.').last);
+    }
+    if (paraId.isNotEmpty) return int.tryParse(paraId);
+    for (final key in const ['chapter_id', 'chapter', 'id', 'puborder']) {
+      final value = raw[key];
+      if (value == null) continue;
+      final parsed = int.tryParse(value.toString());
+      if (parsed != null && parsed > 0) return parsed;
+    }
+    return null;
+  }
+
+  int _chapterIndexForChapterId(int chapterId) {
+    var bestIndex = 0;
+    var bestChapterId = 0;
+    for (int i = 0; i < chapters.length; i++) {
+      final resolved = _extractApiChapterNumber(chapters[i], i + 1);
+      if (resolved == chapterId) return i;
+      if (resolved > 0 && resolved <= chapterId && resolved > bestChapterId) {
+        bestChapterId = resolved;
+        bestIndex = i;
+      }
+    }
+    return bestIndex;
+  }
+
+  String _chapterTitleForIndex(int chapterIndex, {required String fallback}) {
+    if (chapterIndex < 0 || chapterIndex >= chapters.length) return fallback;
+    final chapter = chapters[chapterIndex];
+    if (chapter is! Map) return fallback;
+    final title = (chapter['title'] ?? '').toString().trim();
+    return title.isEmpty ? fallback : title;
+  }
+
+  String _chapterNumberForIndex(int chapterIndex, {required String fallback}) {
+    if (chapterIndex < 0 || chapterIndex >= chapters.length) return fallback;
+    final chapter = chapters[chapterIndex];
+    if (chapter is! Map) return fallback;
+    final number =
+        (chapter['chapter_number'] ??
+                chapter['chapter'] ??
+                chapter['id'] ??
+                chapter['number'] ??
+                fallback)
+            .toString();
+    return number.trim().isEmpty ? fallback : number;
+  }
+
+  String _stripSearchMarkup(String value) {
+    return value
+        .replaceAll(RegExp(r'</?mark>', caseSensitive: false), '')
+        .replaceAll(RegExp(r'<[^>]*>'), '')
+        .replaceAll('&nbsp;', ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+  }
+
   Future<List<Map<String, dynamic>>> _searchBook(String rawQuery) async {
     final String normalizedQuery = _normalizeSearchText(rawQuery);
     if (normalizedQuery.isEmpty) return <Map<String, dynamic>>[];
+
+    if (bookMeta.filePath.isEmpty && await _hasNetworkConnection()) {
+      final rawResults = _searchTocOnly(rawQuery);
+      rawResults.addAll(await _searchOnlineBook(rawQuery));
+      return _mergeResultsByChapter(rawResults);
+    }
 
     final sources = <_ChapterSearchSource>[];
     var hasPhraseMatchInBook = false;

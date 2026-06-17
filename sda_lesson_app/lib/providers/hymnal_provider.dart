@@ -3,10 +3,10 @@ import 'dart:convert';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:audioplayers/audioplayers.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:flutter/material.dart'; // Required for debugPrint
 import 'package:shared_preferences/shared_preferences.dart';
+import '../services/hymn_audio_handler.dart';
 
 // --- 0. CONFIGURATION MODELS ---
 
@@ -670,7 +670,8 @@ final audioProvider = StateNotifierProvider<AudioNotifier, AudioState>((ref) {
 
 class AudioNotifier extends StateNotifier<AudioState> {
   final Ref ref; // ✅ Access to read other providers
-  final AudioPlayer _player = AudioPlayer();
+  final HymnAudioHandler _audioHandler = hymnAudioHandler;
+  final List<StreamSubscription<dynamic>> _subscriptions = [];
 
   // MIDI MAPPING LOGIC
   final Map<HymnLanguage, Map<int, String>> _midiFilesByLanguage = {
@@ -695,21 +696,34 @@ class AudioNotifier extends StateNotifier<AudioState> {
   }
 
   void _initListeners() {
-    _player.onPositionChanged.listen((p) {
-      if (mounted) state = state.copyWith(position: p);
-    });
-    _player.onDurationChanged.listen((d) {
-      if (mounted) state = state.copyWith(duration: d);
-    });
-    _player.onPlayerStateChanged.listen((s) {
-      if (!mounted) return;
-      state = state.copyWith(isPlaying: s == PlayerState.playing);
-    });
-    _player.onPlayerComplete.listen((_) {
-      if (mounted) {
+    _subscriptions.add(
+      _audioHandler.positionStream.listen((p) {
+        if (mounted) state = state.copyWith(position: p);
+      }),
+    );
+    _subscriptions.add(
+      _audioHandler.durationStream.listen((d) {
+        if (mounted) state = state.copyWith(duration: d);
+      }),
+    );
+    _subscriptions.add(
+      _audioHandler.playingStream.listen((isPlaying) {
+        if (!mounted) return;
+        state = state.copyWith(isPlaying: isPlaying);
+      }),
+    );
+    _subscriptions.add(
+      _audioHandler.stoppedStream.listen((isStopped) {
+        if (!mounted || !isStopped) return;
+        state = AudioState();
+      }),
+    );
+    _subscriptions.add(
+      _audioHandler.completedStream.listen((isCompleted) {
+        if (!mounted || !isCompleted) return;
         state = state.copyWith(isPlaying: false, position: Duration.zero);
-      }
-    });
+      }),
+    );
   }
 
   HymnLanguage _detectMidiLanguage(String fullPath, String fileNameUpper) {
@@ -914,8 +928,11 @@ class AudioNotifier extends StateNotifier<AudioState> {
       if (fullPath.startsWith('assets/')) {
         fullPath = fullPath.substring('assets/'.length);
       }
-      await _player.stop();
-      await _player.play(AssetSource(fullPath));
+      await _audioHandler.playAsset(
+        assetPath: fullPath,
+        hymnNumber: hymn.id.toString(),
+        title: Hymn.cleanTitle(hymn.title),
+      );
 
       state = state.copyWith(currentHymn: hymn, isPlaying: true);
       return true; // Success!
@@ -927,18 +944,20 @@ class AudioNotifier extends StateNotifier<AudioState> {
 
   Future<void> togglePlay() async {
     if (state.currentHymn == null) return;
-    state.isPlaying ? await _player.pause() : await _player.resume();
+    state.isPlaying ? await _audioHandler.pause() : await _audioHandler.play();
   }
 
   Future<void> stop() async {
-    await _player.stop();
+    await _audioHandler.stop();
     // Setting currentHymn to null hides the MiniPlayer
     state = AudioState();
   }
 
   @override
   void dispose() {
-    _player.dispose();
+    for (final subscription in _subscriptions) {
+      subscription.cancel();
+    }
     super.dispose();
   }
 }
