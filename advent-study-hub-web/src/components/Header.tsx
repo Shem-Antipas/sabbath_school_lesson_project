@@ -35,7 +35,7 @@ export function Header({ locale, messages }: HeaderProps) {
 
         <nav className="hidden items-center gap-6 lg:flex" aria-label="Primary navigation">
           {links.map(([key, href]) => (
-            <Link key={key} href={href} className="text-sm font-semibold text-ink hover:text-crimson dark:text-white/82 dark:hover:text-white">
+            <Link key={key} href={href} className="text-sm font-semibold text-ink hover:text-crimson dark:text-white/80 dark:hover:text-white">
               {messages.nav[key] ?? key}
             </Link>
           ))}
