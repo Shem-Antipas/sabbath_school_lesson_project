@@ -1,0 +1,48 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background: #ffffff;
+  color: #1a1a2e;
+}
+
+.dark body {
+  background: #070b12;
+  color: #f8fafc;
+}
+
+.dark .bg-white {
+  background-color: #0f172a;
+}
+
+.dark .bg-cream {
+  background-color: #0c1220;
+}
+
+.dark .text-ink {
+  color: #f8fafc;
+}
+
+.dark .text-muted {
+  color: rgba(226, 232, 240, 0.72);
+}
+
+.dark .border-slate-200,
+.dark .border-slate-300 {
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+::selection {
+  background: #9b1c2e;
+  color: #ffffff;
+}
