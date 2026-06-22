@@ -26,7 +26,7 @@ export function Header({ locale, messages }: HeaderProps) {
   ] as const
 
   return (
-    <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur dark:border-white/10 dark:bg-black/92">
+    <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur dark:border-white/10 dark:bg-black">
       <div className="mx-auto flex min-h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
         <Link href={`/${locale}`} className="flex items-center gap-3">
           <Image src="/images/app-icon.png" alt="" width={38} height={38} className="rounded-md" priority />
