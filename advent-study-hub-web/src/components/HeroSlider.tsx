@@ -88,19 +88,33 @@ export function HeroSlider({
         />
       ))}
       <div className="absolute inset-0 -z-10 bg-[linear-gradient(90deg,rgba(0,0,0,0.82)_0%,rgba(3,16,44,0.68)_43%,rgba(3,16,44,0.2)_74%,rgba(3,16,44,0)_100%)]" />
-      <div className={cn('mx-auto flex max-w-6xl items-center px-4 sm:px-6 lg:px-8', compact ? 'min-h-[22rem] py-16' : 'min-h-[calc(100svh-7rem)] py-16')}>
+      <div
+        className={cn(
+          'mx-auto flex max-w-6xl items-center px-4 sm:px-6 lg:px-8',
+          compact ? 'min-h-[18rem] py-12 sm:min-h-[22rem] sm:py-16' : 'min-h-[calc(100svh-7rem)] py-12 sm:py-16'
+        )}
+      >
         <div className="max-w-2xl">
-          <p className="text-sm font-semibold uppercase tracking-[0.18em] text-white/70">{kicker}</p>
-          <h1 className={cn('mt-4 font-display font-bold leading-tight', compact ? 'text-4xl sm:text-5xl' : 'text-5xl sm:text-6xl')}>
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-white/70 sm:text-sm sm:tracking-[0.18em]">{kicker}</p>
+          <h1
+            className={cn(
+              'mt-3 max-w-xl font-display font-bold leading-tight sm:mt-4 sm:max-w-2xl',
+              compact ? 'text-3xl sm:text-4xl lg:text-5xl' : 'text-3xl sm:text-5xl lg:text-6xl'
+            )}
+          >
             {title}
           </h1>
-          {body ? <p className="mt-5 max-w-2xl text-lg leading-8 text-white/78">{body}</p> : null}
+          {body ? (
+            <p className="mt-4 max-w-xl overflow-hidden text-base leading-7 text-white/78 [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2] sm:mt-5 sm:max-w-2xl sm:overflow-visible sm:text-lg sm:leading-8 sm:[display:block]">
+              {body}
+            </p>
+          ) : null}
           {(primaryHref && primaryLabel) || (secondaryHref && secondaryLabel) ? (
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+            <div className="mt-6 flex flex-col gap-3 sm:mt-8 sm:flex-row">
               {primaryHref && primaryLabel ? (
                 <Link
                   href={primaryHref}
-                  className="inline-flex min-h-12 items-center justify-center rounded-md bg-crimson px-5 py-3 text-sm font-semibold text-white shadow-card transition hover:bg-[#7f1726]"
+                  className="inline-flex min-h-11 items-center justify-center rounded-md bg-crimson px-4 py-2.5 text-sm font-semibold text-white shadow-card transition hover:bg-[#7f1726] sm:min-h-12 sm:px-5 sm:py-3"
                 >
                   {primaryLabel}
                 </Link>
@@ -108,7 +122,7 @@ export function HeroSlider({
               {secondaryHref && secondaryLabel ? (
                 <Link
                   href={secondaryHref}
-                  className="inline-flex min-h-12 items-center justify-center rounded-md border border-white/25 px-5 py-3 text-sm font-semibold text-white transition hover:bg-white/10"
+                  className="inline-flex min-h-11 items-center justify-center rounded-md border border-white/25 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-white/10 sm:min-h-12 sm:px-5 sm:py-3"
                 >
                   {secondaryLabel}
                 </Link>
