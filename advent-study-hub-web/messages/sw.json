@@ -1,0 +1,22 @@
+{
+  "nav": {
+    "home": "Mwanzo",
+    "features": "Vipengele",
+    "blog": "Makala",
+    "download": "Pakua",
+    "support": "Msaada"
+  },
+  "home": {
+    "heroTitle": "App yako ya masomo ya Sabato, Biblia, vitabu, nyimbo, na noti.",
+    "heroSubtitle": "Tumia Advent Study Hub kwenye Android kusoma somo la sasa, kufungua Biblia, kuhifadhi vitabu vya EGW na devotional karibu, kuimba kutoka hymnal, kuandika noti, na kurudi kwenye rasilimali ulizopakua bila intaneti.",
+    "cta": "Pakua Bure Google Play",
+    "proof": "App ya Android · Masomo kutoka Adventech · Kusoma nje ya mtandao kwa rasilimali ulizohifadhi"
+  },
+  "common": {
+    "appName": "Advent Study Hub",
+    "download": "Pakua Bure",
+    "learnMore": "Soma zaidi",
+    "openInApp": "Fungua kwenye app",
+    "readInApp": "Soma somo lote kwenye app"
+  }
+}

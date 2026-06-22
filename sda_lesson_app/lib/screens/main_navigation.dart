@@ -225,6 +225,15 @@ class _GlobalHymnMiniPlayer extends ConsumerWidget {
     final colorScheme = theme.colorScheme;
     final hymn = audioState.currentHymn;
     if (hymn == null) return const SizedBox.shrink();
+    final isDark = theme.brightness == Brightness.dark;
+    const brandBlue = Color(0xFF06275C);
+    const lightBlue = Color(0xFF4F8CE8);
+    final playerColor = isDark ? const Color(0xFF07111F) : Colors.white;
+    final borderColor = isDark
+        ? const Color(0xFF24466E).withValues(alpha: 0.72)
+        : const Color(0xFFD8E6FF);
+    final progressColor = isDark ? lightBlue : brandBlue;
+    final controlColor = isDark ? const Color(0xFF0C3D86) : brandBlue;
 
     final hasDuration = audioState.duration.inMilliseconds > 0;
     final progress = hasDuration
@@ -241,31 +250,32 @@ class _GlobalHymnMiniPlayer extends ConsumerWidget {
         padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: colorScheme.surface.withValues(alpha: 0.96),
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(
-              color: colorScheme.outlineVariant.withValues(alpha: 0.35),
-            ),
+            color: playerColor,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: borderColor),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: 0.16),
-                blurRadius: 18,
-                offset: const Offset(0, 8),
+                color: Colors.black.withValues(alpha: isDark ? 0.34 : 0.14),
+                blurRadius: 24,
+                offset: const Offset(0, 12),
               ),
             ],
           ),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(22),
+            borderRadius: BorderRadius.circular(24),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 LinearProgressIndicator(
                   value: progress,
                   minHeight: 3,
-                  backgroundColor: colorScheme.surfaceContainerHighest,
+                  color: progressColor,
+                  backgroundColor: isDark
+                      ? Colors.white.withValues(alpha: 0.12)
+                      : const Color(0xFFE8EEF8),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 9, 8, 9),
+                  padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
                   child: Row(
                     children: [
                       Container(
@@ -294,6 +304,7 @@ class _GlobalHymnMiniPlayer extends ConsumerWidget {
                               overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.titleSmall?.copyWith(
                                 fontWeight: FontWeight.w800,
+                                color: isDark ? Colors.white : brandBlue,
                               ),
                             ),
                             Text(
@@ -301,16 +312,23 @@ class _GlobalHymnMiniPlayer extends ConsumerWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.bodySmall?.copyWith(
-                                color: colorScheme.onSurfaceVariant,
+                                color: isDark
+                                    ? Colors.white.withValues(alpha: 0.68)
+                                    : colorScheme.onSurfaceVariant,
                               ),
                             ),
                           ],
                         ),
                       ),
-                      IconButton.filled(
+                      IconButton(
                         tooltip: audioState.isPlaying ? 'Pause' : 'Play',
                         onPressed: () =>
                             ref.read(audioProvider.notifier).togglePlay(),
+                        style: IconButton.styleFrom(
+                          backgroundColor: controlColor,
+                          foregroundColor: Colors.white,
+                          fixedSize: const Size(46, 46),
+                        ),
                         icon: Icon(
                           audioState.isPlaying
                               ? Icons.pause_rounded
@@ -321,6 +339,12 @@ class _GlobalHymnMiniPlayer extends ConsumerWidget {
                         tooltip: 'Stop hymn',
                         onPressed: () =>
                             ref.read(audioProvider.notifier).stop(),
+                        style: IconButton.styleFrom(
+                          foregroundColor: isDark
+                              ? Colors.white
+                              : const Color(0xFF334155),
+                          fixedSize: const Size(44, 44),
+                        ),
                         icon: const Icon(Icons.close_rounded),
                       ),
                     ],

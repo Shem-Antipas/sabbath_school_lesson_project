@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
-import 'package:just_audio_background/just_audio_background.dart';
 import 'package:intl/intl.dart';
 import 'dart:async';
 
@@ -14,6 +13,9 @@ import 'services/mpesa_service.dart'; // ✅ 1. ADD THIS IMPORT
 import 'services/notification_service.dart';
 import 'services/sync_service.dart';
 import 'services/bible_api_service.dart';
+import 'services/hymn_audio_handler.dart';
+import 'models/lesson.dart';
+import 'models/quarterly.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'providers/data_providers.dart';
 import 'screens/main_navigation.dart';
@@ -42,11 +44,7 @@ void main() async {
   try {
     // 2. Initialize Audio Background
     debugPrint("🎵 Initializing Audio Background...");
-    await JustAudioBackground.init(
-      androidNotificationChannelId: 'adventist.study.hub.audio.playback',
-      androidNotificationChannelName: 'Hymn Playback',
-      androidNotificationOngoing: true,
-    );
+    await initHymnAudioHandler();
     debugPrint("✅ Audio Background Initialized");
   } catch (e) {
     debugPrint("❌ Audio Background Error: $e");
@@ -200,34 +198,19 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
       final quarterlies = await ref.read(quarterlyListProvider.future);
       if (quarterlies.isEmpty) return;
 
-      final currentQuarterly = quarterlies.first;
-      final lessons = await ref.read(
-        lessonListProvider(currentQuarterly.id).future,
-      );
-      if (lessons.isEmpty) return;
-
       final DateTime now = DateTime.now();
       final DateTime today = DateTime(now.year, now.month, now.day);
       final DateFormat dateFormat = DateFormat("dd/MM/yyyy");
-
-      dynamic matchedLesson;
-
-      for (final lesson in lessons) {
-        try {
-          final DateTime start = dateFormat.parse(lesson.startDate);
-          final DateTime end = dateFormat.parse(lesson.endDate);
-          if ((today.isAtSameMomentAs(start) || today.isAfter(start)) &&
-              (today.isAtSameMomentAs(end) || today.isBefore(end))) {
-            matchedLesson = lesson;
-            break;
-          }
-        } catch (_) {}
-      }
+      final match = await _findLessonForDateAcrossQuarterlies(
+        quarterlies,
+        today,
+        dateFormat,
+      );
 
       final navigator = _rootNavigatorKey.currentState;
       if (navigator == null) return;
 
-      if (matchedLesson == null) {
+      if (match == null) {
         navigator.pushAndRemoveUntil(
           MaterialPageRoute(
             builder: (_) => const MainNavigation(initialIndex: 3),
@@ -237,6 +220,8 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
         return;
       }
 
+      final currentQuarterly = match.quarterly;
+      final matchedLesson = match.lesson;
       final DateTime lessonStart = dateFormat.parse(matchedLesson.startDate);
       final int dayDifference = today.difference(lessonStart).inDays;
       int dayIndex = dayDifference + 1;
@@ -281,6 +266,64 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
     } finally {
       _isHandlingNotificationTap = false;
     }
+  }
+
+  Future<_ReminderLessonMatch?> _findLessonForDateAcrossQuarterlies(
+    List<Quarterly> quarterlies,
+    DateTime targetDate,
+    DateFormat dateFormat,
+  ) async {
+    for (final quarterly in _prioritizedDailyLessonQuarterlies(quarterlies)) {
+      try {
+        final lessons = await ref.read(lessonListProvider(quarterly.id).future);
+        final lesson = _findLessonForDate(lessons, targetDate, dateFormat);
+        if (lesson != null) {
+          return _ReminderLessonMatch(quarterly: quarterly, lesson: lesson);
+        }
+      } catch (e) {
+        debugPrint('Reminder tap skipped quarterly ${quarterly.id}: $e');
+      }
+    }
+    return null;
+  }
+
+  Lesson? _findLessonForDate(
+    List<Lesson> lessons,
+    DateTime targetDate,
+    DateFormat dateFormat,
+  ) {
+    for (final lesson in lessons) {
+      try {
+        final DateTime start = dateFormat.parse(lesson.startDate);
+        final DateTime end = dateFormat.parse(lesson.endDate);
+        if ((targetDate.isAtSameMomentAs(start) || targetDate.isAfter(start)) &&
+            (targetDate.isAtSameMomentAs(end) || targetDate.isBefore(end))) {
+          return lesson;
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  List<Quarterly> _prioritizedDailyLessonQuarterlies(
+    List<Quarterly> quarterlies,
+  ) {
+    final standardAdult = <Quarterly>[];
+    final others = <Quarterly>[];
+    for (final quarterly in quarterlies) {
+      if (RegExp(r'^\d{4}-\d{2}$').hasMatch(_quarterlySlug(quarterly.id))) {
+        standardAdult.add(quarterly);
+      } else {
+        others.add(quarterly);
+      }
+    }
+    return [...standardAdult, ...others];
+  }
+
+  String _quarterlySlug(String quarterlyId) {
+    final clean = quarterlyId.replaceAll('quarterlies/', '').trim();
+    if (clean.contains('/')) return clean.split('/').last;
+    return clean;
   }
 
   void _openLessonFromNotificationPayload(String lessonIndex, String title) {
@@ -380,4 +423,11 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
       home: const SplashScreen(),
     );
   }
+}
+
+class _ReminderLessonMatch {
+  final Quarterly quarterly;
+  final Lesson lesson;
+
+  const _ReminderLessonMatch({required this.quarterly, required this.lesson});
 }

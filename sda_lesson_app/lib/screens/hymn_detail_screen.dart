@@ -5,6 +5,7 @@ import 'package:flutter/services.dart'; // Required for Clipboard
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_widget_from_html/flutter_widget_from_html.dart';
 import '../providers/hymnal_provider.dart';
+import '../theme/app_theme.dart';
 
 class HymnDetailScreen extends ConsumerStatefulWidget {
   final Hymn initialHymn;
@@ -294,9 +295,6 @@ Shared from Advent Study Hub
 
     final currentHymn = _hymns[_currentIndex];
     final audioState = ref.watch(audioProvider);
-    final bool isCurrentPlayingHymn =
-        audioState.currentHymn?.id == currentHymn.id;
-    final bool isPlaying = isCurrentPlayingHymn && audioState.isPlaying;
     final currentLanguage = ref.watch(hymnLanguageProvider);
     final collections = ref.watch(hymnCollectionsProvider).valueOrNull;
     final isFavourite =
@@ -385,61 +383,53 @@ Shared from Advent Study Hub
           },
         ),
       ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Container(
-          color: isDark ? const Color(0xFF1A1A1A) : Colors.white,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  "MIDI Playback",
-                  style: TextStyle(
-                    color: isDark ? Colors.white70 : Colors.black87,
-                    fontWeight: FontWeight.w600,
-                  ),
+      bottomNavigationBar: audioState.currentHymn != null
+          ? null
+          : SafeArea(
+              top: false,
+              child: Container(
+                color: isDark ? const Color(0xFF1A1A1A) : Colors.white,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 10,
                 ),
-              ),
-              IconButton(
-                icon: Icon(
-                  isPlaying
-                      ? Icons.pause_circle_filled
-                      : Icons.play_circle_fill,
-                  size: 34,
-                  color: const Color(0xFF082A5C),
-                ),
-                onPressed: () async {
-                  if (isCurrentPlayingHymn) {
-                    await ref.read(audioProvider.notifier).togglePlay();
-                    return;
-                  }
-                  final messenger = ScaffoldMessenger.of(context);
-                  final ok = await ref
-                      .read(audioProvider.notifier)
-                      .playHymn(currentHymn);
-                  if (!ok && mounted) {
-                    messenger.showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          "No MIDI file found for Hymn ${currentHymn.id} in this language.",
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        "MIDI Playback",
+                        style: TextStyle(
+                          color: isDark ? Colors.white70 : Colors.black87,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
-                    );
-                  }
-                },
+                    ),
+                    IconButton.filled(
+                      style: IconButton.styleFrom(
+                        backgroundColor: const Color(0xFF082A5C),
+                        foregroundColor: Colors.white,
+                      ),
+                      icon: const Icon(Icons.play_arrow_rounded, size: 28),
+                      onPressed: () async {
+                        final messenger = ScaffoldMessenger.of(context);
+                        final ok = await ref
+                            .read(audioProvider.notifier)
+                            .playHymn(currentHymn);
+                        if (!ok && mounted) {
+                          messenger.showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                "No MIDI file found for Hymn ${currentHymn.id} in this language.",
+                              ),
+                            ),
+                          );
+                        }
+                      },
+                    ),
+                  ],
+                ),
               ),
-              IconButton(
-                icon: const Icon(Icons.stop_circle_outlined, size: 30),
-                color: isDark ? Colors.white60 : Colors.black54,
-                onPressed: isCurrentPlayingHymn
-                    ? () => ref.read(audioProvider.notifier).stop()
-                    : null,
-              ),
-            ],
-          ),
-        ),
-      ),
+            ),
     );
   }
 
@@ -571,6 +561,12 @@ Shared from Advent Study Hub
     bool isDark,
   ) {
     final labelColor = isDark ? Colors.white70 : const Color(0xFF082A5C);
+    final chorusLabelColor = isDark
+        ? AppTokens.darkAccentBlue
+        : const Color(0xFF082A5C);
+    final chorusBackgroundColor = isDark
+        ? AppTokens.darkAccentBlueSurface.withValues(alpha: 0.72)
+        : const Color(0xFF082A5C).withValues(alpha: 0.12);
     return Column(
       children: sections.map((section) {
         return Padding(
@@ -584,16 +580,14 @@ Shared from Advent Study Hub
                 ),
                 decoration: BoxDecoration(
                   color: section.isChorus
-                      ? const Color(0xFF082A5C).withValues(alpha: 0.12)
+                      ? chorusBackgroundColor
                       : labelColor.withValues(alpha: 0.08),
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Text(
                   section.label.toUpperCase(),
                   style: TextStyle(
-                    color: section.isChorus
-                        ? const Color(0xFF082A5C)
-                        : labelColor,
+                    color: section.isChorus ? chorusLabelColor : labelColor,
                     fontSize: 11,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 0.8,

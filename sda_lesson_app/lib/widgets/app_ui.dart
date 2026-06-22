@@ -255,10 +255,13 @@ class AppMatchBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: colorScheme.primary.withValues(alpha: 0.12),
+        color: isDark
+            ? AppTokens.brandBlue.withValues(alpha: 0.95)
+            : colorScheme.primary.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Text(
@@ -266,7 +269,7 @@ class AppMatchBadge extends StatelessWidget {
         style: TextStyle(
           fontWeight: FontWeight.w700,
           fontSize: 12,
-          color: colorScheme.primary,
+          color: isDark ? Colors.white : colorScheme.primary,
         ),
       ),
     );

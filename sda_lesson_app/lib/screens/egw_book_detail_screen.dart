@@ -100,6 +100,19 @@ class RangeStyle {
   });
 }
 
+class _SearchHit {
+  final int itemIndex;
+
+  const _SearchHit({required this.itemIndex});
+}
+
+class _SearchHitState {
+  final bool hasPhraseMatch;
+  final List<_SearchHit> hits;
+
+  const _SearchHitState({required this.hasPhraseMatch, required this.hits});
+}
+
 // --- MAIN SCREEN ---
 class EGWBookDetailScreen extends StatefulWidget {
   final BookMeta bookMeta;
@@ -161,6 +174,9 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
   final ValueNotifier<double> _progressNotifier = ValueNotifier(0.0);
   static const Color _appBlue = Color(0xFF06275C);
   bool _didInitialSearchJump = false;
+  bool _searchPhraseMatchInCurrentView = false;
+  List<_SearchHit> _searchHits = const <_SearchHit>[];
+  int _activeSearchHitIndex = 0;
 
   double _currentTtsProgress() {
     if (_totalTextLength <= 0) return 0.0;
@@ -690,12 +706,19 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       BookItem(type: ItemType.navigation, text: "", chapterIndex: chapterIndex),
     );
 
+    final searchHitState = _buildSearchHitState(tempItems);
+
     if (mounted) {
       setState(() {
         _currentViewItems = tempItems;
         _currentChapterIndex = chapterIndex;
         _isLoading = false;
         _chapterProgress = 0.0;
+        _searchPhraseMatchInCurrentView = searchHitState.hasPhraseMatch;
+        _searchHits = searchHitState.hits;
+        _activeSearchHitIndex = _searchHits.isEmpty
+            ? 0
+            : _activeSearchHitIndex.clamp(0, _searchHits.length - 1).toInt();
       });
 
       if (resetScroll) {
@@ -715,41 +738,51 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     }
   }
 
-  String _normalizeForSearch(String input) {
-    return input
-        .toLowerCase()
-        .replaceAll('\u00A0', ' ')
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
+  _SearchHitState _buildSearchHitState(List<BookItem> items) {
+    final query = widget.searchQuery?.trim() ?? '';
+    if (query.isEmpty) {
+      return const _SearchHitState(hasPhraseMatch: false, hits: <_SearchHit>[]);
+    }
+
+    final hasPhraseMatch = items.any(
+      (item) =>
+          item.type != ItemType.navigation &&
+          SearchHighlightHelper.hasPhraseMatch(item.text, query),
+    );
+
+    final hits = <_SearchHit>[];
+    for (int i = 0; i < items.length; i++) {
+      final item = items[i];
+      if (item.type == ItemType.navigation) continue;
+      final ranges = SearchHighlightHelper.ranges(
+        item.text,
+        query,
+        allowKeywordFallback: !hasPhraseMatch,
+      );
+      for (final _ in ranges) {
+        hits.add(_SearchHit(itemIndex: i));
+      }
+    }
+
+    return _SearchHitState(hasPhraseMatch: hasPhraseMatch, hits: hits);
   }
 
   int _findItemIndexForQuery(String query) {
-    final normalizedQuery = _normalizeForSearch(query);
-    if (normalizedQuery.isEmpty) return -1;
-
-    var bestIndex = -1;
-    var bestScore = 0;
-    final keywords = SearchHighlightHelper.keywords(normalizedQuery);
+    if (_searchHits.isNotEmpty) return _searchHits.first.itemIndex;
 
     for (int i = 0; i < _currentViewItems.length; i++) {
       final item = _currentViewItems[i];
       if (item.type == ItemType.navigation) continue;
-      final text = _normalizeForSearch(item.text);
-      if (text.contains(normalizedQuery)) {
+      final ranges = SearchHighlightHelper.ranges(
+        item.text,
+        query,
+        allowKeywordFallback: !_searchPhraseMatchInCurrentView,
+      );
+      if (ranges.isNotEmpty) {
         return i;
-      }
-
-      if (keywords.isEmpty) continue;
-      final score = keywords.where((keyword) => text.contains(keyword)).length;
-      if (score == keywords.length) {
-        return i;
-      }
-      if (score > bestScore) {
-        bestScore = score;
-        bestIndex = i;
       }
     }
-    return bestScore > 0 ? bestIndex : -1;
+    return -1;
   }
 
   void _tryJumpToInitialSearchResult(int chapterIndex) {
@@ -770,6 +803,9 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     }
 
     _didInitialSearchJump = true;
+    if (_searchHits.isNotEmpty) {
+      _activeSearchHitIndex = 0;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _scrollToIndex(targetIndex);
@@ -923,6 +959,38 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
         }
       });
     }
+  }
+
+  void _scrollToSearchHit(int hitIndex) {
+    if (_searchHits.isEmpty) return;
+    final resolvedIndex = hitIndex.clamp(0, _searchHits.length - 1).toInt();
+    setState(() => _activeSearchHitIndex = resolvedIndex);
+    final itemIndex = _searchHits[resolvedIndex].itemIndex;
+
+    if (_itemScrollController.isAttached) {
+      _itemScrollController.scrollTo(
+        index: itemIndex,
+        duration: const Duration(milliseconds: 360),
+        curve: Curves.easeInOut,
+        alignment: 0.18,
+      );
+      return;
+    }
+
+    _scrollToIndex(itemIndex);
+  }
+
+  void _goToNextSearchHit() {
+    if (_searchHits.isEmpty) return;
+    final next = (_activeSearchHitIndex + 1) % _searchHits.length;
+    _scrollToSearchHit(next);
+  }
+
+  void _goToPreviousSearchHit() {
+    if (_searchHits.isEmpty) return;
+    final previous =
+        (_activeSearchHitIndex - 1 + _searchHits.length) % _searchHits.length;
+    _scrollToSearchHit(previous);
   }
 
   // --- TTS LOGIC ---
@@ -1477,6 +1545,9 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
             tooltip: "Highlights",
             onPressed: _showHighlightManager,
           ),
+          if ((widget.searchQuery?.trim().isNotEmpty ?? false) &&
+              _searchHits.isNotEmpty)
+            _buildSearchMatchControls(),
           IconButton(
             icon: const Icon(Icons.headphones),
             tooltip: "Listen",
@@ -1548,6 +1619,42 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
                 ),
               ],
             ),
+    );
+  }
+
+  Widget _buildSearchMatchControls() {
+    final label = "Match ${_activeSearchHitIndex + 1} of ${_searchHits.length}";
+    return Padding(
+      padding: const EdgeInsets.only(right: 2),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.keyboard_arrow_up),
+            tooltip: "Previous match",
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints.tightFor(width: 32, height: 40),
+            padding: EdgeInsets.zero,
+            onPressed: _goToPreviousSearchHit,
+          ),
+          IconButton(
+            icon: const Icon(Icons.keyboard_arrow_down),
+            tooltip: "Next match",
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints.tightFor(width: 32, height: 40),
+            padding: EdgeInsets.zero,
+            onPressed: _goToNextSearchHit,
+          ),
+        ],
+      ),
     );
   }
 
@@ -1950,7 +2057,11 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       final searchStyle = AppHighlightTheme.search(
         isDark ? Brightness.dark : Brightness.light,
       );
-      final ranges = SearchHighlightHelper.ranges(text, query);
+      final ranges = SearchHighlightHelper.ranges(
+        text,
+        query,
+        allowKeywordFallback: !_searchPhraseMatchInCurrentView,
+      );
       for (final range in ranges) {
         for (int i = range.start; i < range.end && i < text.length; i++) {
           charStyles[i]['bgColor'] = searchStyle.background;

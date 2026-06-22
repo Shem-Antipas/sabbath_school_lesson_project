@@ -145,7 +145,7 @@ class LessonContent {
         calculatedDays = [
           Day(
             id: getString('id') ?? '1',
-            index: '1',
+            index: getString('index') ?? getString('id') ?? '1',
             title: getString('title') ?? 'Read',
             date: getString('date') ?? '',
             content: foundContent,

@@ -10,6 +10,7 @@ import 'package:timezone/timezone.dart' as tz;
 import 'package:flutter_timezone/flutter_timezone.dart';
 
 import '../models/lesson.dart';
+import '../models/quarterly.dart';
 import 'api_service.dart';
 
 @pragma('vm:entry-point')
@@ -640,16 +641,18 @@ class NotificationService {
       return _DailyLessonReminderCopy.generic(targetDate);
     }
 
-    final currentQuarterly = quarterlies.first;
-    final lessons = await api
-        .fetchLessons(currentQuarterly.id, language: language)
-        .timeout(_dailyLessonLookupTimeout);
-    if (lessons.isEmpty) {
+    final match = await _findQuarterlyLessonForDate(
+      api: api,
+      language: language,
+      quarterlies: quarterlies,
+      targetDate: targetDate,
+    );
+    if (match == null) {
       return _DailyLessonReminderCopy.generic(targetDate);
     }
 
-    final matchedLesson =
-        _findLessonForDate(lessons, targetDate) ?? lessons.first;
+    final currentQuarterly = match.quarterly;
+    final matchedLesson = match.lesson;
     final targetReadId = _buildLessonReadId(
       quarterlyId: currentQuarterly.id,
       lesson: matchedLesson,
@@ -681,6 +684,53 @@ class NotificationService {
         lessonTitle: title,
       ),
     );
+  }
+
+  Future<_DatedLessonMatch?> _findQuarterlyLessonForDate({
+    required ApiService api,
+    required String language,
+    required List<Quarterly> quarterlies,
+    required DateTime targetDate,
+  }) async {
+    for (final quarterly in _prioritizedDailyLessonQuarterlies(quarterlies)) {
+      try {
+        final lessons = await api
+            .fetchLessons(quarterly.id, language: language)
+            .timeout(_dailyLessonLookupTimeout);
+        final lesson = _findLessonForDate(lessons, targetDate);
+        if (lesson != null) {
+          return _DatedLessonMatch(quarterly: quarterly, lesson: lesson);
+        }
+      } catch (e) {
+        debugPrint('Daily reminder skipped quarterly ${quarterly.id}: $e');
+      }
+    }
+    return null;
+  }
+
+  List<Quarterly> _prioritizedDailyLessonQuarterlies(
+    List<Quarterly> quarterlies,
+  ) {
+    final standardAdult = <Quarterly>[];
+    final others = <Quarterly>[];
+    for (final quarterly in quarterlies) {
+      if (_isStandardAdultQuarterly(quarterly)) {
+        standardAdult.add(quarterly);
+      } else {
+        others.add(quarterly);
+      }
+    }
+    return [...standardAdult, ...others];
+  }
+
+  bool _isStandardAdultQuarterly(Quarterly quarterly) {
+    return RegExp(r'^\d{4}-\d{2}$').hasMatch(_quarterlySlug(quarterly.id));
+  }
+
+  String _quarterlySlug(String quarterlyId) {
+    final clean = quarterlyId.replaceAll('quarterlies/', '').trim();
+    if (clean.contains('/')) return clean.split('/').last;
+    return clean;
   }
 
   Lesson? _findLessonForDate(List<Lesson> lessons, DateTime targetDate) {
@@ -733,7 +783,7 @@ class NotificationService {
   }
 
   String _dailyReminderCachePrefix(String language, DateTime date) {
-    return 'daily_lesson_reminder_${language}_${DateFormat('yyyyMMdd').format(date)}';
+    return 'daily_lesson_reminder_dateaware_${language}_${DateFormat('yyyyMMdd').format(date)}';
   }
 
   Future<_DailyLessonReminderCopy?> _readCachedDailyLessonReminder(
@@ -1032,6 +1082,13 @@ class NotificationService {
     ).firstMatch(cleaned);
     return match?.group(1)?.trim() ?? 'Exodus 20:8';
   }
+}
+
+class _DatedLessonMatch {
+  final Quarterly quarterly;
+  final Lesson lesson;
+
+  const _DatedLessonMatch({required this.quarterly, required this.lesson});
 }
 
 class _DailyLessonReminderCopy {

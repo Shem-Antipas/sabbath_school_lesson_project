@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 
+import '../utils/search_highlight_helper.dart';
+
 // --- 0. VERSION DEFINITIONS ---
 enum BibleVersion {
   kjv('KJV (King James)', 'bible', ''),
@@ -781,22 +783,31 @@ class BibleApiService {
       nameMap = _swahiliNames;
     }
 
-    return results.map((row) {
-      String rawContent = row['content'].toString();
-      String cleanText = rawContent.replaceAll(RegExp(r'<[^>]*>'), '');
+    return results
+        .map<Map<String, dynamic>>((row) {
+          String rawContent = row['content'].toString();
+          String cleanText = rawContent.replaceAll(RegExp(r'<[^>]*>'), '');
 
-      final niceBookName = nameMap[row['book']] ?? row['book'];
+          final niceBookName = nameMap[row['book']] ?? row['book'];
 
-      return {
-        'bookId': row['book'],
-        'chapter': row['chapter'],
-        'verse': row['verse'],
-        'bookName': niceBookName,
-        'chapterId': "${row['book']}.${row['chapter']}",
-        'verseNum': row['verse'],
-        'reference': "$niceBookName ${row['chapter']}:${row['verse']}",
-        'text': cleanText,
-      };
-    }).toList();
+          return {
+            'bookId': row['book'],
+            'chapter': row['chapter'],
+            'verse': row['verse'],
+            'bookName': niceBookName,
+            'chapterId': "${row['book']}.${row['chapter']}",
+            'verseNum': row['verse'],
+            'reference': "$niceBookName ${row['chapter']}:${row['verse']}",
+            'text': cleanText,
+          };
+        })
+        .where((row) {
+          return SearchHighlightHelper.countMatches(
+                (row['text'] ?? '').toString(),
+                query,
+              ) >
+              0;
+        })
+        .toList();
   }
 }

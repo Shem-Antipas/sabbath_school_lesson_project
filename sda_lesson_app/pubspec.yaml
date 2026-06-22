@@ -1,7 +1,7 @@
 name: sda_lesson_app
 description: "A new Flutter project."
 publish_to: "none"
-version: 2.0.2+12
+version: 2.0.3+13
 
 environment:
   sdk: ">=3.10.0 <4.0.0"
@@ -20,6 +20,7 @@ dependencies:
   package_info_plus: ^9.0.0
   http: ^1.1.0
   audioplayers: ^6.0.0
+  audio_service: ^0.18.18
   html: ^0.15.4 
   flutter_tts: ^3.8.3 
   shared_preferences: ^2.5.4 
@@ -107,6 +108,7 @@ flutter:
     - assets/data/
     - assets/midi/
     - assets/Images/egw/
+    - assets/content/mission_quarterly/
 
 flutter_launcher_icons:
   android: "launcher_icon"

@@ -7,6 +7,7 @@ import 'package:sda_lesson_app/widgets/connection_error_card.dart';
 import 'package:sda_lesson_app/widgets/skeleton_loader.dart';
 import 'package:sda_lesson_app/widgets/app_ui.dart';
 import 'package:sda_lesson_app/theme/app_theme.dart';
+import 'package:sda_lesson_app/utils/search_highlight_helper.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -37,6 +38,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final backgroundColor = Theme.of(context).scaffoldBackgroundColor;
     final appBarColor =
         Theme.of(context).appBarTheme.backgroundColor ?? AppTokens.brandBlue;
+    final appBarIsDark =
+        ThemeData.estimateBrightnessForColor(appBarColor) == Brightness.dark;
+    final appBarForeground = appBarIsDark ? Colors.white : Colors.black;
+    final appBarSearchFill = appBarIsDark
+        ? Colors.white.withValues(alpha: 0.14)
+        : Theme.of(context).colorScheme.surfaceContainerHighest;
+    final appBarSearchTextColor = appBarIsDark
+        ? Colors.white
+        : Theme.of(context).colorScheme.onSurface;
     final activeLangColor = AppTokens.interactiveBlue(
       Theme.of(context).brightness,
     );
@@ -47,24 +57,42 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       appBar: buildStandardAppBar(
         context: context,
         backgroundColor: appBarColor,
-        foregroundColor: Colors.white,
+        foregroundColor: appBarForeground,
         title: _isSearching
             ? TextField(
                 controller: _searchController,
                 autofocus: true,
-                style: const TextStyle(color: Colors.white),
-                decoration: const InputDecoration(
+                cursorColor: appBarSearchTextColor,
+                style: TextStyle(color: appBarSearchTextColor),
+                decoration: InputDecoration(
                   hintText: "Search lessons...",
-                  hintStyle: TextStyle(color: Colors.white70),
+                  hintStyle: TextStyle(
+                    color: appBarSearchTextColor.withValues(alpha: 0.72),
+                  ),
+                  filled: true,
+                  fillColor: appBarSearchFill,
                   border: InputBorder.none,
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
                 ),
                 onChanged: (value) =>
                     setState(() => _searchQuery = value.toLowerCase()),
               )
-            : const Text(
+            : Text(
                 "Sabbath School",
                 style: TextStyle(
-                  color: Colors.white,
+                  color: appBarForeground,
                   fontWeight: FontWeight.bold,
                   letterSpacing: 0.5,
                 ),
@@ -73,7 +101,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           // ✅ NEW: Language Switcher
           if (!_isSearching)
             PopupMenuButton<String>(
-              icon: const Icon(Icons.language, color: Colors.white),
+              icon: Icon(Icons.language, color: appBarForeground),
               tooltip: "Change Language",
               color: popupBgColor,
               onSelected: (String value) {
@@ -158,8 +186,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         data: (quarterlies) {
           // --- 1. SEARCH FILTER ---
           var filteredList = quarterlies.where((q) {
-            final title = q.title.toString().toLowerCase();
-            return title.contains(_searchQuery);
+            return _searchQuery.isEmpty ||
+                SearchHighlightHelper.countMatches(q.title, _searchQuery) > 0;
           }).toList();
 
           // --- 2. AGGRESSIVE EXCLUSION (Hide Youth/Children) ---
@@ -409,7 +437,7 @@ class _QuarterlySection extends StatelessWidget {
   }
 }
 
-class SectionViewScreen extends StatelessWidget {
+class SectionViewScreen extends StatefulWidget {
   final String title;
   final List<dynamic> items;
   final Color appBarColor;
@@ -422,30 +450,113 @@ class SectionViewScreen extends StatelessWidget {
   });
 
   @override
+  State<SectionViewScreen> createState() => _SectionViewScreenState();
+}
+
+class _SectionViewScreenState extends State<SectionViewScreen> {
+  final TextEditingController _searchController = TextEditingController();
+  bool _isSearching = false;
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  List<dynamic> get _filteredItems {
+    if (_query.isEmpty) return widget.items;
+    return widget.items.where((item) {
+      final haystack = '${item.title} ${item.humanDate} ${item.group ?? ''}'
+          .toLowerCase();
+      return SearchHighlightHelper.countMatches(haystack, _query) > 0;
+    }).toList();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final foreground =
-        ThemeData.estimateBrightnessForColor(appBarColor) == Brightness.dark
-        ? Colors.white
-        : Colors.black;
+    final colorScheme = Theme.of(context).colorScheme;
+    final appBarIsDark =
+        ThemeData.estimateBrightnessForColor(widget.appBarColor) ==
+        Brightness.dark;
+    final foreground = appBarIsDark ? Colors.white : Colors.black;
+    final searchFill = appBarIsDark
+        ? Colors.white.withValues(alpha: 0.14)
+        : colorScheme.surfaceContainerHighest;
+    final searchTextColor = appBarIsDark ? Colors.white : colorScheme.onSurface;
+    final items = _filteredItems;
 
     return Scaffold(
       appBar: buildStandardAppBar(
         context: context,
-        title: Text(title),
-        backgroundColor: appBarColor,
+        title: _isSearching
+            ? TextField(
+                controller: _searchController,
+                autofocus: true,
+                cursorColor: searchTextColor,
+                style: TextStyle(color: searchTextColor),
+                decoration: InputDecoration(
+                  hintText: 'Search ${widget.title}...',
+                  hintStyle: TextStyle(
+                    color: searchTextColor.withValues(alpha: 0.72),
+                  ),
+                  filled: true,
+                  fillColor: searchFill,
+                  border: InputBorder.none,
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                ),
+                onChanged: (value) =>
+                    setState(() => _query = value.trim().toLowerCase()),
+              )
+            : Text(widget.title),
+        backgroundColor: widget.appBarColor,
         foregroundColor: foreground,
+        actions: [
+          IconButton(
+            tooltip: _isSearching ? 'Close search' : 'Search',
+            icon: Icon(_isSearching ? Icons.close_rounded : Icons.search),
+            onPressed: () {
+              setState(() {
+                if (_isSearching) {
+                  _searchController.clear();
+                  _query = '';
+                }
+                _isSearching = !_isSearching;
+              });
+            },
+          ),
+        ],
       ),
-      body: GridView.builder(
-        padding: const EdgeInsets.all(AppTokens.spaceMd),
-        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 200,
-          childAspectRatio: AppGridSpecs.contentCardAspectRatio,
-          crossAxisSpacing: AppTokens.spaceMd,
-          mainAxisSpacing: AppTokens.spaceMd,
-        ),
-        itemCount: items.length,
-        itemBuilder: (context, index) => QuarterlyCard(item: items[index]),
-      ),
+      body: items.isEmpty
+          ? const AppEmptyState(
+              icon: Icons.search_off_rounded,
+              title: 'No Matches',
+              subtitle: 'No lessons matched your search.',
+            )
+          : GridView.builder(
+              padding: const EdgeInsets.all(AppTokens.spaceMd),
+              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: 200,
+                childAspectRatio: AppGridSpecs.contentCardAspectRatio,
+                crossAxisSpacing: AppTokens.spaceMd,
+                mainAxisSpacing: AppTokens.spaceMd,
+              ),
+              itemCount: items.length,
+              itemBuilder: (context, index) =>
+                  QuarterlyCard(item: items[index]),
+            ),
     );
   }
 }

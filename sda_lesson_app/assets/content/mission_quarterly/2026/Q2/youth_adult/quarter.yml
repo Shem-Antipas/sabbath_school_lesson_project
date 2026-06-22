@@ -1,0 +1,181 @@
+id: 2026-Q2-youth-adult
+year: 2026
+quarter: Q2
+category: youth_adult
+status: published
+title: "Youth & Adult Mission Quarterly 2026 Q2"
+cover: "cover.jpg"
+coverImageUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/ams/mission_covers/MS2Q-2026.jpg"
+sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/mission-story-archive.htm"
+originalPdfUrl: 
+originalPdfLocalPath:
+stories:
+  - week: 1
+    id: "2026-Q2-youth-adult-week-01"
+    title: "University Changes Hearts"
+    date: 2026-04-04
+    slug: "sdrc-youth-adult-2026-q2-week-01"
+    file: 
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/ams/ams_pdf_weekly/2026/AMS_2QWK1.pdf"
+    localPdfPath: 
+    heroImage: 
+    heroImageUrl: 
+    createdAt: "2026-06-15T12:15:11+00:00"
+    updatedAt: "2026-06-15T12:15:11+00:00"
+  - week: 2
+    id: "2026-Q2-youth-adult-week-02"
+    title: "Land Bought Twice"
+    date: 2026-04-11
+    slug: "sdrc-youth-adult-2026-q2-week-02"
+    file: 
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/ams/ams_pdf_weekly/2026/AMS_2QWK2.pdf"
+    localPdfPath: 
+    heroImage: 
+    heroImageUrl: 
+    createdAt: "2026-06-15T12:15:11+00:00"
+    updatedAt: "2026-06-15T12:15:11+00:00"
+  - week: 3
+    id: "2026-Q2-youth-adult-week-03"
+    title: "Seeking Pure Truth"
+    date: 2026-04-18
+    slug: "sdrc-youth-adult-2026-q2-week-03"
+    file: 
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/ams/ams_pdf_weekly/2026/AMS_2QWK3.pdf"
+    localPdfPath: 
+    heroImage: 
+    heroImageUrl: 
+    createdAt: "2026-06-15T12:15:11+00:00"
+    updatedAt: "2026-06-15T12:15:11+00:00"
+  - week: 4
+    id: "2026-Q2-youth-adult-week-04"
+    title: "Scary Animals"
+    date: 2026-04-25
+    slug: "sdrc-youth-adult-2026-q2-week-04"
+    file: 
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/ams/ams_pdf_weekly/2026/AMS_2QWK4.pdf"
+    localPdfPath: 
+    heroImage: 
+    heroImageUrl: 
+    createdAt: "2026-06-15T12:15:11+00:00"
+    updatedAt: "2026-06-15T12:15:11+00:00"
+  - week: 5
+    id: "2026-Q2-youth-adult-week-05"
+    title: "Transformative Internship"
+    date: 2026-05-02
+    slug: "sdrc-youth-adult-2026-q2-week-05"
+    file: 
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/ams/ams_pdf_weekly/2026/AMS_2QWK5.pdf"
+    localPdfPath: 
+    heroImage: 
+    heroImageUrl: 
+    createdAt: "2026-06-15T12:15:11+00:00"
+    updatedAt: "2026-06-15T12:15:11+00:00"
+  - week: 6
+    id: "2026-Q2-youth-adult-week-06"
+    title: "Blessing of Deafness"
+    date: 2026-05-09
+    slug: "sdrc-youth-adult-2026-q2-week-06"
+    file: 
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/ams/ams_pdf_weekly/2026/AMS_2QWK6.pdf"
+    localPdfPath: 
+    heroImage: 
+    heroImageUrl: 
+    createdAt: "2026-06-15T12:15:11+00:00"
+    updatedAt: "2026-06-15T12:15:11+00:00"
+  - week: 7
+    id: "2026-Q2-youth-adult-week-07"
+    title: "Living for God"
+    date: 2026-05-16
+    slug: "sdrc-youth-adult-2026-q2-week-07"
+    file: 
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/ams/ams_pdf_weekly/2026/AMS_2QWK7.pdf"
+    localPdfPath: 
+    heroImage: 
+    heroImageUrl: 
+    createdAt: "2026-06-15T12:15:11+00:00"
+    updatedAt: "2026-06-15T12:15:11+00:00"
+  - week: 8
+    id: "2026-Q2-youth-adult-week-08"
+    title: "Hall of Blessings"
+    date: 2026-05-23
+    slug: "sdrc-youth-adult-2026-q2-week-08"
+    file: 
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/ams/ams_pdf_weekly/2026/AMS_2QWK8.pdf"
+    localPdfPath: 
+    heroImage: 
+    heroImageUrl: 
+    createdAt: "2026-06-15T12:15:11+00:00"
+    updatedAt: "2026-06-15T12:15:11+00:00"
+  - week: 9
+    id: "2026-Q2-youth-adult-week-09"
+    title: "Gift From God"
+    date: 2026-05-30
+    slug: "sdrc-youth-adult-2026-q2-week-09"
+    file: 
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/ams/ams_pdf_weekly/2026/AMS_2QWK9.pdf"
+    localPdfPath: 
+    heroImage: 
+    heroImageUrl: 
+    createdAt: "2026-06-15T12:15:11+00:00"
+    updatedAt: "2026-06-15T12:15:11+00:00"
+  - week: 10
+    id: "2026-Q2-youth-adult-week-10"
+    title: "Miracle Clinic"
+    date: 2026-06-06
+    slug: "sdrc-youth-adult-2026-q2-week-10"
+    file: 
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/ams/ams_pdf_weekly/2026/AMS_2QWK10.pdf"
+    localPdfPath: 
+    heroImage: 
+    heroImageUrl: 
+    createdAt: "2026-06-15T12:15:11+00:00"
+    updatedAt: "2026-06-15T12:15:11+00:00"
+  - week: 11
+    id: "2026-Q2-youth-adult-week-11"
+    title: "The Brown Door"
+    date: 2026-06-13
+    slug: "sdrc-youth-adult-2026-q2-week-11"
+    file: 
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/ams/ams_pdf_weekly/2026/AMS_2QWK11.pdf"
+    localPdfPath: 
+    heroImage: 
+    heroImageUrl: 
+    createdAt: "2026-06-15T12:15:11+00:00"
+    updatedAt: "2026-06-15T12:15:11+00:00"
+  - week: 12
+    id: "2026-Q2-youth-adult-week-12"
+    title: "Lord of the Sabbath"
+    date: 2026-06-20
+    slug: "sdrc-youth-adult-2026-q2-week-12"
+    file: 
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/ams/ams_pdf_weekly/2026/AMS_2QWK12.pdf"
+    localPdfPath: 
+    heroImage: 
+    heroImageUrl: 
+    createdAt: "2026-06-15T12:15:11+00:00"
+    updatedAt: "2026-06-15T12:15:11+00:00"
+  - week: 13
+    id: "2026-Q2-youth-adult-week-13"
+    title: "“Doctor” Ibrahim"
+    date: 2026-06-27
+    slug: "sdrc-youth-adult-2026-q2-week-13"
+    file: 
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/ams/ams_pdf_weekly/2026/AMS_2QWK13.pdf"
+    localPdfPath: 
+    heroImage: 
+    heroImageUrl: 
+    createdAt: "2026-06-15T12:15:11+00:00"
+    updatedAt: "2026-06-15T12:15:11+00:00"

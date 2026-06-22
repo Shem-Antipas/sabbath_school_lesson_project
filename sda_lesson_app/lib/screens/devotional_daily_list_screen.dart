@@ -13,6 +13,7 @@ class DevotionalDailyListScreen extends ConsumerWidget {
   final String coverImagePath; // ✅ Required variable
   final int monthIndex;
   final String monthName;
+  final String? searchQuery;
 
   const DevotionalDailyListScreen({
     super.key,
@@ -21,6 +22,7 @@ class DevotionalDailyListScreen extends ConsumerWidget {
     required this.coverImagePath, // ✅ Required in constructor
     required this.monthIndex,
     required this.monthName,
+    this.searchQuery,
   });
 
   @override
@@ -171,6 +173,7 @@ class DevotionalDailyListScreen extends ConsumerWidget {
                         monthIndex: monthIndex,
                         monthName: monthName,
                         initialDay: reading.day,
+                        searchQuery: searchQuery,
                       ),
                     ),
                   );

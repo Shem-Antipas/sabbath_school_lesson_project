@@ -1,26 +1,29 @@
-import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_widget_from_html/flutter_widget_from_html.dart';
-import 'package:share_plus/share_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
-import 'package:sda_lesson_app/providers/data_providers.dart';
-import 'package:sda_lesson_app/models/lesson_content.dart' as reader;
-import 'package:path_provider/path_provider.dart';
-import 'package:flutter_tts/flutter_tts.dart';
-import 'dart:io';
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_tts/flutter_tts.dart';
+import 'package:flutter_widget_from_html/flutter_widget_from_html.dart';
+import 'package:intl/intl.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:sda_lesson_app/models/lesson_content.dart' as reader;
+import 'package:sda_lesson_app/providers/data_providers.dart';
+import 'package:sda_lesson_app/utils/bible_reference_parser.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
+
 import 'lesson_list_screen.dart';
 import 'bible_reader_screen.dart';
 import 'original_lesson_layout_screen.dart';
 import '../services/bible_api_service.dart';
-import 'package:flutter/services.dart';
-import 'package:sda_lesson_app/utils/bible_reference_parser.dart';
 import '../widgets/skeleton_loader.dart';
 import '../widgets/vertical_reading_progress_bar.dart';
 import '../services/tts_voice_service.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:intl/intl.dart';
 import '../widgets/app_ui.dart';
 import '../theme/app_theme.dart';
 import '../services/highlight_sync_service.dart';
@@ -77,7 +80,12 @@ final specificDayContentProvider =
 
         if (await file.exists()) {
           final jsonString = await file.readAsString();
-          return reader.LessonContent.fromJson(json.decode(jsonString));
+          final cachedContent = reader.LessonContent.fromJson(
+            json.decode(jsonString),
+          );
+          if (_hasReadableSpecificLessonContent(cachedContent)) {
+            return cachedContent;
+          }
         }
       } catch (e) {
         debugPrint("Cache read error: $e");
@@ -90,9 +98,10 @@ final specificDayContentProvider =
         final legacyFile = File('${directory.path}/${lang}_$safeId.json');
         if (await legacyFile.exists()) {
           final jsonString = await legacyFile.readAsString();
-          legacyCachedContent = reader.LessonContent.fromJson(
-            json.decode(jsonString),
-          );
+          final parsed = reader.LessonContent.fromJson(json.decode(jsonString));
+          if (_hasReadableSpecificLessonContent(parsed)) {
+            legacyCachedContent = parsed;
+          }
         }
       } catch (_) {}
 
@@ -121,6 +130,17 @@ final specificDayContentProvider =
 
       return content;
     });
+
+bool _hasReadableSpecificLessonContent(reader.LessonContent content) {
+  final rootContent = content.content?.trim();
+  if (rootContent != null && rootContent.isNotEmpty) return true;
+
+  final days = content.days ?? const <reader.Day>[];
+  if (days.any((day) => day.content.trim().isNotEmpty)) return true;
+
+  final pdf = content.pdf?.trim();
+  return pdf != null && pdf.isNotEmpty;
+}
 
 class ReaderScreen extends ConsumerStatefulWidget {
   final String lessonIndex;
@@ -1899,6 +1919,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       final htmlTextColor = isDark
           ? const Color(0xFFE0E0E0)
           : const Color(0xFF2C3E50);
+      final contentWithNotes = _injectLessonNotePlaceholders(
+        content.isEmpty ? "<p>No content available.</p>" : content,
+        dayKey: _lessonNoteDayKey(activeDay, activeIndex),
+      );
 
       return SingleChildScrollView(
         controller: _scrollController,
@@ -1963,9 +1987,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                           _buildFocusedLessonHighlightBanner(isDark),
                           // The actual lesson text rendered from HTML
                           HtmlWidget(
-                            content.isEmpty
-                                ? "<p>No content available.</p>"
-                                : content,
+                            contentWithNotes,
                             textStyle: TextStyle(
                               fontSize: textSize,
                               height: 1.7,
@@ -1991,6 +2013,18 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                                       '4px solid ${isDark ? '#64B5F6' : '#1A73E8'}',
                                   'font-style': 'italic',
                                 };
+                              }
+                              return null;
+                            },
+                            customWidgetBuilder: (element) {
+                              if (element.localName == 'lesson-note') {
+                                final storageKey =
+                                    element.attributes['data-key'] ?? '';
+                                if (storageKey.isEmpty) return null;
+                                return _LessonReaderNoteBox(
+                                  storageKey: storageKey,
+                                  isDark: isDark,
+                                );
                               }
                               return null;
                             },
@@ -2101,6 +2135,120 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         );
       },
     );
+  }
+
+  String _lessonNoteDayKey(reader.Day activeDay, int activeIndex) {
+    final dayPart = activeDay.id.trim().isNotEmpty
+        ? activeDay.id
+        : activeDay.index.trim().isNotEmpty
+        ? activeDay.index
+        : '${activeIndex + 1}';
+    return _safeLessonNoteKey('${widget.lessonIndex}_$dayPart');
+  }
+
+  String _safeLessonNoteKey(String value) {
+    return value.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+  }
+
+  String _injectLessonNotePlaceholders(String html, {required String dayKey}) {
+    if (html.trim().isEmpty || html.contains('<lesson-note')) return html;
+
+    var noteIndex = 0;
+    var insertedAny = false;
+
+    String noteTag() {
+      final storageKey = 'lesson_notes_reader_${dayKey}_${noteIndex++}';
+      return '<lesson-note data-key="$storageKey"></lesson-note>';
+    }
+
+    final blockquotePattern = RegExp(
+      r'<blockquote\b[^>]*>.*?</blockquote>',
+      caseSensitive: false,
+      dotAll: true,
+    );
+    var result = html.replaceAllMapped(blockquotePattern, (match) {
+      final block = match.group(0) ?? '';
+      if (!_isLikelyLessonQuestionPrompt(block)) return block;
+      insertedAny = true;
+      return '$block${noteTag()}';
+    });
+
+    if (noteIndex > 0) return result;
+
+    final promptContainerPattern = RegExp(
+      r'<(?:div|section)\b[^>]*(?:question|discussion|application|prompt|response|note)[^>]*>.*?</(?:div|section)>',
+      caseSensitive: false,
+      dotAll: true,
+    );
+    result = result.replaceAllMapped(promptContainerPattern, (match) {
+      final block = match.group(0) ?? '';
+      if (noteIndex >= 12 || !_isLikelyLessonQuestionPrompt(block)) {
+        return block;
+      }
+      insertedAny = true;
+      return '$block${noteTag()}';
+    });
+
+    if (noteIndex > 0) return result;
+
+    final paragraphPattern = RegExp(
+      r'<p\b[^>]*>.*?</p>',
+      caseSensitive: false,
+      dotAll: true,
+    );
+    result = result.replaceAllMapped(paragraphPattern, (match) {
+      final block = match.group(0) ?? '';
+      if (noteIndex >= 12 || !_isLikelyLessonQuestionPrompt(block)) {
+        return block;
+      }
+      insertedAny = true;
+      return '$block${noteTag()}';
+    });
+
+    if (!insertedAny) return html;
+    return result;
+  }
+
+  bool _isLikelyLessonQuestionPrompt(String htmlBlock) {
+    final text = _plainTextFromHtml(htmlBlock);
+    if (text.length < 18 || text.length > 700) return false;
+
+    final lower = text.toLowerCase();
+    final hasQuestion = lower.contains('?');
+    final startsWithPromptVerb = RegExp(
+      r'^(read|write|discuss|reflect|compare|list|think|ask|pray|share)\b',
+      caseSensitive: false,
+    ).hasMatch(lower);
+    final containsStudyAction =
+        lower.contains('write down') ||
+        lower.contains('what ') ||
+        lower.contains('why ') ||
+        lower.contains('how ') ||
+        lower.contains('which ') ||
+        lower.contains('discuss') ||
+        lower.contains('reflect') ||
+        lower.contains('pray for') ||
+        lower.contains('ask god');
+
+    return (hasQuestion && (startsWithPromptVerb || containsStudyAction)) ||
+        lower.contains('write down') ||
+        (startsWithPromptVerb && containsStudyAction);
+  }
+
+  String _plainTextFromHtml(String html) {
+    return html
+        .replaceAll(RegExp(r'<script\b[^>]*>.*?</script>', dotAll: true), ' ')
+        .replaceAll(RegExp(r'<style\b[^>]*>.*?</style>', dotAll: true), ' ')
+        .replaceAll(RegExp(r'<[^>]+>'), ' ')
+        .replaceAll('&nbsp;', ' ')
+        .replaceAll('&amp;', '&')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#39;', "'")
+        .replaceAll('&rsquo;', "'")
+        .replaceAll('&ldquo;', '"')
+        .replaceAll('&rdquo;', '"')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
   }
 
   Widget _buildLessonAttributionFooter(bool isDark) {
@@ -2921,6 +3069,212 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         ),
       ),
     );
+  }
+}
+
+class _LessonReaderNoteBox extends StatefulWidget {
+  final String storageKey;
+  final bool isDark;
+
+  const _LessonReaderNoteBox({required this.storageKey, required this.isDark});
+
+  @override
+  State<_LessonReaderNoteBox> createState() => _LessonReaderNoteBoxState();
+}
+
+class _LessonReaderNoteBoxState extends State<_LessonReaderNoteBox> {
+  static const double _lineHeight = 30;
+  final TextEditingController _controller = TextEditingController();
+  Timer? _saveDebounce;
+  bool _isLoaded = false;
+  bool _isSaving = false;
+  bool _isSaved = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadNote();
+  }
+
+  @override
+  void dispose() {
+    _saveDebounce?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadNote() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    _controller.text = prefs.getString(widget.storageKey) ?? '';
+    setState(() => _isLoaded = true);
+  }
+
+  void _scheduleSave() {
+    _saveDebounce?.cancel();
+    setState(() => _isSaved = false);
+    _saveDebounce = Timer(const Duration(milliseconds: 900), _saveNote);
+  }
+
+  Future<void> _saveNote() async {
+    if (_isSaving) return;
+    setState(() => _isSaving = true);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(widget.storageKey, _controller.text);
+      if (!mounted) return;
+      setState(() => _isSaved = true);
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    if (!_isLoaded) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: LinearProgressIndicator(
+          minHeight: 2,
+          color: colorScheme.primary,
+        ),
+      );
+    }
+
+    final paperColor = widget.isDark
+        ? colorScheme.surfaceContainerHighest.withValues(alpha: 0.28)
+        : colorScheme.surface;
+
+    return SelectionContainer.disabled(
+      child: Container(
+        margin: const EdgeInsets.only(top: 0, bottom: 24),
+        constraints: const BoxConstraints(minHeight: 116),
+        decoration: BoxDecoration(
+          color: paperColor,
+          borderRadius: BorderRadius.circular(4),
+          border: Border.all(
+            color: colorScheme.outlineVariant.withValues(
+              alpha: widget.isDark ? 0.35 : 0.85,
+            ),
+          ),
+          boxShadow: widget.isDark
+              ? null
+              : [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.09),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: CustomPaint(
+          painter: _LessonNoteLinesPainter(
+            lineColor: colorScheme.outlineVariant.withValues(
+              alpha: widget.isDark ? 0.35 : 0.72,
+            ),
+            marginColor: colorScheme.error.withValues(
+              alpha: widget.isDark ? 0.25 : 0.30,
+            ),
+            lineHeight: _lineHeight,
+          ),
+          child: Column(
+            children: [
+              TextField(
+                controller: _controller,
+                minLines: 3,
+                maxLines: null,
+                keyboardType: TextInputType.multiline,
+                textInputAction: TextInputAction.newline,
+                onChanged: (_) => _scheduleSave(),
+                style: theme.textTheme.bodyLarge?.copyWith(
+                  color: colorScheme.onSurface,
+                  fontSize: 17,
+                  height: _lineHeight / 17,
+                ),
+                decoration: InputDecoration(
+                  border: InputBorder.none,
+                  filled: false,
+                  isCollapsed: true,
+                  contentPadding: const EdgeInsets.fromLTRB(50, 8, 14, 0),
+                  hintText: '',
+                  hintStyle: TextStyle(
+                    color: colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
+                  ),
+                ),
+              ),
+              Align(
+                alignment: Alignment.centerRight,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                  child: TextButton.icon(
+                    onPressed: _isSaving ? null : _saveNote,
+                    style: TextButton.styleFrom(
+                      foregroundColor: colorScheme.primary,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                    ),
+                    icon: _isSaving
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Icon(
+                            _isSaved
+                                ? Icons.check_rounded
+                                : Icons.save_outlined,
+                            size: 17,
+                          ),
+                    label: Text(_isSaved ? 'Saved' : 'Save'),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LessonNoteLinesPainter extends CustomPainter {
+  final Color lineColor;
+  final Color marginColor;
+  final double lineHeight;
+
+  const _LessonNoteLinesPainter({
+    required this.lineColor,
+    required this.marginColor,
+    required this.lineHeight,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final linePaint = Paint()
+      ..color = lineColor
+      ..strokeWidth = 1;
+    final marginPaint = Paint()
+      ..color = marginColor
+      ..strokeWidth = 1;
+
+    for (var y = lineHeight; y < size.height; y += lineHeight) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), linePaint);
+    }
+
+    canvas.drawLine(const Offset(38, 0), Offset(38, size.height), marginPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _LessonNoteLinesPainter oldDelegate) {
+    return oldDelegate.lineColor != lineColor ||
+        oldDelegate.marginColor != marginColor ||
+        oldDelegate.lineHeight != lineHeight;
   }
 }
 

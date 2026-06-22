@@ -9,6 +9,41 @@ import '../widgets/app_ui.dart';
 import '../widgets/connection_error_card.dart';
 import '../theme/app_theme.dart';
 
+Color _standardAppBarForeground(
+  BuildContext context, {
+  Color? backgroundColor,
+}) {
+  final theme = Theme.of(context);
+  final bg =
+      backgroundColor ??
+      theme.appBarTheme.backgroundColor ??
+      theme.colorScheme.primary;
+  return ThemeData.estimateBrightnessForColor(bg) == Brightness.dark
+      ? Colors.white
+      : Colors.black;
+}
+
+bool _standardAppBarIsDark(BuildContext context, {Color? backgroundColor}) {
+  final theme = Theme.of(context);
+  final bg =
+      backgroundColor ??
+      theme.appBarTheme.backgroundColor ??
+      theme.colorScheme.primary;
+  return ThemeData.estimateBrightnessForColor(bg) == Brightness.dark;
+}
+
+Color _standardSearchFill(BuildContext context, {Color? backgroundColor}) {
+  return _standardAppBarIsDark(context, backgroundColor: backgroundColor)
+      ? Colors.white.withValues(alpha: 0.14)
+      : Theme.of(context).colorScheme.surfaceContainerHighest;
+}
+
+Color _standardSearchText(BuildContext context, {Color? backgroundColor}) {
+  return _standardAppBarIsDark(context, backgroundColor: backgroundColor)
+      ? Colors.white
+      : Theme.of(context).colorScheme.onSurface;
+}
+
 class MissionQuarterlyLibraryScreen extends StatefulWidget {
   const MissionQuarterlyLibraryScreen({super.key});
 
@@ -46,19 +81,41 @@ class _MissionQuarterlyLibraryScreenState
 
   @override
   Widget build(BuildContext context) {
+    final appBarForeground = _standardAppBarForeground(context);
+    final searchFill = _standardSearchFill(context);
+    final searchText = _standardSearchText(context);
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: buildStandardAppBar(
         context: context,
+        foregroundColor: appBarForeground,
         title: _isSearching
             ? TextField(
                 controller: _searchController,
                 autofocus: true,
-                style: const TextStyle(color: Colors.white),
-                decoration: const InputDecoration(
+                cursorColor: searchText,
+                style: TextStyle(color: searchText),
+                decoration: InputDecoration(
                   hintText: 'Search mission quarterlies...',
-                  hintStyle: TextStyle(color: Colors.white70),
+                  hintStyle: TextStyle(
+                    color: searchText.withValues(alpha: 0.72),
+                  ),
+                  filled: true,
+                  fillColor: searchFill,
                   border: InputBorder.none,
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
                 ),
                 onChanged: (value) =>
                     setState(() => _searchQuery = value.trim().toLowerCase()),
@@ -276,7 +333,8 @@ class _MissionQuarterlyLibraryScreenState
           Navigator.push(
             context,
             MaterialPageRoute(
-              builder: (_) => MissionQuarterlyReaderScreen(issue: issue),
+              builder: (_) =>
+                  _MissionQuarterlyTocScreen(issue: issue, service: _service),
             ),
           );
         },
@@ -352,18 +410,40 @@ class _MissionQuarterlySectionScreenState
   @override
   Widget build(BuildContext context) {
     final items = _filtered();
+    final appBarForeground = _standardAppBarForeground(context);
+    final searchFill = _standardSearchFill(context);
+    final searchText = _standardSearchText(context);
     return Scaffold(
       appBar: buildStandardAppBar(
         context: context,
+        foregroundColor: appBarForeground,
         title: _isSearching
             ? TextField(
                 controller: _searchController,
                 autofocus: true,
-                style: const TextStyle(color: Colors.white),
-                decoration: const InputDecoration(
+                cursorColor: searchText,
+                style: TextStyle(color: searchText),
+                decoration: InputDecoration(
                   hintText: 'Search quarterlies...',
-                  hintStyle: TextStyle(color: Colors.white70),
+                  hintStyle: TextStyle(
+                    color: searchText.withValues(alpha: 0.72),
+                  ),
+                  filled: true,
+                  fillColor: searchFill,
                   border: InputBorder.none,
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
                 ),
                 onChanged: (value) =>
                     setState(() => _query = value.trim().toLowerCase()),
@@ -415,8 +495,10 @@ class _MissionQuarterlySectionScreenState
                     Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (_) =>
-                            MissionQuarterlyReaderScreen(issue: issue),
+                        builder: (_) => _MissionQuarterlyTocScreen(
+                          issue: issue,
+                          service: widget.service,
+                        ),
                       ),
                     );
                   },
@@ -458,6 +540,336 @@ class _MissionQuarterlySectionScreenState
   }
 }
 
+class _MissionQuarterlyTocScreen extends StatefulWidget {
+  final MissionQuarterlyIssue issue;
+  final MissionQuarterlyService service;
+
+  const _MissionQuarterlyTocScreen({
+    required this.issue,
+    required this.service,
+  });
+
+  @override
+  State<_MissionQuarterlyTocScreen> createState() =>
+      _MissionQuarterlyTocScreenState();
+}
+
+class _MissionQuarterlyTocScreenState
+    extends State<_MissionQuarterlyTocScreen> {
+  final TextEditingController _searchController = TextEditingController();
+  bool _isSearching = false;
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  MissionQuarterlyIssue get issue => widget.issue;
+  MissionQuarterlyService get service => widget.service;
+
+  bool get _canOpenFullIssue =>
+      issue.hasOriginalPdf || issue.stories.any((story) => story.hasPdf);
+
+  bool get _hasStoryPdfBundle => issue.stories.any((story) => story.hasPdf);
+
+  void _openFullIssue(BuildContext context) {
+    final hasStoryPdfBundle = _hasStoryPdfBundle;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => MissionQuarterlyReaderScreen(
+          issue: issue,
+          openOriginalPdf: !hasStoryPdfBundle && issue.hasOriginalPdf,
+          openCombinedStoriesPdf: hasStoryPdfBundle,
+        ),
+      ),
+    );
+  }
+
+  void _openStory(BuildContext context, MissionQuarterlyStory story) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => MissionQuarterlyReaderScreen(
+          issue: issue,
+          initialStoryId: story.id,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final appBarForeground = _standardAppBarForeground(context);
+    final searchFill = _standardSearchFill(context);
+    final searchText = _standardSearchText(context);
+    final sortedStories = [...issue.stories]
+      ..sort((a, b) => a.weekNumber.compareTo(b.weekNumber));
+    final visibleStories = _query.isEmpty
+        ? sortedStories
+        : sortedStories.where((story) {
+            final haystack =
+                'week ${story.weekNumber} ${story.title} ${story.date}'
+                    .toLowerCase();
+            return haystack.contains(_query);
+          }).toList();
+
+    return Scaffold(
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      appBar: buildStandardAppBar(
+        context: context,
+        foregroundColor: appBarForeground,
+        title: _isSearching
+            ? TextField(
+                controller: _searchController,
+                autofocus: true,
+                cursorColor: searchText,
+                style: TextStyle(color: searchText),
+                decoration: InputDecoration(
+                  hintText: 'Search mission stories...',
+                  hintStyle: TextStyle(
+                    color: searchText.withValues(alpha: 0.72),
+                  ),
+                  filled: true,
+                  fillColor: searchFill,
+                  border: InputBorder.none,
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                ),
+                onChanged: (value) =>
+                    setState(() => _query = value.trim().toLowerCase()),
+              )
+            : Text(
+                issue.humanDate,
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+        actions: [
+          IconButton(
+            tooltip: _isSearching ? 'Close search' : 'Search stories',
+            icon: Icon(_isSearching ? Icons.close_rounded : Icons.search),
+            onPressed: () {
+              setState(() {
+                if (_isSearching) {
+                  _searchController.clear();
+                  _query = '';
+                }
+                _isSearching = !_isSearching;
+              });
+            },
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(
+          AppTokens.spaceLg,
+          AppTokens.spaceLg,
+          AppTokens.spaceLg,
+          AppTokens.spaceXl,
+        ),
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+                child: SizedBox(
+                  width: 108,
+                  height: 144,
+                  child: _MissionCover(issue: issue, service: service),
+                ),
+              ),
+              const SizedBox(width: AppTokens.spaceMd),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      issue.title,
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        height: 1.15,
+                      ),
+                    ),
+                    const SizedBox(height: AppTokens.spaceXs),
+                    Text(
+                      issue.audience == MissionQuarterlyAudience.adultYouth
+                          ? 'Adult & Youth Mission Quarterly'
+                          : 'Children Mission Quarterly',
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: AppTokens.spaceMd),
+                    if (_canOpenFullIssue)
+                      Wrap(
+                        spacing: AppTokens.spaceSm,
+                        runSpacing: AppTokens.spaceSm,
+                        children: [
+                          FilledButton.icon(
+                            onPressed: () => _openFullIssue(context),
+                            icon: const Icon(Icons.menu_book_rounded),
+                            label: const Text('View Full Mission Story'),
+                          ),
+                        ],
+                      )
+                    else if (sortedStories.isNotEmpty)
+                      FilledButton.icon(
+                        onPressed: () =>
+                            _openStory(context, sortedStories.first),
+                        icon: const Icon(Icons.play_arrow_rounded),
+                        label: const Text('Start Week 1'),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppTokens.spaceXl),
+          Row(
+            children: [
+              Icon(Icons.list_alt_rounded, color: colorScheme.primary),
+              const SizedBox(width: AppTokens.spaceSm),
+              Expanded(
+                child: Text(
+                  'Table of Contents',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: colorScheme.primary,
+                  ),
+                ),
+              ),
+              Text(
+                _query.isEmpty
+                    ? '${sortedStories.length} studies'
+                    : '${visibleStories.length} found',
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppTokens.spaceMd),
+          if (sortedStories.isEmpty || visibleStories.isEmpty)
+            AppEmptyState(
+              icon: sortedStories.isEmpty
+                  ? Icons.schedule_rounded
+                  : Icons.search_off_rounded,
+              title: sortedStories.isEmpty
+                  ? 'No Mission Stories Yet'
+                  : 'No Matching Stories',
+              subtitle: sortedStories.isEmpty
+                  ? 'Published weekly stories are not bundled for this quarter yet.'
+                  : 'Try another title, week number, or date.',
+              compact: true,
+            )
+          else
+            ...visibleStories.map(
+              (story) => Padding(
+                padding: const EdgeInsets.only(bottom: AppTokens.spaceSm),
+                child: _MissionStoryTocTile(
+                  story: story,
+                  onTap: () => _openStory(context, story),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MissionStoryTocTile extends StatelessWidget {
+  final MissionQuarterlyStory story;
+  final VoidCallback onTap;
+
+  const _MissionStoryTocTile({required this.story, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Material(
+      color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
+      borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(AppTokens.spaceMd),
+          child: Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: colorScheme.primaryContainer.withValues(alpha: 0.75),
+                  borderRadius: BorderRadius.circular(AppTokens.radiusSm),
+                ),
+                child: Text(
+                  '${story.weekNumber}',
+                  style: TextStyle(
+                    color: colorScheme.onPrimaryContainer,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppTokens.spaceMd),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      story.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      story.date.isEmpty
+                          ? 'Tap to view full story'
+                          : '${story.date} · Tap to view full story',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppTokens.spaceSm),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _MissionCover extends StatefulWidget {
   final MissionQuarterlyIssue issue;
   final MissionQuarterlyService service;
@@ -480,7 +892,9 @@ class _MissionCoverState extends State<_MissionCover> {
   @override
   void didUpdateWidget(covariant _MissionCover oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.issue.pdfUrl != widget.issue.pdfUrl) {
+    if (oldWidget.issue.effectiveId != widget.issue.effectiveId ||
+        oldWidget.issue.localCoverPath != widget.issue.localCoverPath ||
+        oldWidget.issue.coverUrl != widget.issue.coverUrl) {
       _coverFuture = widget.service.fetchIssueCoverImage(widget.issue);
     }
   }
@@ -505,16 +919,17 @@ class _MissionCoverState extends State<_MissionCover> {
   }
 
   Widget _buildNetworkOrFallback() {
-    final coverUrl = widget.issue.coverUrl.trim();
-    final lower = coverUrl.toLowerCase();
-    final quarterToken = 'q${widget.issue.quarter}';
-    final yearToken = widget.issue.year.toString();
-    final shortYearToken = yearToken.substring(2);
-    final hasYear = lower.contains(yearToken) || lower.contains(shortYearToken);
-    final hasQuarter = lower.contains(quarterToken);
-    final looksQuarterSpecific = hasYear && hasQuarter;
+    final localCoverPath = widget.issue.localCoverPath.trim();
+    if (localCoverPath.isNotEmpty) {
+      return Image.asset(
+        localCoverPath,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => _fallbackCover(),
+      );
+    }
 
-    if (coverUrl.isEmpty || !looksQuarterSpecific) {
+    final coverUrl = widget.issue.coverUrl.trim();
+    if (coverUrl.isEmpty) {
       return _fallbackCover();
     }
 

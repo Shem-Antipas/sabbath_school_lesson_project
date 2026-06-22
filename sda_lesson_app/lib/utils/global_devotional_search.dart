@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
 import '../screens/devotionals_library_screen.dart';
+import 'search_highlight_helper.dart';
 import '../widgets/app_ui.dart';
 
 class GlobalDevotionalSearchDelegate extends SearchDelegate {
@@ -50,7 +51,7 @@ class GlobalDevotionalSearchDelegate extends SearchDelegate {
 
   Widget _buildAsyncResults(BuildContext context) {
     final cleanQuery = query.trim();
-    if (cleanQuery.isEmpty) {
+    if (cleanQuery.length < 3) {
       return const AppEmptyState(
         icon: Icons.manage_search_rounded,
         title: 'Search Devotionals',
@@ -101,7 +102,10 @@ class GlobalDevotionalSearchDelegate extends SearchDelegate {
                 Navigator.push(
                   context,
                   MaterialPageRoute(
-                    builder: (context) => MonthSelectionScreen(book: row.book),
+                    builder: (context) => MonthSelectionScreen(
+                      book: row.book,
+                      searchQuery: cleanQuery,
+                    ),
                   ),
                 );
               },
@@ -196,13 +200,7 @@ class GlobalDevotionalSearchDelegate extends SearchDelegate {
   }
 
   int _countMatches(String text, String query) {
-    final q = query.trim().toLowerCase();
-    if (q.isEmpty) return 0;
-    final normalized = text.toLowerCase();
-    return RegExp(
-      RegExp.escape(q),
-      caseSensitive: false,
-    ).allMatches(normalized).length;
+    return SearchHighlightHelper.countMatches(text, query);
   }
 
   int _priorityForReason(String reason) {

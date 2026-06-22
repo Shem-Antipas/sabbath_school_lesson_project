@@ -148,9 +148,14 @@ class OriginalLessonLayoutScreen extends ConsumerWidget {
       (d) => _matchesSupplementaryTitle(d.title, 'talking points'),
     );
 
+    final preferredLessonTitle =
+        parentContent.lesson?.title.trim().isNotEmpty == true
+        ? parentContent.lesson!.title
+        : lessonTitle;
     final adventechResourceLinks = await _fetchAdventechPdfLinks(
       parentLessonIndex,
       language,
+      preferredLessonTitle: preferredLessonTitle,
     );
     final needsWebFallback =
         adventechResourceLinks.isEmpty ||
@@ -167,8 +172,15 @@ class OriginalLessonLayoutScreen extends ConsumerWidget {
 
     final mainPdfUrl =
         resourceLinks['lessonPdf'] ?? _fallbackLessonPdfUrl(parentLessonIndex);
+    final issuePdfUrl = resourceLinks['issuePdf'];
 
     tabs.add(_OriginalLayoutTab(title: lessonTitle, pdfUrl: mainPdfUrl));
+
+    if (_isFirstLesson(parentLessonIndex) &&
+        issuePdfUrl != null &&
+        !_samePdf(issuePdfUrl, mainPdfUrl)) {
+      tabs.add(_OriginalLayoutTab(title: 'Current Issue', pdfUrl: issuePdfUrl));
+    }
 
     if (hasHope || resourceLinks['hopeOutline'] != null) {
       tabs.add(
@@ -179,14 +191,14 @@ class OriginalLessonLayoutScreen extends ConsumerWidget {
       );
     }
 
-    if (hasTalking || resourceLinks['talkingPoints'] != null) {
+    final talkingPointsPdf =
+        resourceLinks['talkingPoints'] ??
+        _fallbackTalkingPointsPdfUrl(parentLessonIndex);
+    if (hasTalking ||
+        resourceLinks['talkingPoints'] != null ||
+        talkingPointsPdf.isNotEmpty) {
       tabs.add(
-        _OriginalLayoutTab(
-          title: 'Talking Points',
-          pdfUrl:
-              resourceLinks['talkingPoints'] ??
-              _fallbackTalkingPointsPdfUrl(parentLessonIndex),
-        ),
+        _OriginalLayoutTab(title: 'Talking Points', pdfUrl: talkingPointsPdf),
       );
     }
 
@@ -195,8 +207,9 @@ class OriginalLessonLayoutScreen extends ConsumerWidget {
 
   Future<Map<String, String>> _fetchAdventechPdfLinks(
     String lessonIndex,
-    String fallbackLanguage,
-  ) async {
+    String fallbackLanguage, {
+    required String preferredLessonTitle,
+  }) async {
     final parts = lessonIndex.split('/').where((e) => e.isNotEmpty).toList();
     if (parts.length < 3) return const <String, String>{};
 
@@ -221,6 +234,10 @@ class OriginalLessonLayoutScreen extends ConsumerWidget {
       if (pdfs is! List) return const <String, String>{};
 
       final links = <String, String>{};
+      String? firstGeneralPdf;
+      String? firstLessonLikePdf;
+      String? preferredLessonPdf;
+
       for (final item in pdfs) {
         if (item is! Map) continue;
         final title = (item['title'] ?? '').toString().trim();
@@ -236,8 +253,22 @@ class OriginalLessonLayoutScreen extends ConsumerWidget {
             lowerTitle.contains('lesson questions')) {
           links['talkingPoints'] = src;
         } else {
-          links.putIfAbsent('lessonPdf', () => src);
+          firstGeneralPdf ??= src;
+          if (_looksLikeIssueFrontMatter(title)) {
+            links.putIfAbsent('issuePdf', () => src);
+          } else {
+            firstLessonLikePdf ??= src;
+          }
+          if (_titlesMatch(title, preferredLessonTitle)) {
+            preferredLessonPdf = src;
+          }
         }
+      }
+
+      final resolvedLessonPdf =
+          preferredLessonPdf ?? firstLessonLikePdf ?? firstGeneralPdf;
+      if (resolvedLessonPdf != null) {
+        links['lessonPdf'] = resolvedLessonPdf;
       }
 
       return links;
@@ -251,6 +282,43 @@ class OriginalLessonLayoutScreen extends ConsumerWidget {
     final lower = value.toLowerCase();
     return (lower.startsWith('http://') || lower.startsWith('https://')) &&
         lower.contains('.pdf');
+  }
+
+  bool _isFirstLesson(String lessonIndex) {
+    final parts = lessonIndex.split('/').where((e) => e.isNotEmpty).toList();
+    if (parts.length < 3) return false;
+    final lessonId = parts[2].trim().toLowerCase();
+    return lessonId == '1' || lessonId == '01';
+  }
+
+  bool _samePdf(String left, String right) {
+    return left.trim().toLowerCase() == right.trim().toLowerCase();
+  }
+
+  bool _looksLikeIssueFrontMatter(String title) {
+    final normalized = _normalizeResourceTitle(title);
+    return normalized == 'introduction' ||
+        normalized.contains('current issue') ||
+        normalized.contains('contents') ||
+        normalized.contains('preliminary') ||
+        normalized.contains('how to use');
+  }
+
+  bool _titlesMatch(String resourceTitle, String lessonTitle) {
+    final left = _normalizeResourceTitle(resourceTitle);
+    final right = _normalizeResourceTitle(lessonTitle);
+    if (left.isEmpty || right.isEmpty) return false;
+    return left == right || left.contains(right) || right.contains(left);
+  }
+
+  String _normalizeResourceTitle(String title) {
+    return title
+        .toLowerCase()
+        .replaceAll('’', "'")
+        .replaceAll('‘', "'")
+        .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
   }
 
   int _resolveInitialTabIndex(
@@ -373,7 +441,7 @@ class _OriginalLayoutTab {
   final String title;
   final String? pdfUrl;
 
-  const _OriginalLayoutTab({required this.title, required this.pdfUrl});
+  const _OriginalLayoutTab({required this.title, this.pdfUrl});
 }
 
 class _OriginalLayoutTabView extends StatelessWidget {

@@ -20,10 +20,10 @@ class AppTokens {
   static const Color brandSurfaceDark = Color(0xFF111827);
   static const Color accentMaroon = Color(0xFF7D2D3B);
   static const Color accentCyan = Color(0xFF42A6B8);
-  static const Color darkAccentBlue = Color(0xFF8BD3E6);
-  static const Color darkAccentBlueStrong = Color(0xFF2F8196);
-  static const Color darkAccentBlueSurface = Color(0xFF12313D);
-  static const Color darkAccentBlueBorder = Color(0xFF315A68);
+  static const Color darkAccentBlue = Color(0xFFB9D4FF);
+  static const Color darkAccentBlueStrong = Color(0xFF2E5FAD);
+  static const Color darkAccentBlueSurface = Color(0xFF13233F);
+  static const Color darkAccentBlueBorder = Color(0xFF3B5F91);
 
   static Color interactiveBlue(Brightness brightness) {
     return brightness == Brightness.dark ? darkAccentBlue : brandBlue;

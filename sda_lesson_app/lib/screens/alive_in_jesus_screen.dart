@@ -8,6 +8,7 @@ import 'alive_in_jesus_detail_screen.dart';
 import 'lesson_list_screen.dart';
 // Ensure this import points to your actual Quarterly model file
 import '../models/quarterly.dart';
+import '../utils/search_highlight_helper.dart';
 import '../widgets/skeleton_loader.dart';
 
 bool _useAliveDetailFlow(String idRaw, String titleRaw) {
@@ -87,6 +88,10 @@ class _AliveInJesusScreenState extends ConsumerState<AliveInJesusScreen> {
     final primaryColor = colorScheme.primary;
     final onPrimary = colorScheme.onPrimary;
     final appBarBrightness = ThemeData.estimateBrightnessForColor(primaryColor);
+    final appBarIsDark = appBarBrightness == Brightness.dark;
+    final searchFillColor = appBarIsDark
+        ? Colors.white.withValues(alpha: 0.14)
+        : Colors.black.withValues(alpha: 0.08);
     final statusIconBrightness = appBarBrightness == Brightness.dark
         ? Brightness.light
         : Brightness.dark;
@@ -104,7 +109,22 @@ class _AliveInJesusScreenState extends ConsumerState<AliveInJesusScreen> {
                   hintStyle: TextStyle(
                     color: onPrimary.withValues(alpha: 0.75),
                   ),
+                  filled: true,
+                  fillColor: searchFillColor,
                   border: InputBorder.none,
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
                 ),
                 onChanged: (value) =>
                     setState(() => _searchQuery = value.toLowerCase()),
@@ -213,7 +233,13 @@ class _AliveInJesusScreenState extends ConsumerState<AliveInJesusScreen> {
               key,
               value
                   .where(
-                    (item) => item.title.toLowerCase().contains(_searchQuery),
+                    (item) =>
+                        _searchQuery.isEmpty ||
+                        SearchHighlightHelper.countMatches(
+                              item.title,
+                              _searchQuery,
+                            ) >
+                            0,
                   )
                   .toList(),
             ),
@@ -1072,7 +1098,7 @@ class _GuideCoverImageState extends State<_GuideCoverImage> {
 }
 
 // --- 4. "SEE ALL" SCREEN (FIXED MAPPING) ---
-class SectionViewScreen extends StatelessWidget {
+class SectionViewScreen extends StatefulWidget {
   final String title;
   final List<Quarterly> items; // Changed dynamic to Quarterly
   final Color appBarColor;
@@ -1085,116 +1111,205 @@ class SectionViewScreen extends StatelessWidget {
   });
 
   @override
+  State<SectionViewScreen> createState() => _SectionViewScreenState();
+}
+
+class _SectionViewScreenState extends State<SectionViewScreen> {
+  final TextEditingController _searchController = TextEditingController();
+  bool _isSearching = false;
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  List<Quarterly> get _filteredItems {
+    if (_query.isEmpty) return widget.items;
+    return widget.items.where((item) {
+      final haystack =
+          '${item.title} ${item.humanDate} ${item.description} ${item.group}'
+              .toLowerCase();
+      return SearchHighlightHelper.countMatches(haystack, _query) > 0;
+    }).toList();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final textColor = colorScheme.onSurface;
+    final appBarForeground =
+        ThemeData.estimateBrightnessForColor(widget.appBarColor) ==
+            Brightness.dark
+        ? Colors.white
+        : Colors.black;
+    final appBarIsDark =
+        ThemeData.estimateBrightnessForColor(widget.appBarColor) ==
+        Brightness.dark;
+    final searchFill = appBarIsDark
+        ? Colors.white.withValues(alpha: 0.14)
+        : colorScheme.surfaceContainerHighest;
+    final searchTextColor = appBarIsDark ? Colors.white : colorScheme.onSurface;
+    final items = _filteredItems;
 
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
-        title: Text(title),
-        backgroundColor: appBarColor,
-        foregroundColor: colorScheme.onPrimary,
+        title: _isSearching
+            ? TextField(
+                controller: _searchController,
+                autofocus: true,
+                cursorColor: searchTextColor,
+                style: TextStyle(color: searchTextColor),
+                decoration: InputDecoration(
+                  hintText: 'Search ${widget.title}...',
+                  hintStyle: TextStyle(
+                    color: searchTextColor.withValues(alpha: 0.72),
+                  ),
+                  filled: true,
+                  fillColor: searchFill,
+                  border: InputBorder.none,
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                ),
+                onChanged: (value) =>
+                    setState(() => _query = value.trim().toLowerCase()),
+              )
+            : Text(widget.title),
+        backgroundColor: widget.appBarColor,
+        foregroundColor: appBarForeground,
         titleTextStyle: TextStyle(
-          color: colorScheme.onPrimary,
+          color: appBarForeground,
           fontSize: 20,
           fontWeight: FontWeight.bold,
         ),
         elevation: 0,
-      ),
-      body: GridView.builder(
-        padding: const EdgeInsets.all(16),
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 2,
-          childAspectRatio: 0.7,
-          crossAxisSpacing: 16,
-          mainAxisSpacing: 16,
-        ),
-        itemCount: items.length,
-        itemBuilder: (context, index) {
-          final guide = items[index];
-          final coverCandidates = _coverCandidatesForGuide(guide);
-          final String imageUrl = _preferredGuideCoverUrl(guide);
-
-          return GestureDetector(
-            onTap: () {
-              final useNewLogic = _useAliveDetailFlow(guide.id, guide.title);
-
-              if (useNewLogic) {
-                // ✅ FIX 4: Mapping here as well
-                final Map<String, dynamic> guideMap = {
-                  'id': guide.id,
-                  'title': guide.title,
-                  'cover': imageUrl,
-                  'fullCoverUrl': imageUrl,
-                  'description': guide.description,
-                  'group': guide.group,
-                  'human_date': guide.humanDate,
-                };
-
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        AliveInJesusDetailScreen(guideData: guideMap),
-                  ),
-                );
-              } else {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => LessonListScreen(
-                      quarterlyId: guide.id,
-                      quarterlyTitle: guide.title,
-                    ),
-                  ),
-                );
-              }
+        actions: [
+          IconButton(
+            tooltip: _isSearching ? 'Close search' : 'Search',
+            icon: Icon(_isSearching ? Icons.close_rounded : Icons.search),
+            onPressed: () {
+              setState(() {
+                if (_isSearching) {
+                  _searchController.clear();
+                  _query = '';
+                }
+                _isSearching = !_isSearching;
+              });
             },
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(
-                  height: 180,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(12),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.1),
-                          blurRadius: 4,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: _GuideCoverImage(
-                        guide: guide,
-                        coverCandidates: coverCandidates,
-                      ),
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(top: 8.0),
-                  child: Text(
-                    guide.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 13,
-                      height: 1.2,
-                      color: textColor,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
+          ),
+        ],
       ),
+      body: items.isEmpty
+          ? const Center(child: Text('No lessons matched your search.'))
+          : GridView.builder(
+              padding: const EdgeInsets.all(16),
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2,
+                childAspectRatio: 0.7,
+                crossAxisSpacing: 16,
+                mainAxisSpacing: 16,
+              ),
+              itemCount: items.length,
+              itemBuilder: (context, index) {
+                final guide = items[index];
+                final coverCandidates = _coverCandidatesForGuide(guide);
+                final String imageUrl = _preferredGuideCoverUrl(guide);
+
+                return GestureDetector(
+                  onTap: () {
+                    final useNewLogic = _useAliveDetailFlow(
+                      guide.id,
+                      guide.title,
+                    );
+
+                    if (useNewLogic) {
+                      // ✅ FIX 4: Mapping here as well
+                      final Map<String, dynamic> guideMap = {
+                        'id': guide.id,
+                        'title': guide.title,
+                        'cover': imageUrl,
+                        'fullCoverUrl': imageUrl,
+                        'description': guide.description,
+                        'group': guide.group,
+                        'human_date': guide.humanDate,
+                      };
+
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              AliveInJesusDetailScreen(guideData: guideMap),
+                        ),
+                      );
+                    } else {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => LessonListScreen(
+                            quarterlyId: guide.id,
+                            quarterlyTitle: guide.title,
+                          ),
+                        ),
+                      );
+                    }
+                  },
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        height: 180,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(12),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.1),
+                                blurRadius: 4,
+                                offset: const Offset(0, 2),
+                              ),
+                            ],
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: _GuideCoverImage(
+                              guide: guide,
+                              coverCandidates: coverCandidates,
+                            ),
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8.0),
+                        child: Text(
+                          guide.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                            height: 1.2,
+                            color: textColor,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
     );
   }
 }

@@ -1,0 +1,10 @@
+export const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://adventstudyhub.app'
+export const playStoreUrl =
+  process.env.NEXT_PUBLIC_PLAY_STORE_URL ??
+  'https://play.google.com/store/apps/details?id=adventist.study.hub'
+
+export const appPackageName = 'adventist.study.hub'
+
+export function absoluteUrl(path = '') {
+  return `${siteUrl}${path.startsWith('/') ? path : `/${path}`}`
+}

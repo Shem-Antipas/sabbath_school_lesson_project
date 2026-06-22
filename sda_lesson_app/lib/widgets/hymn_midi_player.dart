@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 
+import '../theme/app_theme.dart';
+
 class HymnMidiPlayer extends StatefulWidget {
   final String midiUrl; // Path to asset (e.g., 'assets/audio/hymns/100.mid')
   final String hymnTitle;
@@ -39,13 +41,15 @@ class _HymnMidiPlayerState extends State<HymnMidiPlayer> {
             id: widget.hymnNumber,
             album: "Advent Hymnal",
             title: widget.hymnTitle,
-            artUri: Uri.parse("https://example.com/icon.png"), // Optional: Add app icon URL here
+            artUri: Uri.parse(
+              "https://example.com/icon.png",
+            ), // Optional: Add app icon URL here
           ),
         ),
       );
       if (mounted) setState(() => _isPlayerReady = true);
     } catch (e) {
-      print("Error loading MIDI: $e");
+      debugPrint("Error loading MIDI: $e");
     }
   }
 
@@ -66,7 +70,7 @@ class _HymnMidiPlayerState extends State<HymnMidiPlayer> {
         color: Theme.of(context).cardColor,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.1),
+            color: Colors.black.withValues(alpha: 0.1),
             blurRadius: 10,
             offset: const Offset(0, -5),
           ),
@@ -82,25 +86,34 @@ class _HymnMidiPlayerState extends State<HymnMidiPlayer> {
             builder: (context, snapshot) {
               final position = snapshot.data ?? Duration.zero;
               final duration = _player.duration ?? Duration.zero;
-              
+
               return Column(
                 children: [
                   Slider(
-                    value: position.inSeconds.toDouble().clamp(0, duration.inSeconds.toDouble()),
+                    value: position.inSeconds.toDouble().clamp(
+                      0,
+                      duration.inSeconds.toDouble(),
+                    ),
                     max: duration.inSeconds.toDouble(),
                     onChanged: (value) {
                       _player.seek(Duration(seconds: value.toInt()));
                     },
-                    activeColor: Colors.teal,
-                    inactiveColor: Colors.teal.withOpacity(0.2),
+                    activeColor: AppTokens.brandBlue,
+                    inactiveColor: AppTokens.brandBlue.withValues(alpha: 0.2),
                   ),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(_formatDuration(position), style: const TextStyle(fontSize: 12)),
-                        Text(_formatDuration(duration), style: const TextStyle(fontSize: 12)),
+                        Text(
+                          _formatDuration(position),
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        Text(
+                          _formatDuration(duration),
+                          style: const TextStyle(fontSize: 12),
+                        ),
                       ],
                     ),
                   ),
@@ -119,8 +132,12 @@ class _HymnMidiPlayerState extends State<HymnMidiPlayer> {
 
               // ✅ LOGIC: If song finished, show Replay Button
               if (processingState == ProcessingState.completed) {
-                return IconButton(
-                  icon: const Icon(Icons.replay, size: 48, color: Colors.teal),
+                return IconButton.filled(
+                  style: IconButton.styleFrom(
+                    backgroundColor: AppTokens.brandBlue,
+                    foregroundColor: Colors.white,
+                  ),
+                  icon: const Icon(Icons.replay, size: 32),
                   onPressed: () {
                     _player.seek(Duration.zero);
                     _player.play();
@@ -129,16 +146,22 @@ class _HymnMidiPlayerState extends State<HymnMidiPlayer> {
               }
 
               // Loading State
-              if (processingState == ProcessingState.loading || processingState == ProcessingState.buffering) {
-                return const CircularProgressIndicator();
+              if (processingState == ProcessingState.loading ||
+                  processingState == ProcessingState.buffering) {
+                return const CircularProgressIndicator(
+                  color: AppTokens.brandBlue,
+                );
               }
 
               // Play/Pause State
-              return IconButton(
+              return IconButton.filled(
+                style: IconButton.styleFrom(
+                  backgroundColor: AppTokens.brandBlue,
+                  foregroundColor: Colors.white,
+                ),
                 icon: Icon(
-                  playing ? Icons.pause_circle_filled : Icons.play_circle_filled,
-                  size: 54,
-                  color: Colors.teal,
+                  playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  size: 34,
                 ),
                 onPressed: () {
                   if (playing) {
@@ -151,7 +174,10 @@ class _HymnMidiPlayerState extends State<HymnMidiPlayer> {
             },
           ),
           const SizedBox(height: 10),
-          const Text("Backing Track", style: TextStyle(color: Colors.grey, fontSize: 12)),
+          const Text(
+            "Backing Track",
+            style: TextStyle(color: Colors.grey, fontSize: 12),
+          ),
         ],
       ),
     );

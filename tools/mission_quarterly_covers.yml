@@ -1,0 +1,14 @@
+mission_covers:
+  - id: 2025-Q1-children
+    year: 2025
+    quarter: Q1
+    category: children
+    coverImageUrl: ""
+    source: manual
+
+  - id: 2025-Q1-youth-adult
+    year: 2025
+    quarter: Q1
+    category: youth_adult
+    coverImageUrl: ""
+    source: manual

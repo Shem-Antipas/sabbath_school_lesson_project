@@ -31,6 +31,7 @@ class SyncService {
     'last_read_month_',
   ];
   static const List<String> _bibleNotesPreferencePrefixes = ['bible_notes_'];
+  static const List<String> _lessonNotesPreferencePrefixes = ['lesson_notes_'];
   static const List<String> _hymnPreferencePrefixes = ['hymn_favorites_'];
   static const int _downloadRegistrySchemaVersion = 1;
   static const int _preferenceSyncSchemaVersion = 1;
@@ -64,6 +65,7 @@ class SyncService {
         _restoreHighlights(user.uid),
         _restoreReadingProgress(user.uid),
         _restoreBibleNotes(user.uid),
+        _restoreLessonNotes(user.uid),
         _restoreHymnFavorites(user.uid),
       ]).timeout(_cloudOperationTimeout);
     } on TimeoutException {
@@ -83,6 +85,7 @@ class SyncService {
         _pushHighlights(user.uid),
         _pushReadingProgress(user.uid),
         _pushBibleNotes(user.uid),
+        _pushLessonNotes(user.uid),
         _pushHymnFavorites(user.uid),
       ]).timeout(_cloudOperationTimeout);
     } on TimeoutException {
@@ -102,6 +105,7 @@ class SyncService {
         _pushHighlights(user.uid),
         _pushReadingProgress(user.uid),
         _pushBibleNotes(user.uid),
+        _pushLessonNotes(user.uid),
         _pushHymnFavorites(user.uid),
       ]).timeout(_cloudOperationTimeout);
     } on TimeoutException {
@@ -259,6 +263,23 @@ class SyncService {
       storagePath: 'users/$uid/bible_notes/data.json',
       prefixes: _bibleNotesPreferencePrefixes,
       label: 'Bible notes',
+    );
+  }
+
+  static Future<void> _pushLessonNotes(String uid) async {
+    await _pushPreferenceSnapshot(
+      uid: uid,
+      storagePath: 'users/$uid/lesson_notes/data.json',
+      prefixes: _lessonNotesPreferencePrefixes,
+      label: 'Lesson notes',
+    );
+  }
+
+  static Future<void> _restoreLessonNotes(String uid) async {
+    await _restorePreferenceSnapshot(
+      storagePath: 'users/$uid/lesson_notes/data.json',
+      prefixes: _lessonNotesPreferencePrefixes,
+      label: 'Lesson notes',
     );
   }
 
