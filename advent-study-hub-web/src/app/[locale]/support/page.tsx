@@ -4,6 +4,7 @@ import { HeroSlider } from '@/components/HeroSlider'
 import { SectionWrapper } from '@/components/SectionWrapper'
 import type { Locale } from '@/lib/i18n'
 import { pageMetadata, seoImages } from '@/lib/seo'
+import { supportEmail } from '@/lib/site'
 
 type SupportPageProps = {
   params: { locale: Locale }
@@ -19,7 +20,6 @@ export function generateMetadata({ params }: SupportPageProps): Metadata {
 }
 
 export default function SupportPage() {
-  const supportEmail = 'antipasshem@gmail.com'
   const formAction = process.env.NEXT_PUBLIC_FORMSPREE_ENDPOINT || `mailto:${supportEmail}`
 
   return (

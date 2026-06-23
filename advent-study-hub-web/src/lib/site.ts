@@ -4,6 +4,8 @@ export const playStoreUrl =
   'https://play.google.com/store/apps/details?id=adventist.study.hub'
 
 export const appPackageName = 'adventist.study.hub'
+export const appVersion = '2.0.3+13'
+export const supportEmail = 'antipasshem@gmail.com'
 export const monthlyDonationUrl =
   process.env.NEXT_PUBLIC_MONTHLY_DONATION_URL ?? 'https://paystack.shop/pay/goz18ltf0i'
 export const oneTimeDonationUrl =

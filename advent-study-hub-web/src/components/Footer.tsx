@@ -41,7 +41,7 @@ export function Footer({ locale }: { locale: Locale }) {
         </nav>
       </div>
       <div className="border-t border-white/10 px-4 py-5 text-center text-xs text-white/48">
-        © {new Date().getFullYear()} Inkwell Creations. Adventech content belongs to its respective providers.
+        © {new Date().getFullYear()} Inkwell Creations. Sabbath School lesson content is provided through Adventech and General Conference Sabbath School resources.
       </div>
     </footer>
   )

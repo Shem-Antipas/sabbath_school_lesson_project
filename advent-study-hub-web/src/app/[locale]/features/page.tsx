@@ -64,6 +64,7 @@ export default function FeaturesPage({ params }: FeaturesPageProps) {
               alt={`${feature.title} preview inside the Advent Study Hub Android app.`}
               imageClassName="object-center"
               sizes="(max-width: 768px) 78vw, 22rem"
+              caption={feature.summary}
             />
           </div>
         </SectionWrapper>

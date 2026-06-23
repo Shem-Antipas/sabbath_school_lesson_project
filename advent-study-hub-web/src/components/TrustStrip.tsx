@@ -1,9 +1,9 @@
-import { BookOpenCheck, DownloadCloud, LibraryBig } from 'lucide-react'
+import { BookOpenCheck, DownloadCloud, Languages } from 'lucide-react'
 
 const trustItems = [
-  { label: '5 core study areas', detail: 'Lessons, Bible, Library, Downloads, Profile', icon: BookOpenCheck },
-  { label: 'Offline-ready', detail: 'Saved books and devotionals stay close', icon: DownloadCloud },
-  { label: 'Content attribution', detail: 'Lesson resources sourced from Adventech', icon: LibraryBig }
+  { label: 'Lesson content from Adventech', detail: 'Sabbath School resources are clearly attributed', icon: BookOpenCheck },
+  { label: 'English + Kiswahili lessons', detail: 'Switch when source lesson content is available', icon: Languages },
+  { label: 'Offline-ready reading', detail: 'Saved books and devotionals stay close', icon: DownloadCloud }
 ] as const
 
 export function TrustStrip() {
