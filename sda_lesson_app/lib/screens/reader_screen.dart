@@ -1622,33 +1622,6 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                           activeIndex: safeIndex,
                           totalDays: daysList.length,
                         ),
-                        if (_selectedLessonText != null &&
-                            _selectedLessonText!.trim().length >= 3)
-                          Positioned(
-                            right: 14,
-                            bottom: _showAudioPlayer ? 124 : 24,
-                            child: ElevatedButton.icon(
-                              onPressed: () {
-                                final selected =
-                                    _selectedLessonText?.trim() ?? '';
-                                if (selected.isEmpty) return;
-                                _addLessonHighlight(selected);
-                              },
-                              icon: const Icon(Icons.highlight, size: 18),
-                              label: const Text("Highlight selection"),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF06275C),
-                                foregroundColor: Colors.white,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(20),
-                                ),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 10,
-                                ),
-                              ),
-                            ),
-                          ),
                         Positioned(
                           right: 2,
                           top: 0,
@@ -3031,7 +3004,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                       ? Icons.star
                       : Icons.star_outline,
                 ),
-                tooltip: "Highlight Day",
+                tooltip: "Mark Day",
                 onPressed: () => _showHighlightDaySheet(daysList, activeIndex),
               ),
               Text(

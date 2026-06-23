@@ -4,6 +4,7 @@ export const posts = [
     title: 'A simple weekly rhythm for Sabbath School study',
     excerpt:
       'A practical pattern for reading the lesson, revisiting the memory text, and arriving at Sabbath School ready to participate.',
+    image: '/images/lesson.png',
     date: '2026-06-22',
     category: 'Sabbath School',
     body: [
@@ -16,6 +17,7 @@ export const posts = [
     title: 'Languages and resources in Advent Study Hub',
     excerpt:
       'A simple guide to the language options available in lessons, hymns, and Bible resources.',
+    image: '/images/hero-app-library.png',
     date: '2026-06-22',
     category: 'App Notes',
     body: [
@@ -28,6 +30,7 @@ export const posts = [
     title: 'Reading EGW books without clutter',
     excerpt:
       'A quiet reader helps long-form devotional reading feel less like searching and more like staying with the text.',
+    image: '/images/egw.png',
     date: '2026-06-22',
     category: 'EGW Library',
     body: [

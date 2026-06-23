@@ -5,7 +5,7 @@ import { HeroSlider } from '@/components/HeroSlider'
 import { SectionWrapper } from '@/components/SectionWrapper'
 import { getLessonPreview } from '@/lib/adventech'
 import type { Locale } from '@/lib/i18n'
-import { pageMetadata } from '@/lib/seo'
+import { pageMetadata, seoImages } from '@/lib/seo'
 
 type LessonPageProps = {
   params: { locale: Locale; quarter: string; week: string }
@@ -16,8 +16,9 @@ export const revalidate = 86400
 export function generateMetadata({ params }: LessonPageProps): Metadata {
   return pageMetadata({
     title: `Sabbath School Lesson ${params.week}`,
-    description: 'Preview this Sabbath School lesson and open it in Advent Study Hub.',
-    path: `/${params.locale}/lessons/${params.quarter}/${params.week}`
+    description: 'Preview this Sabbath School lesson, review the memory text, and open the full lesson in Advent Study Hub for Android.',
+    path: `/${params.locale}/lessons/${params.quarter}/${params.week}`,
+    image: seoImages.lesson
   })
 }
 

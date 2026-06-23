@@ -14,6 +14,7 @@ class EgwCoverResolver {
     '77': 'assets/Images/egw/77_Mind_ Character_ and Personality_ vol. 1.jpg',
     '78': 'assets/Images/egw/78_Mind_ Character_ and Personality_ vol. 2.jpg',
     '87': 'assets/Images/egw/87_Prayer.jpg',
+    '88': 'assets/Images/egw/PK.jpg',
     '133': 'assets/Images/egw/133_The Great Controversy (1888 ed.).jpg',
     '138': 'assets/Images/egw/138_The Sanctified Life.jpg',
     '145': 'assets/Images/egw/145_The Story of Redemption.jpg',

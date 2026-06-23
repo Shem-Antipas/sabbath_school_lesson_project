@@ -29,7 +29,7 @@ export function Footer({ locale }: { locale: Locale }) {
             Study Sabbath School lessons, read Scripture and EGW books, use devotionals and hymns, and keep your notes close on Android.
           </p>
           <div className="mt-6">
-            <AppStoreBadge label="Download Free" />
+            <AppStoreBadge label="Get it on Google Play" />
           </div>
         </div>
         <nav className="grid grid-cols-2 gap-3 text-sm" aria-label="Footer navigation">

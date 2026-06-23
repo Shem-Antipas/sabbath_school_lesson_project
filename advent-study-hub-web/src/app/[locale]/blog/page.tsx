@@ -4,7 +4,7 @@ import { HeroSlider } from '@/components/HeroSlider'
 import { SectionWrapper } from '@/components/SectionWrapper'
 import { posts } from '@/content/blog'
 import type { Locale } from '@/lib/i18n'
-import { pageMetadata } from '@/lib/seo'
+import { pageMetadata, seoImages } from '@/lib/seo'
 
 type BlogPageProps = {
   params: { locale: Locale }
@@ -14,7 +14,8 @@ export function generateMetadata({ params }: BlogPageProps): Metadata {
   return pageMetadata({
     title: 'Blog',
     description: 'Sabbath School notes, EGW spotlights, and Advent Study Hub app updates.',
-    path: `/${params.locale}/blog`
+    path: `/${params.locale}/blog`,
+    image: seoImages.blog
   })
 }
 

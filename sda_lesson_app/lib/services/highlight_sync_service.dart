@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'sync_service.dart';
 
 class HighlightSyncService {
   static Future<void> _refreshLocalJsonFromCloud({
@@ -171,6 +174,7 @@ class HighlightSyncService {
     if (localKey != null) {
       await prefs.setString(localKey, jsonString);
     }
+    unawaited(SyncService.syncHighlightsNow());
 
     final path = _cloudPath(resourceType, resourceId);
     if (path.isEmpty) return;
@@ -197,6 +201,7 @@ class HighlightSyncService {
     if (localKey != null) {
       await prefs.setStringList(localKey, values);
     }
+    unawaited(SyncService.syncHighlightsNow());
 
     final path = _cloudPath(resourceType, resourceId);
     if (path.isEmpty) return;

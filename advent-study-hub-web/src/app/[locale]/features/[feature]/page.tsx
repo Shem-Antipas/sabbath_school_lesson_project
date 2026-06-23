@@ -24,8 +24,9 @@ export function generateMetadata({ params }: FeaturePageProps): Metadata {
 
   return pageMetadata({
     title: feature.title,
-    description: feature.summary,
-    path: `/${params.locale}/features/${feature.slug}`
+    description: `${feature.summary} Learn how this Advent Study Hub feature works in the Android app.`,
+    path: `/${params.locale}/features/${feature.slug}`,
+    image: feature.image
   })
 }
 

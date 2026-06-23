@@ -24,7 +24,8 @@ export function generateMetadata({ params }: BlogPostPageProps): Metadata {
   return pageMetadata({
     title: post.title,
     description: post.excerpt,
-    path: `/${params.locale}/blog/${post.slug}`
+    path: `/${params.locale}/blog/${post.slug}`,
+    image: post.image
   })
 }
 

@@ -6,7 +6,7 @@ import '../globals.css'
 import { Footer } from '@/components/Footer'
 import { Header } from '@/components/Header'
 import { getMessages, isLocale, locales, type Locale } from '@/lib/i18n'
-import { pageMetadata } from '@/lib/seo'
+import { pageMetadata, seoImages } from '@/lib/seo'
 import { absoluteUrl, appPackageName, playStoreUrl } from '@/lib/site'
 
 type LocaleLayoutProps = {
@@ -44,7 +44,8 @@ export function generateMetadata({ params }: LocaleParams): Metadata {
   return pageMetadata({
     title: 'Advent Study Hub',
     description: 'An Android app for Sabbath School lessons, Bible reading, EGW books, devotionals, hymns, notes, and saved study resources.',
-    path: `/${params.locale}`
+    path: `/${params.locale}`,
+    image: seoImages.home
   })
 }
 
@@ -65,7 +66,7 @@ export default async function LocaleLayout({ children, params }: LocaleLayoutPro
     url: absoluteUrl(`/${locale}`),
     downloadUrl: playStoreUrl,
     installUrl: playStoreUrl,
-    image: absoluteUrl('/images/og-card.png'),
+    image: absoluteUrl(seoImages.default),
     description:
       'An Android app for Sabbath School lessons, Bible reading, EGW books, devotionals, hymns, notes, and saved study resources.',
     identifier: appPackageName,

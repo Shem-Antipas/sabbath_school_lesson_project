@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import { HeroSlider } from '@/components/HeroSlider'
 import { SectionWrapper } from '@/components/SectionWrapper'
 import type { Locale } from '@/lib/i18n'
-import { pageMetadata } from '@/lib/seo'
+import { pageMetadata, seoImages } from '@/lib/seo'
 
 type PrivacyPageProps = {
   params: { locale: Locale }
@@ -12,7 +12,8 @@ export function generateMetadata({ params }: PrivacyPageProps): Metadata {
   return pageMetadata({
     title: 'Privacy Policy',
     description: 'Privacy policy for Advent Study Hub, covering Firebase Auth, synced highlights, local storage, notifications, and Google Play Services.',
-    path: `/${params.locale}/privacy-policy`
+    path: `/${params.locale}/privacy-policy`,
+    image: seoImages.legal
   })
 }
 
@@ -25,7 +26,7 @@ export default function PrivacyPolicyPage() {
     ['Third-party services', 'The app may rely on Google Play Services, Firebase services, Adventech, and other content providers for content delivery, authentication, storage, analytics, or platform operation.'],
     ['No sale of data', 'We do not sell personal data. Data is used to operate, improve, support, and secure Advent Study Hub.'],
     ['Your choices', 'You can disable notifications, remove downloaded content, sign out, or uninstall the app. For account-related deletion requests, contact support.'],
-    ['Contact', 'Questions about privacy can be sent to support@adventstudyhub.app.']
+    ['Contact', 'Questions about privacy can be sent to antipasshem@gmail.com.']
   ]
 
   return (

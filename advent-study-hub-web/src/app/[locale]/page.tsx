@@ -9,7 +9,7 @@ import { TrustStrip } from '@/components/TrustStrip'
 import { AppStoreBadge } from '@/components/AppStoreBadge'
 import { features } from '@/content/features'
 import { getMessages, type Locale } from '@/lib/i18n'
-import { pageMetadata } from '@/lib/seo'
+import { pageMetadata, seoImages } from '@/lib/seo'
 import { playStoreUrl } from '@/lib/site'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
@@ -22,7 +22,8 @@ export function generateMetadata({ params }: HomePageProps): Metadata {
   return pageMetadata({
     title: 'Advent Study Hub',
     description: 'Sabbath School lessons, Bible reading, EGW books, devotionals, hymns, mission stories, notes, and offline downloads for Android.',
-    path: `/${params.locale}`
+    path: `/${params.locale}`,
+    image: seoImages.home
   })
 }
 

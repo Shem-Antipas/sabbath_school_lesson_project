@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import { HeroSlider } from '@/components/HeroSlider'
 import { SectionWrapper } from '@/components/SectionWrapper'
 import type { Locale } from '@/lib/i18n'
-import { pageMetadata } from '@/lib/seo'
+import { pageMetadata, seoImages } from '@/lib/seo'
 
 type AboutPageProps = {
   params: { locale: Locale }
@@ -12,7 +12,8 @@ export function generateMetadata({ params }: AboutPageProps): Metadata {
   return pageMetadata({
     title: 'About',
     description: 'Learn why Inkwell Creations built Advent Study Hub for Sabbath School lessons, Bible reading, EGW books, devotionals, hymns, and notes.',
-    path: `/${params.locale}/about`
+    path: `/${params.locale}/about`,
+    image: seoImages.about
   })
 }
 

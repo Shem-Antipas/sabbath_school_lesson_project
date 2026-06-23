@@ -4,7 +4,7 @@ import { HeroSlider } from '@/components/HeroSlider'
 import { ScriptureQuote } from '@/components/ScriptureQuote'
 import { SectionWrapper } from '@/components/SectionWrapper'
 import type { Locale } from '@/lib/i18n'
-import { pageMetadata } from '@/lib/seo'
+import { pageMetadata, seoImages } from '@/lib/seo'
 
 type DevotionalPageProps = {
   params: { locale: Locale; date: string }
@@ -13,8 +13,9 @@ type DevotionalPageProps = {
 export function generateMetadata({ params }: DevotionalPageProps): Metadata {
   return pageMetadata({
     title: `Daily Devotional ${params.date}`,
-    description: 'Preview today’s devotional and continue reading in Advent Study Hub.',
-    path: `/${params.locale}/devotional/${params.date}`
+    description: 'Preview today’s devotional and continue reading the full devotional experience in the Advent Study Hub Android app.',
+    path: `/${params.locale}/devotional/${params.date}`,
+    image: seoImages.devotional
   })
 }
 

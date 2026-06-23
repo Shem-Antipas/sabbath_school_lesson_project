@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import { HeroSlider } from '@/components/HeroSlider'
 import { SectionWrapper } from '@/components/SectionWrapper'
 import type { Locale } from '@/lib/i18n'
-import { pageMetadata } from '@/lib/seo'
+import { pageMetadata, seoImages } from '@/lib/seo'
 
 type TermsPageProps = {
   params: { locale: Locale }
@@ -11,8 +11,9 @@ type TermsPageProps = {
 export function generateMetadata({ params }: TermsPageProps): Metadata {
   return pageMetadata({
     title: 'Terms',
-    description: 'Terms of use for Advent Study Hub.',
-    path: `/${params.locale}/terms`
+    description: 'Terms of use for Advent Study Hub, including app use, content sources, account sync, service availability, and contact information.',
+    path: `/${params.locale}/terms`,
+    image: seoImages.legal
   })
 }
 
@@ -24,7 +25,7 @@ export default function TermsPage() {
     ['Availability', 'We aim to keep the app useful and reliable, but services, APIs, and content availability can change. Offline features may depend on what you have already downloaded.'],
     ['No professional advice', 'The app supports religious study and devotional reading. It does not replace pastoral, medical, legal, financial, or professional advice.'],
     ['Changes', 'These terms may be updated as the app, website, and integrations evolve. Continued use after updates means you accept the revised terms.'],
-    ['Contact', 'Questions about these terms can be sent to support@adventstudyhub.app.']
+    ['Contact', 'Questions about these terms can be sent to antipasshem@gmail.com.']
   ]
 
   return (

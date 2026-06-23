@@ -3,7 +3,7 @@ import { HeroSlider } from '@/components/HeroSlider'
 import { SectionWrapper } from '@/components/SectionWrapper'
 import { faqs } from '@/content/faqs'
 import type { Locale } from '@/lib/i18n'
-import { pageMetadata } from '@/lib/seo'
+import { pageMetadata, seoImages } from '@/lib/seo'
 
 type FaqPageProps = {
   params: { locale: Locale }
@@ -13,7 +13,8 @@ export function generateMetadata({ params }: FaqPageProps): Metadata {
   return pageMetadata({
     title: 'FAQ',
     description: 'Answers about offline access, app language support, Firebase sign-in, notifications, data usage, and content sources.',
-    path: `/${params.locale}/faq`
+    path: `/${params.locale}/faq`,
+    image: seoImages.faq
   })
 }
 

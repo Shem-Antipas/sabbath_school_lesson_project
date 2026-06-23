@@ -1,9 +1,9 @@
 import type { Metadata } from 'next'
-import { Github, Mail } from 'lucide-react'
+import { Mail } from 'lucide-react'
 import { HeroSlider } from '@/components/HeroSlider'
 import { SectionWrapper } from '@/components/SectionWrapper'
 import type { Locale } from '@/lib/i18n'
-import { pageMetadata } from '@/lib/seo'
+import { pageMetadata, seoImages } from '@/lib/seo'
 
 type SupportPageProps = {
   params: { locale: Locale }
@@ -12,13 +12,15 @@ type SupportPageProps = {
 export function generateMetadata({ params }: SupportPageProps): Metadata {
   return pageMetadata({
     title: 'Support',
-    description: 'Get support for Advent Study Hub. This page can be used as the Google Play support URL.',
-    path: `/${params.locale}/support`
+    description: 'Get support for Advent Study Hub, send app questions, report reproducible issues, or contact the team about content concerns.',
+    path: `/${params.locale}/support`,
+    image: seoImages.support
   })
 }
 
 export default function SupportPage() {
-  const formAction = process.env.NEXT_PUBLIC_FORMSPREE_ENDPOINT || 'mailto:support@adventstudyhub.app'
+  const supportEmail = 'antipasshem@gmail.com'
+  const formAction = process.env.NEXT_PUBLIC_FORMSPREE_ENDPOINT || `mailto:${supportEmail}`
 
   return (
     <>
@@ -51,18 +53,11 @@ export default function SupportPage() {
           </form>
 
           <div className="space-y-4">
-            <a href="mailto:support@adventstudyhub.app" className="flex gap-3 rounded-md border border-slate-200 bg-white p-5 shadow-card">
+            <a href={`mailto:${supportEmail}`} className="flex gap-3 rounded-md border border-slate-200 bg-white p-5 shadow-card">
               <Mail className="h-5 w-5 flex-none text-crimson" aria-hidden />
               <span>
                 <span className="block font-bold text-ink">Email support</span>
-                <span className="text-sm text-muted">support@adventstudyhub.app</span>
-              </span>
-            </a>
-            <a href="https://github.com/Shem-Antipas/sabbath_school_lesson_project" className="flex gap-3 rounded-md border border-slate-200 bg-white p-5 shadow-card">
-              <Github className="h-5 w-5 flex-none text-crimson" aria-hidden />
-              <span>
-                <span className="block font-bold text-ink">GitHub issues</span>
-                <span className="text-sm text-muted">Report reproducible technical issues.</span>
+                <span className="text-sm text-muted">{supportEmail}</span>
               </span>
             </a>
           </div>

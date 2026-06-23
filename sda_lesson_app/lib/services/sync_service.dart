@@ -14,6 +14,13 @@ import '../providers/app_refresh_providers.dart';
 
 class SyncService {
   static const String _downloadBoxName = 'devotionals_cache';
+  static const String _readingStreakBoxName = 'reading_streaks';
+  static const List<String> _readingStreakKeys = [
+    'read_dates',
+    'read_entries',
+    'last_read_at',
+    'last_read_source',
+  ];
   static const List<String> _downloadManifestPrefixes = [
     'egw_download_manifest_',
     'download_manifest_',
@@ -35,6 +42,7 @@ class SyncService {
   static const List<String> _hymnPreferencePrefixes = ['hymn_favorites_'];
   static const int _downloadRegistrySchemaVersion = 1;
   static const int _preferenceSyncSchemaVersion = 1;
+  static const int _readingStreakSyncSchemaVersion = 1;
   static const Duration _cloudOperationTimeout = Duration(seconds: 8);
 
   static final FirebaseAuth _auth = FirebaseAuth.instance;
@@ -64,10 +72,12 @@ class SyncService {
         _restoreDownloadRegistry(user.uid),
         _restoreHighlights(user.uid),
         _restoreReadingProgress(user.uid),
+        _restoreReadingStreaks(user.uid),
         _restoreBibleNotes(user.uid),
         _restoreLessonNotes(user.uid),
         _restoreHymnFavorites(user.uid),
       ]).timeout(_cloudOperationTimeout);
+      unawaited(syncNow());
     } on TimeoutException {
       debugPrint('[SyncService] Restore timed out; using local data.');
     } catch (e) {
@@ -84,6 +94,7 @@ class SyncService {
         _pushDownloadRegistry(user.uid),
         _pushHighlights(user.uid),
         _pushReadingProgress(user.uid),
+        _pushReadingStreaks(user.uid),
         _pushBibleNotes(user.uid),
         _pushLessonNotes(user.uid),
         _pushHymnFavorites(user.uid),
@@ -104,6 +115,7 @@ class SyncService {
         _pushDownloadRegistry(user.uid),
         _pushHighlights(user.uid),
         _pushReadingProgress(user.uid),
+        _pushReadingStreaks(user.uid),
         _pushBibleNotes(user.uid),
         _pushLessonNotes(user.uid),
         _pushHymnFavorites(user.uid),
@@ -113,6 +125,18 @@ class SyncService {
     } catch (e) {
       debugPrint('[SyncService] Sync skipped: $e');
     }
+  }
+
+  static Future<void> syncHighlightsNow() async {
+    final user = _auth.currentUser;
+    if (user == null) return;
+    await _pushHighlights(user.uid);
+  }
+
+  static Future<void> syncReadingStreakNow() async {
+    final user = _auth.currentUser;
+    if (user == null) return;
+    await _pushReadingStreaks(user.uid);
   }
 
   static Future<void> _pushDownloadRegistry(String uid) async {
@@ -246,6 +270,94 @@ class SyncService {
 
     if (didRestore) {
       ReadingActivityBus.notifyChanged();
+    }
+  }
+
+  static Future<void> _pushReadingStreaks(String uid) async {
+    try {
+      final box = await Hive.openBox(_readingStreakBoxName);
+      final data = <String, dynamic>{};
+
+      for (final key in _readingStreakKeys) {
+        final value = box.get(key);
+        if (value == null) continue;
+        data[key] = _jsonSafe(value);
+      }
+
+      if (data.isEmpty) return;
+
+      final payload = {
+        'schemaVersion': _readingStreakSyncSchemaVersion,
+        'uid': uid,
+        'updatedAt': DateTime.now().toIso8601String(),
+        'data': data,
+      };
+
+      await _storage
+          .ref('users/$uid/reading_streaks/data.json')
+          .putData(
+            Uint8List.fromList(utf8.encode(jsonEncode(payload))),
+            SettableMetadata(contentType: 'application/json'),
+          )
+          .timeout(_cloudOperationTimeout);
+    } catch (e) {
+      debugPrint('[SyncService] Reading streak push failed: $e');
+    }
+  }
+
+  static Future<void> _restoreReadingStreaks(String uid) async {
+    try {
+      final bytes = await _storage
+          .ref('users/$uid/reading_streaks/data.json')
+          .getData(5 * 1024 * 1024)
+          .timeout(_cloudOperationTimeout);
+      if (bytes == null || bytes.isEmpty) return;
+
+      final decoded = jsonDecode(utf8.decode(bytes));
+      if (decoded is! Map) return;
+
+      final rawData = decoded['data'];
+      if (rawData is! Map) return;
+
+      final box = await Hive.openBox(_readingStreakBoxName);
+      var restoredAny = false;
+
+      for (final entry in rawData.entries) {
+        final key = entry.key.toString();
+        if (!_readingStreakKeys.contains(key)) continue;
+        final value = entry.value;
+
+        if (key == 'read_dates' && value is List) {
+          final local =
+              (box.get(key) as List?)?.map((e) => e.toString()) ??
+              const Iterable<String>.empty();
+          final remote = value.map((e) => e.toString());
+          final merged = _mergeStringLists(local.toList(), remote.toList())
+            ..sort();
+          await box.put(key, merged);
+          restoredAny = true;
+        } else if (key == 'read_entries' && value is List) {
+          final local = box.get(key);
+          final merged = _mergeReadingStreakEntries(local, value);
+          await box.put(key, merged);
+          restoredAny = true;
+        } else if (key == 'last_read_at') {
+          final merged = _latestIsoDateString(box.get(key), value);
+          if (merged != null) {
+            await box.put(key, merged);
+            restoredAny = true;
+          }
+        } else if (key == 'last_read_source' && value != null) {
+          await box.put(key, value.toString());
+          restoredAny = true;
+        }
+      }
+
+      if (restoredAny) {
+        ReadingActivityBus.notifyChanged();
+      }
+    } catch (e) {
+      debugPrint('[SyncService] Reading streak restore skipped: $e');
     }
   }
 
@@ -481,6 +593,59 @@ class SyncService {
       if (seen.add(value)) merged.add(value);
     }
     return merged;
+  }
+
+  static List<Map<String, dynamic>> _mergeReadingStreakEntries(
+    dynamic localValue,
+    List<dynamic> remoteValue,
+  ) {
+    final byId = <String, Map<String, dynamic>>{};
+    final anonymous = <Map<String, dynamic>>[];
+
+    void addEntry(dynamic raw) {
+      if (raw is! Map) return;
+      final entry = _jsonSafeMap(raw);
+      final id = (entry['id'] ?? '').toString().trim();
+      if (id.isEmpty) {
+        anonymous.add(entry);
+        return;
+      }
+
+      final existing = byId[id];
+      if (existing == null ||
+          _entryDateMillis(entry) >= _entryDateMillis(existing)) {
+        byId[id] = entry;
+      }
+    }
+
+    if (localValue is List) {
+      for (final item in localValue) {
+        addEntry(item);
+      }
+    }
+    for (final item in remoteValue) {
+      addEntry(item);
+    }
+
+    final entries = [...anonymous, ...byId.values];
+    entries.sort((a, b) => _entryDateMillis(a).compareTo(_entryDateMillis(b)));
+    return entries;
+  }
+
+  static int _entryDateMillis(Map<String, dynamic> entry) {
+    final parsed = DateTime.tryParse((entry['lastReadAt'] ?? '').toString());
+    return parsed?.millisecondsSinceEpoch ?? 0;
+  }
+
+  static String? _latestIsoDateString(dynamic localValue, dynamic remoteValue) {
+    final local = DateTime.tryParse(localValue?.toString() ?? '');
+    final remote = DateTime.tryParse(remoteValue?.toString() ?? '');
+
+    if (local == null) return remote?.toIso8601String();
+    if (remote == null) return local.toIso8601String();
+    return remote.isAfter(local)
+        ? remote.toIso8601String()
+        : local.toIso8601String();
   }
 
   static Map<String, dynamic> _jsonSafeMap(Map<dynamic, dynamic> source) {

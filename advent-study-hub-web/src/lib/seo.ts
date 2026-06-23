@@ -8,16 +8,33 @@ type SeoInput = {
   image?: string
 }
 
+export const seoImages = {
+  default: '/images/og-card.png',
+  home: '/images/og-card.png',
+  about: '/images/hero-app-home.png',
+  blog: '/images/lesson.png',
+  download: '/images/hero-app-library.png',
+  donate: '/images/og-card.png',
+  faq: '/images/hero-app-home.png',
+  support: '/images/hero-app-library.png',
+  legal: '/images/og-card.png',
+  devotional: '/images/devotional-cover.png',
+  lesson: '/images/lesson.png'
+} as const
+
 export function pageMetadata({ title, description, path = '/', image }: SeoInput): Metadata {
   const fullTitle = title.includes('Advent Study Hub') ? title : `${title} | Advent Study Hub`
   const url = absoluteUrl(path)
-  const imagePath = image ?? '/images/og-card.png'
+  const imagePath = image ?? seoImages.default
   const imageUrl = imagePath.startsWith('http') ? imagePath : absoluteUrl(imagePath)
 
   return {
     metadataBase: new URL(siteUrl),
     title: fullTitle,
     description,
+    applicationName: 'Advent Study Hub',
+    creator: 'Inkwell Creations',
+    publisher: 'Inkwell Creations',
     alternates: { canonical: url },
     openGraph: {
       title: fullTitle,

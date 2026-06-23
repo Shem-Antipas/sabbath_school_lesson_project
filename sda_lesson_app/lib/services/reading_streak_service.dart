@@ -5,6 +5,7 @@ import 'package:hive/hive.dart';
 import 'package:intl/intl.dart';
 
 import '../providers/app_refresh_providers.dart';
+import 'sync_service.dart';
 
 class ReadingStreakDay {
   final DateTime date;
@@ -113,8 +114,10 @@ class ReadingStreakService {
   static const String _entriesKey = 'read_entries';
   static const String _lastReadAtKey = 'last_read_at';
   static const String _lastSourceKey = 'last_read_source';
+  static const Duration _cloudSyncThrottle = Duration(seconds: 45);
   static final DateFormat _dayFormat = DateFormat('yyyy-MM-dd');
   static final DateFormat _labelFormat = DateFormat('E');
+  static DateTime? _lastCloudSyncQueuedAt;
 
   static void recordReadInBackground({
     String source = 'reader',
@@ -170,7 +173,18 @@ class ReadingStreakService {
     );
     await box.put(_lastReadAtKey, readAt.toIso8601String());
     await box.put(_lastSourceKey, source);
+    _queueCloudSync();
     return getSnapshot(now: now);
+  }
+
+  static void _queueCloudSync() {
+    final now = DateTime.now();
+    final lastQueued = _lastCloudSyncQueuedAt;
+    if (lastQueued != null && now.difference(lastQueued) < _cloudSyncThrottle) {
+      return;
+    }
+    _lastCloudSyncQueuedAt = now;
+    unawaited(SyncService.syncReadingStreakNow());
   }
 
   static Future<ReadingStreakSnapshot> getSnapshot({DateTime? now}) async {

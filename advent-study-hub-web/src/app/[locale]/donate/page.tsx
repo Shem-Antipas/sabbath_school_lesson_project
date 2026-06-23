@@ -5,7 +5,7 @@ import { SectionWrapper } from '@/components/SectionWrapper'
 import { ButtonLink } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import type { Locale } from '@/lib/i18n'
-import { pageMetadata } from '@/lib/seo'
+import { pageMetadata, seoImages } from '@/lib/seo'
 import { monthlyDonationUrl, oneTimeDonationUrl } from '@/lib/site'
 
 type DonatePageProps = {
@@ -21,8 +21,9 @@ const impactItems: Array<{ title: string; body: string; icon: LucideIcon }> = [
 export function generateMetadata({ params }: DonatePageProps): Metadata {
   return pageMetadata({
     title: 'Donate',
-    description: 'Support Advent Study Hub with a monthly gift or one-time contribution through Paystack.',
-    path: `/${params.locale}/donate`
+    description: 'Support Advent Study Hub with a monthly gift or one-time contribution through Paystack to help maintain the Android app and study tools.',
+    path: `/${params.locale}/donate`,
+    image: seoImages.donate
   })
 }
 

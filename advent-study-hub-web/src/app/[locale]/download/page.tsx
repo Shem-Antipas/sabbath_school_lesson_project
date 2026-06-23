@@ -5,7 +5,7 @@ import { HeroSlider } from '@/components/HeroSlider'
 import { SectionWrapper } from '@/components/SectionWrapper'
 import { playStoreUrl } from '@/lib/site'
 import type { Locale } from '@/lib/i18n'
-import { pageMetadata } from '@/lib/seo'
+import { pageMetadata, seoImages } from '@/lib/seo'
 
 type DownloadPageProps = {
   params: { locale: Locale }
@@ -13,9 +13,10 @@ type DownloadPageProps = {
 
 export function generateMetadata({ params }: DownloadPageProps): Metadata {
   return pageMetadata({
-    title: 'Download',
-    description: 'Download Advent Study Hub free on Google Play for Android.',
-    path: `/${params.locale}/download`
+    title: 'Download Advent Study Hub',
+    description: 'Download Advent Study Hub free on Google Play for Sabbath School lessons, Bible reading, EGW books, devotionals, hymns, notes, and offline saved resources on Android.',
+    path: `/${params.locale}/download`,
+    image: seoImages.download
   })
 }
 

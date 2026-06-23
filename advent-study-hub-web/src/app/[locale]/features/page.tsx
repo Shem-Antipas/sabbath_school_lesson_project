@@ -6,7 +6,7 @@ import { HeroSlider } from '@/components/HeroSlider'
 import { SectionWrapper } from '@/components/SectionWrapper'
 import { features } from '@/content/features'
 import type { Locale } from '@/lib/i18n'
-import { pageMetadata } from '@/lib/seo'
+import { pageMetadata, seoImages } from '@/lib/seo'
 
 type FeaturesPageProps = {
   params: { locale: Locale }
@@ -16,7 +16,8 @@ export function generateMetadata({ params }: FeaturesPageProps): Metadata {
   return pageMetadata({
     title: 'Features',
     description: 'Explore Advent Study Hub features for lessons, Bible reading, EGW books, devotionals, hymns, children and youth resources, mission stories, downloads, highlights, and notes.',
-    path: `/${params.locale}/features`
+    path: `/${params.locale}/features`,
+    image: seoImages.download
   })
 }
 

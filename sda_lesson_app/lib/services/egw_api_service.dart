@@ -19,6 +19,7 @@ class EgwApiService {
     'DA', // The Desire of Ages
     'GC', // The Great Controversy
     'PP', // Patriarchs & Prophets
+    'PK', // Prophets and Kings
     'AA', // The Acts of Apostles
     'AH', // The Adventist Home
     'CSA', // A Call To Stand Apart
