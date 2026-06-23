@@ -16,7 +16,7 @@ const config: Config = {
       fontFamily: {
         display: ['var(--font-poppins)', 'Poppins', 'ui-sans-serif', 'system-ui', 'sans-serif'],
         sans: ['var(--font-poppins)', 'Poppins', 'ui-sans-serif', 'system-ui', 'sans-serif'],
-        quote: ['var(--font-poppins)', 'Poppins', 'ui-sans-serif', 'system-ui', 'sans-serif']
+        quote: ['var(--font-playfair)', 'Playfair Display', 'Georgia', 'serif']
       },
       boxShadow: {
         card: '0 16px 40px rgba(6, 39, 92, 0.08)'

@@ -17,6 +17,7 @@ import '../providers/data_providers.dart';
 import '../providers/app_refresh_providers.dart';
 import '../providers/hymnal_provider.dart';
 import '../models/book_meta.dart';
+import '../models/lesson.dart';
 import '../models/quarterly.dart';
 
 // --- SCREENS ---
@@ -126,6 +127,82 @@ final _continueReadingProvider = FutureProvider<_ContinueReadingSnapshot?>((
   });
   return candidates.isEmpty ? null : candidates.first;
 });
+
+final _dashboardActiveAdultQuarterlyProvider =
+    FutureProvider.autoDispose<Quarterly?>((ref) async {
+      final quarterlies = await ref.watch(quarterlyListProvider.future);
+      final standardAdultQuarterlies = quarterlies
+          .where(_dashboardIsStandardAdultQuarterly)
+          .toList();
+      final dateFormat = DateFormat('dd/MM/yyyy');
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+
+      for (final quarterly in standardAdultQuarterlies) {
+        try {
+          final lessons = await ref
+              .read(lessonListProvider(quarterly.id).future)
+              .timeout(const Duration(seconds: 8));
+          if (_dashboardFindLessonForDate(lessons, today, dateFormat) != null) {
+            return quarterly;
+          }
+        } catch (e) {
+          debugPrint('Dashboard hero skipped quarterly ${quarterly.id}: $e');
+        }
+      }
+
+      return _dashboardCalendarAdultQuarterly(standardAdultQuarterlies) ??
+          (standardAdultQuarterlies.isNotEmpty
+              ? standardAdultQuarterlies.first
+              : null);
+    });
+
+bool _dashboardIsStandardAdultQuarterly(Quarterly quarterly) {
+  return RegExp(
+    r'^\d{4}-\d{2}$',
+  ).hasMatch(_dashboardQuarterlySlug(quarterly.id));
+}
+
+String _dashboardQuarterlySlug(String quarterlyId) {
+  final clean = quarterlyId.replaceAll('quarterlies/', '').trim();
+  if (clean.contains('/')) return clean.split('/').last;
+  return clean;
+}
+
+Quarterly? _dashboardCalendarAdultQuarterly(List<Quarterly> quarterlies) {
+  final now = DateTime.now();
+  final currentQuarter = ((now.month - 1) ~/ 3) + 1;
+  final currentSlug =
+      '${now.year}-${currentQuarter.toString().padLeft(2, '0')}';
+
+  for (final quarterly in quarterlies) {
+    if (_dashboardQuarterlySlug(quarterly.id) == currentSlug) {
+      return quarterly;
+    }
+  }
+
+  return null;
+}
+
+Lesson? _dashboardFindLessonForDate(
+  List<Lesson> lessons,
+  DateTime targetDate,
+  DateFormat dateFormat,
+) {
+  for (final lesson in lessons) {
+    try {
+      final start = dateFormat.parse(lesson.startDate);
+      final end = dateFormat.parse(lesson.endDate);
+      if ((targetDate.isAtSameMomentAs(start) || targetDate.isAfter(start)) &&
+          (targetDate.isAtSameMomentAs(end) || targetDate.isBefore(end))) {
+        return lesson;
+      }
+    } catch (_) {
+      // Some resources do not expose standard date ranges.
+    }
+  }
+  return null;
+}
 
 class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
@@ -667,6 +744,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final downloadSummaryAsync = ref.watch(downloadsSummaryProvider);
     final dailyHymnAsync = ref.watch(dailyHymnProvider);
     final continueReadingAsync = ref.watch(_continueReadingProvider);
+    final activeAdultQuarterly = ref
+        .watch(_dashboardActiveAdultQuarterlyProvider)
+        .valueOrNull;
     final audioState = ref.watch(audioProvider);
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
@@ -711,6 +791,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       context,
                       asyncQuarterlies,
                       aliveInJesusAsync,
+                      activeAdultQuarterly,
                     ),
                     const SizedBox(height: 18),
                     Row(
@@ -739,7 +820,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     asyncQuarterlies.when(
                       data: (quarterlies) => _buildTodayStudyCard(
                         context,
-                        _findStandardAdultQuarterly(quarterlies),
+                        activeAdultQuarterly ??
+                            _findStandardAdultQuarterly(quarterlies),
                       ),
                       loading: () => _buildTodayStudyCard(context, null),
                       error: (_, __) => _buildTodayStudyCard(context, null),
@@ -894,6 +976,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     BuildContext context,
     AsyncValue<List<Quarterly>> adultAsync,
     AsyncValue<List<Quarterly>> youthAsync,
+    Quarterly? activeAdultQuarterly,
   ) {
     final adultItems = adultAsync.valueOrNull ?? const <Quarterly>[];
     final youthItems = youthAsync.valueOrNull ?? const <Quarterly>[];
@@ -906,7 +989,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     }
 
     if (adultItems.isNotEmpty || youthItems.isNotEmpty) {
-      return _buildHeroLessonSlider(context, adultItems, youthItems);
+      return _buildHeroLessonSlider(
+        context,
+        adultItems,
+        youthItems,
+        activeAdultQuarterly: activeAdultQuarterly,
+      );
     }
 
     if (adultAsync.isLoading || youthAsync.isLoading) {
@@ -917,6 +1005,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       context,
       adultItems,
       youthItems,
+      activeAdultQuarterly: activeAdultQuarterly,
       offlineFallback: adultItems.isEmpty && youthItems.isEmpty,
     );
   }
@@ -1025,12 +1114,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     BuildContext context,
     List<dynamic> adultQuarterlies,
     List<dynamic> youthQuarterlies, {
+    Quarterly? activeAdultQuarterly,
     bool offlineFallback = false,
   }) {
     final features = _heroStudyFeatures(
       context,
       adultQuarterlies,
       youthQuarterlies,
+      activeAdultQuarterly: activeAdultQuarterly,
     );
     _syncHeroAutoSlide(offlineFallback ? 0 : features.length);
     return TweenAnimationBuilder<double>(
@@ -1069,9 +1160,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   List<_HeroStudyFeature> _heroStudyFeatures(
     BuildContext context,
     List<dynamic> adultQuarterlies,
-    List<dynamic> youthQuarterlies,
-  ) {
-    final adult = _findStandardAdultQuarterly(adultQuarterlies);
+    List<dynamic> youthQuarterlies, {
+    Quarterly? activeAdultQuarterly,
+  }) {
+    final adult =
+        activeAdultQuarterly ?? _findStandardAdultQuarterly(adultQuarterlies);
     final combinedQuarterlies = <dynamic>[
       ...adultQuarterlies,
       ...youthQuarterlies,

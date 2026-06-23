@@ -4,11 +4,12 @@
     "features": "Features",
     "blog": "Blog",
     "download": "Download",
+    "donate": "Donate",
     "support": "Support"
   },
   "home": {
-    "heroTitle": "Your Sabbath study app for lessons, Bible reading, books, hymns, and notes.",
-    "heroSubtitle": "Use Advent Study Hub on Android to read the current lesson, open Scripture, keep EGW and devotional books nearby, sing from the hymnal, save notes, and return to downloaded resources offline.",
+    "heroTitle": "Study Sabbath School anywhere.",
+    "heroSubtitle": "Lessons, Bible, hymns, notes, and downloads in one Android app.",
     "cta": "Download Free on Google Play",
     "proof": "Android app · Lesson content from Adventech · Offline reading for saved resources"
   },

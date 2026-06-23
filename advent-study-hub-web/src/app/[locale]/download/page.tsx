@@ -25,10 +25,9 @@ export default function DownloadPage() {
   return (
     <>
       <HeroSlider
-        compact
         kicker="Download"
-        title="Install Advent Study Hub on Android."
-        body="Start with lessons, Bible reading, devotionals, hymns, notes, and saved resources. You do not need an account to begin studying."
+        title="Download on Android."
+        body="Start studying without creating an account."
         primaryHref={playStoreUrl}
         primaryLabel="Download Free on Google Play"
       />
@@ -41,7 +40,7 @@ export default function DownloadPage() {
                 src="/images/hero-app-library.png"
                 alt="Advent Study Hub Library screen shown on a phone."
                 fill
-                sizes="(min-width: 1024px) 50vw, 100vw"
+                sizes="(max-width: 768px) 100vw, 50vw"
                 className="object-cover object-[62%_center]"
                 priority
               />

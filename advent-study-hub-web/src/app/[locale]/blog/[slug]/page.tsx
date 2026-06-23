@@ -37,7 +37,7 @@ export default function BlogPostPage({ params }: BlogPostPageProps) {
 
   return (
     <>
-      <HeroSlider compact kicker={post.category} title={post.title} body={post.excerpt} />
+      <HeroSlider kicker={post.category} title={post.title} />
       <SectionWrapper>
         <article className="mx-auto max-w-3xl">
         <p className="text-sm font-semibold uppercase tracking-[0.18em] text-crimson">{post.category}</p>

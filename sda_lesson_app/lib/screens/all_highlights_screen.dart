@@ -77,21 +77,52 @@ class _AllHighlightsScreenState extends State<AllHighlightsScreen> {
   void initState() {
     super.initState();
     _filter = widget.initialFilter;
-    _future = _loadHighlights();
+    _future = _loadHighlights(includeRemoteLookups: false);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _refreshHighlightsFromSync();
+    });
   }
 
-  Future<List<_HighlightEntry>> _loadHighlights() async {
+  Future<void> _refreshHighlightsFromSync() async {
+    final refreshed = await _loadHighlights(includeRemoteLookups: true);
+    if (!mounted) return;
+    setState(() {
+      _future = Future.value(refreshed);
+    });
+  }
+
+  Future<List<_HighlightEntry>> _loadHighlights({
+    bool includeRemoteLookups = true,
+  }) async {
     final prefs = await SharedPreferences.getInstance();
     final entries = <_HighlightEntry>[];
 
     if (widget.initialFilter == 'bible') {
-      await _collectBibleHighlights(entries, prefs);
+      await _collectBibleHighlights(
+        entries,
+        prefs,
+        includeVerseLookup: includeRemoteLookups,
+      );
     } else {
       await Future.wait([
-        _collectEgwHighlights(entries),
-        _collectDevotionalHighlights(entries),
-        _collectLessonHighlights(entries, prefs),
-        _collectBibleHighlights(entries, prefs),
+        _collectEgwHighlights(
+          entries,
+          includeRemoteLookups: includeRemoteLookups,
+        ),
+        _collectDevotionalHighlights(
+          entries,
+          includeRemoteLookups: includeRemoteLookups,
+        ),
+        _collectLessonHighlights(
+          entries,
+          prefs,
+          includeRemoteLookups: includeRemoteLookups,
+        ),
+        _collectBibleHighlights(
+          entries,
+          prefs,
+          includeVerseLookup: includeRemoteLookups,
+        ),
       ]);
     }
 
@@ -99,34 +130,42 @@ class _AllHighlightsScreenState extends State<AllHighlightsScreen> {
     return entries;
   }
 
-  Future<void> _collectEgwHighlights(List<_HighlightEntry> entries) async {
+  Future<void> _collectEgwHighlights(
+    List<_HighlightEntry> entries, {
+    bool includeRemoteLookups = true,
+  }) async {
     final api = EgwApiService();
     final booksById = await _loadCachedEgwBooks();
 
-    try {
-      final books = await api.fetchBooks().timeout(const Duration(seconds: 12));
-      for (final item in books) {
-        if (item is! Map) continue;
-        final code = (item['code'] ?? '').toString();
-        final id = (item['book_id'] ?? item['id'] ?? '').toString();
-        if (id.isEmpty) continue;
-        booksById[id] = BookMeta(
-          id: id,
-          title: (item['title'] ?? 'EGW Book').toString(),
-          author: 'Ellen G. White',
-          coverImage: EgwCoverResolver.resolve(bookId: id, code: code),
-          filePath: '',
-          tags: [code],
+    if (includeRemoteLookups) {
+      try {
+        final books = await api.fetchBooks().timeout(
+          const Duration(seconds: 12),
         );
+        for (final item in books) {
+          if (item is! Map) continue;
+          final code = (item['code'] ?? '').toString();
+          final id = (item['book_id'] ?? item['id'] ?? '').toString();
+          if (id.isEmpty) continue;
+          booksById[id] = BookMeta(
+            id: id,
+            title: (item['title'] ?? 'EGW Book').toString(),
+            author: 'Ellen G. White',
+            coverImage: EgwCoverResolver.resolve(bookId: id, code: code),
+            filePath: '',
+            tags: [code],
+          );
+        }
+      } catch (_) {
+        // Local and cloud keys below still keep the highlights visible.
       }
-    } catch (_) {
-      // Local and cloud keys below still keep the highlights visible.
     }
 
     final resourceIds = <String>{
-      ...booksById.keys,
       ...await _localJsonHighlightResourceIdsFor('egw'),
-      ...await HighlightSyncService.listCloudResourceIds('egw'),
+      if (includeRemoteLookups) ...booksById.keys,
+      if (includeRemoteLookups)
+        ...await HighlightSyncService.listCloudResourceIds('egw'),
     };
 
     for (final id in resourceIds) {
@@ -181,35 +220,39 @@ class _AllHighlightsScreenState extends State<AllHighlightsScreen> {
   }
 
   Future<void> _collectDevotionalHighlights(
-    List<_HighlightEntry> entries,
-  ) async {
+    List<_HighlightEntry> entries, {
+    bool includeRemoteLookups = true,
+  }) async {
     final api = EgwApiService();
     final booksById = await _loadCachedDevotionalBooks();
 
-    try {
-      final books = await api.fetchAllDevotionals().timeout(
-        const Duration(seconds: 12),
-      );
-      for (final item in books) {
-        if (item is! Map) continue;
-        final id = (item['book_id'] ?? item['id'] ?? '').toString();
-        if (id.isEmpty) continue;
-        final title = (item['title'] ?? 'Devotional').toString();
-        final code = (item['code'] ?? '').toString();
-        booksById[id] = _DevotionalBookInfo(
-          id: id,
-          title: title,
-          coverImagePath: _resolveDevotionalCoverPath(code, title),
+    if (includeRemoteLookups) {
+      try {
+        final books = await api.fetchAllDevotionals().timeout(
+          const Duration(seconds: 12),
         );
+        for (final item in books) {
+          if (item is! Map) continue;
+          final id = (item['book_id'] ?? item['id'] ?? '').toString();
+          if (id.isEmpty) continue;
+          final title = (item['title'] ?? 'Devotional').toString();
+          final code = (item['code'] ?? '').toString();
+          booksById[id] = _DevotionalBookInfo(
+            id: id,
+            title: title,
+            coverImagePath: _resolveDevotionalCoverPath(code, title),
+          );
+        }
+      } catch (_) {
+        // Continue with cloud/local IDs if the EGW API is slow.
       }
-    } catch (_) {
-      // Continue with cloud/local IDs if the EGW API is slow.
     }
 
     final resourceIds = <String>{
-      ...booksById.keys,
       ...await _localJsonHighlightResourceIdsFor('devotional'),
-      ...await HighlightSyncService.listCloudResourceIds('devotional'),
+      if (includeRemoteLookups) ...booksById.keys,
+      if (includeRemoteLookups)
+        ...await HighlightSyncService.listCloudResourceIds('devotional'),
     };
 
     for (final id in resourceIds) {
@@ -269,13 +312,42 @@ class _AllHighlightsScreenState extends State<AllHighlightsScreen> {
 
   Future<void> _collectLessonHighlights(
     List<_HighlightEntry> entries,
-    SharedPreferences prefs,
-  ) async {
+    SharedPreferences prefs, {
+    bool includeRemoteLookups = true,
+  }) async {
     const prefix = 'lesson_text_highlights_';
+    final sourcesByLocalKey = <String, _LessonHighlightSource>{};
+
     for (final key in prefs.getKeys().where((key) => key.startsWith(prefix))) {
-      final highlights = prefs.getStringList(key) ?? const <String>[];
+      sourcesByLocalKey[key] = _LessonHighlightSource(
+        resourceId: key,
+        localKey: key,
+      );
+    }
+
+    if (includeRemoteLookups) {
+      final cloudIds = await HighlightSyncService.listCloudResourceIds(
+        'lesson',
+      );
+      for (final id in cloudIds) {
+        final localKey = id.startsWith(prefix) ? id : '$prefix$id';
+        sourcesByLocalKey.putIfAbsent(
+          localKey,
+          () => _LessonHighlightSource(resourceId: id, localKey: localKey),
+        );
+      }
+    }
+
+    for (final source in sourcesByLocalKey.values) {
+      final highlights = includeRemoteLookups
+          ? await HighlightSyncService.loadStringList(
+              resourceType: 'lesson',
+              resourceId: source.resourceId,
+              localKey: source.localKey,
+            )
+          : prefs.getStringList(source.localKey) ?? const <String>[];
       if (highlights.isEmpty) continue;
-      final lessonIndex = key.substring(prefix.length);
+      final lessonIndex = _lessonIndexFromHighlightKey(source.localKey);
 
       for (var i = 0; i < highlights.length; i++) {
         final text = highlights[i].trim();
@@ -293,6 +365,7 @@ class _AllHighlightsScreenState extends State<AllHighlightsScreen> {
                 builder: (_) => ReaderScreen(
                   lessonIndex: lessonIndex,
                   lessonTitle: 'Highlighted Lesson',
+                  initialHighlightedText: text,
                 ),
               ),
             ),
@@ -304,8 +377,9 @@ class _AllHighlightsScreenState extends State<AllHighlightsScreen> {
 
   Future<void> _collectBibleHighlights(
     List<_HighlightEntry> entries,
-    SharedPreferences prefs,
-  ) async {
+    SharedPreferences prefs, {
+    bool includeVerseLookup = true,
+  }) async {
     const prefix = 'bible_highlights_';
     final api = BibleApiService();
 
@@ -323,10 +397,12 @@ class _AllHighlightsScreenState extends State<AllHighlightsScreen> {
       if (stored.isEmpty) continue;
 
       List<Map<String, String>> verses = const [];
-      try {
-        verses = await api.fetchChapterVerses(chapterId, version: version);
-      } catch (_) {
-        verses = const [];
+      if (includeVerseLookup) {
+        try {
+          verses = await api.fetchChapterVerses(chapterId, version: version);
+        } catch (_) {
+          verses = const [];
+        }
       }
 
       for (final rawIndex in stored) {
@@ -397,6 +473,22 @@ class _AllHighlightsScreenState extends State<AllHighlightsScreen> {
     return normalizedCode.isEmpty
         ? 'assets/Images/egw.png'
         : 'assets/Images/egw/$fileName';
+  }
+
+  String _lessonIndexFromHighlightKey(String key) {
+    const prefix = 'lesson_text_highlights_';
+    final raw = key.startsWith(prefix) ? key.substring(prefix.length) : key;
+    final duplicatedLang = RegExp(r'^[a-z]{2}_([a-z]{2}/.+)$').firstMatch(raw);
+    if (duplicatedLang != null) {
+      return duplicatedLang.group(1)!;
+    }
+
+    final storageLang = RegExp(r'^[a-z]{2}_(.+)$').firstMatch(raw);
+    if (storageLang != null) {
+      return storageLang.group(1)!;
+    }
+
+    return raw;
   }
 
   Future<Set<String>> _localJsonHighlightResourceIdsFor(
@@ -527,14 +619,17 @@ class _AllHighlightsScreenState extends State<AllHighlightsScreen> {
           IconButton(
             tooltip: 'Refresh',
             icon: const Icon(Icons.refresh_rounded),
-            onPressed: () => setState(() => _future = _loadHighlights()),
+            onPressed: () => setState(
+              () => _future = _loadHighlights(includeRemoteLookups: true),
+            ),
           ),
         ],
       ),
       body: FutureBuilder<List<_HighlightEntry>>(
         future: _future,
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
+          if (snapshot.connectionState == ConnectionState.waiting &&
+              !snapshot.hasData) {
             return const AppSkeletonLoader(
               layout: SkeletonLayout.list,
               itemCount: 8,
@@ -709,5 +804,15 @@ class _DevotionalBookInfo {
     required this.id,
     required this.title,
     required this.coverImagePath,
+  });
+}
+
+class _LessonHighlightSource {
+  final String resourceId;
+  final String localKey;
+
+  const _LessonHighlightSource({
+    required this.resourceId,
+    required this.localKey,
   });
 }

@@ -24,10 +24,9 @@ export default function DevotionalPreviewPage({ params }: DevotionalPageProps) {
   return (
     <>
       <HeroSlider
-        compact
         kicker="Daily Devotional"
         title={`Devotional for ${params.date}`}
-        body="Open Advent Study Hub to continue daily devotional reading in the app."
+        body="Continue reading in the Android app."
       />
 
       <SectionWrapper>

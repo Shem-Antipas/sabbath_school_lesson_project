@@ -44,10 +44,9 @@ export default function FeaturePage({ params }: FeaturePageProps) {
   return (
     <>
       <HeroSlider
-        compact
         kicker="Feature"
         title={feature.title}
-        body={feature.description}
+        body={feature.summary}
         primaryHref={`/${params.locale}/download`}
         primaryLabel="Download the app"
         slides={heroSlides}

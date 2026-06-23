@@ -31,10 +31,9 @@ export default async function LessonPreviewPage({ params }: LessonPageProps) {
   return (
     <>
       <HeroSlider
-        compact
         kicker="Sabbath School Preview"
         title={title}
-        body="Open the full lesson in Advent Study Hub for the best reading, highlighting, and offline study experience."
+        body="Open the app for full reading and offline study."
       />
 
       <SectionWrapper>

@@ -29,7 +29,7 @@ export default function TermsPage() {
 
   return (
     <>
-      <HeroSlider compact kicker="Legal" title="Terms of Use" body="The terms for using Advent Study Hub and its study resources." />
+      <HeroSlider kicker="Legal" title="Terms of Use" body="Use terms for Advent Study Hub." />
       <SectionWrapper>
         <article className="mx-auto max-w-3xl">
         <p className="mt-4 text-sm text-muted">Last updated: June 22, 2026</p>

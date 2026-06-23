@@ -7,6 +7,7 @@ export function Footer({ locale }: { locale: Locale }) {
   const links = [
     ['Features', `/${locale}/features`],
     ['Download', `/${locale}/download`],
+    ['Donate', `/${locale}/donate`],
     ['FAQ', `/${locale}/faq`],
     ['Support', `/${locale}/support`],
     ['Privacy', `/${locale}/privacy-policy`],

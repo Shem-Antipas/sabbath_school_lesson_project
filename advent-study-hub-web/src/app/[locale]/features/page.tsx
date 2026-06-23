@@ -1,14 +1,12 @@
 import type { Metadata } from 'next'
-import Image from 'next/image'
 import Link from 'next/link'
 import { ArrowRight } from 'lucide-react'
+import { DeviceMockup } from '@/components/DeviceMockup'
 import { HeroSlider } from '@/components/HeroSlider'
 import { SectionWrapper } from '@/components/SectionWrapper'
 import { features } from '@/content/features'
 import type { Locale } from '@/lib/i18n'
 import { pageMetadata } from '@/lib/seo'
-import { Badge } from '@/components/ui/badge'
-import { Card, CardContent } from '@/components/ui/card'
 
 type FeaturesPageProps = {
   params: { locale: Locale }
@@ -26,10 +24,9 @@ export default function FeaturesPage({ params }: FeaturesPageProps) {
   return (
     <>
       <HeroSlider
-        compact
         kicker="Features"
-        title="Everything you need for daily study in the Android app."
-        body="Read lessons, open Scripture, use devotionals and hymns, browse EGW and mission resources, save notes, and return to downloaded books offline."
+        title="Study tools in one app."
+        body="Lessons, Bible, EGW, hymns, notes, and downloads."
       />
 
       {features.map((feature, index) => (
@@ -61,29 +58,12 @@ export default function FeaturesPage({ params }: FeaturesPageProps) {
                 Learn more <ArrowRight className="h-4 w-4" aria-hidden />
               </Link>
             </div>
-            <Card className="overflow-hidden">
-              <div className="relative h-72">
-                <Image
-                  src={feature.image}
-                  alt=""
-                  fill
-                  sizes="(min-width: 1024px) 50vw, 100vw"
-                  className="object-cover"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-ink/78 via-ink/10 to-transparent" />
-                <div className="absolute bottom-5 left-5 right-5">
-                  <Badge className="bg-white text-ink">Inside the app</Badge>
-                  <h3 className="mt-3 text-2xl font-bold text-white">{feature.title}</h3>
-                </div>
-              </div>
-              <CardContent className="grid gap-3 sm:grid-cols-2">
-                {feature.bullets.slice(0, 4).map((item) => (
-                  <div key={item} className="rounded-md bg-cream p-3 text-sm font-semibold text-ink">
-                    {item}
-                  </div>
-                ))}
-              </CardContent>
-            </Card>
+            <DeviceMockup
+              src={feature.image}
+              alt={`${feature.title} preview inside the Advent Study Hub Android app.`}
+              imageClassName="object-center"
+              sizes="(max-width: 768px) 78vw, 22rem"
+            />
           </div>
         </SectionWrapper>
       ))}

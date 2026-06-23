@@ -21,7 +21,7 @@ export function generateMetadata({ params }: BlogPageProps): Metadata {
 export default function BlogPage({ params }: BlogPageProps) {
   return (
     <>
-      <HeroSlider compact kicker="Blog" title="Study notes and community updates." />
+      <HeroSlider kicker="Blog" title="Study notes and community updates." />
       <SectionWrapper>
         <div className="mt-2 grid gap-5 md:grid-cols-3">
           {posts.map((post) => (

@@ -78,7 +78,7 @@ export function HeroSlider({
           src={slide.src}
           alt={slide.alt}
           fill
-          sizes="100vw"
+          sizes="(max-width: 768px) 100vw, (max-width: 1440px) 100vw, 1440px"
           priority={index === 0}
           className={cn(
             'absolute inset-0 -z-20 object-cover transition-opacity duration-700',
@@ -87,30 +87,32 @@ export function HeroSlider({
           )}
         />
       ))}
-      <div className="absolute inset-0 -z-10 bg-[linear-gradient(90deg,rgba(0,0,0,0.82)_0%,rgba(3,16,44,0.68)_43%,rgba(3,16,44,0.2)_74%,rgba(3,16,44,0)_100%)]" />
+      <div className="absolute inset-0 -z-10 bg-[linear-gradient(90deg,rgba(0,0,0,0.72)_0%,rgba(3,16,44,0.56)_43%,rgba(3,16,44,0.16)_74%,rgba(3,16,44,0)_100%)]" />
       <div
         className={cn(
           'mx-auto flex max-w-6xl items-center px-4 sm:px-6 lg:px-8',
-          compact ? 'min-h-[18rem] py-12 sm:min-h-[22rem] sm:py-16' : 'min-h-[calc(100svh-7rem)] py-12 sm:py-16'
+          compact
+            ? 'min-h-[22rem] py-12 sm:min-h-[24rem] sm:py-14 lg:min-h-[28rem]'
+            : 'min-h-[24rem] py-12 sm:min-h-[28rem] sm:py-14 lg:min-h-[32rem]'
         )}
       >
-        <div className="max-w-2xl">
-          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-white/70 sm:text-sm sm:tracking-[0.18em]">{kicker}</p>
+        <div className="max-w-lg sm:max-w-xl">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-white/70 sm:text-sm sm:tracking-[0.18em]">{kicker}</p>
           <h1
             className={cn(
-              'mt-3 max-w-xl font-display font-bold leading-tight sm:mt-4 sm:max-w-2xl',
-              compact ? 'text-3xl sm:text-4xl lg:text-5xl' : 'text-3xl sm:text-5xl lg:text-6xl'
+              'mt-3 font-display font-bold leading-tight sm:mt-4',
+              compact ? 'text-3xl sm:text-4xl' : 'text-3xl sm:text-4xl lg:text-5xl'
             )}
           >
             {title}
           </h1>
           {body ? (
-            <p className="mt-4 max-w-xl overflow-hidden text-base leading-7 text-white/78 [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2] sm:mt-5 sm:max-w-2xl sm:overflow-visible sm:text-lg sm:leading-8 sm:[display:block]">
+            <p className="mt-4 max-w-xl overflow-hidden text-base leading-7 text-white/78 [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2] sm:overflow-visible sm:text-lg sm:leading-8 sm:[display:block]">
               {body}
             </p>
           ) : null}
           {(primaryHref && primaryLabel) || (secondaryHref && secondaryLabel) ? (
-            <div className="mt-6 flex flex-col gap-3 sm:mt-8 sm:flex-row">
+            <div className="mt-6 flex flex-col gap-3 sm:flex-row">
               {primaryHref && primaryLabel ? (
                 <Link
                   href={primaryHref}

@@ -5,6 +5,7 @@ import { FeatureCard } from '@/components/FeatureCard'
 import { HeroSlider } from '@/components/HeroSlider'
 import { ScriptureQuote } from '@/components/ScriptureQuote'
 import { SectionWrapper } from '@/components/SectionWrapper'
+import { TrustStrip } from '@/components/TrustStrip'
 import { AppStoreBadge } from '@/components/AppStoreBadge'
 import { features } from '@/content/features'
 import { getMessages, type Locale } from '@/lib/i18n'
@@ -58,16 +59,15 @@ export default async function HomePage({ params }: HomePageProps) {
   return (
     <>
       <HeroSlider
-        kicker="Advent Study Hub · Android"
+        kicker="Advent Study Hub"
         title={messages.home.heroTitle}
         body={messages.home.heroSubtitle}
         primaryHref={playStoreUrl}
         primaryLabel={messages.home.cta}
-        secondaryHref={`/${params.locale}/features`}
-        secondaryLabel="Explore features"
       />
 
       <SectionWrapper>
+        <TrustStrip />
         <div className="mx-auto max-w-3xl text-center">
           <h2 className="font-display text-4xl font-bold text-ink">Study, read, sing, and save your progress in one app.</h2>
           <p className="mt-4 text-lg leading-8 text-muted">
@@ -125,20 +125,15 @@ export default async function HomePage({ params }: HomePageProps) {
               </div>
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-3 sm:gap-4">
-            {[
-              ['/images/bible.png', 'Bible reader'],
-              ['/images/egw.png', 'EGW library'],
-              ['/images/hymns.png', 'Hymnal'],
-              ['/images/kids-youth.png', 'Kids and youth']
-            ].map(([src, label]) => (
-              <div key={src} className="overflow-hidden rounded-md border border-slate-200 bg-white shadow-card">
-                <div className="relative h-36 sm:h-44">
-                  <Image src={src} alt="" fill sizes="(min-width: 1024px) 260px, 50vw" className="object-cover" />
-                </div>
-                <p className="p-3 text-sm font-bold text-ink">{label}</p>
-              </div>
-            ))}
+          <div className="mx-auto w-full max-w-[17rem] overflow-hidden rounded-[1.5rem] bg-white shadow-2xl ring-1 ring-slate-200 dark:bg-[#0f172a] dark:ring-white/10 sm:max-w-[19rem]">
+            <Image
+              src="/images/homepage-faith-daily.jpeg"
+              alt="Grow Your Faith Daily artwork showing the Advent Study Hub Sabbath School screen."
+              width={739}
+              height={1600}
+              sizes="(max-width: 768px) 68vw, 19rem"
+              className="h-auto w-full"
+            />
           </div>
         </div>
       </SectionWrapper>

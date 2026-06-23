@@ -23,10 +23,9 @@ export default function SupportPage() {
   return (
     <>
       <HeroSlider
-        compact
         kicker="Support"
-        title="We aim to respond within 48 hours."
-        body="Send app questions, bug reports, content concerns, or Play Store support requests."
+        title="Need help?"
+        body="Send app questions, bug reports, or content concerns."
       />
 
       <SectionWrapper>

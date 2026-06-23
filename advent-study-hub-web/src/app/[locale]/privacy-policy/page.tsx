@@ -30,7 +30,7 @@ export default function PrivacyPolicyPage() {
 
   return (
     <>
-      <HeroSlider compact kicker="Legal" title="Privacy Policy" body="How Advent Study Hub handles app and website data." />
+      <HeroSlider kicker="Legal" title="Privacy Policy" body="How app and website data is handled." />
       <SectionWrapper>
         <article className="mx-auto max-w-3xl">
         <p className="mt-4 text-sm text-muted">Last updated: June 22, 2026</p>

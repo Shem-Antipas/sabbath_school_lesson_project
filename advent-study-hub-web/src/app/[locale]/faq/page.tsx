@@ -20,7 +20,7 @@ export function generateMetadata({ params }: FaqPageProps): Metadata {
 export default function FaqPage() {
   return (
     <>
-      <HeroSlider compact kicker="FAQ" title="Common questions" body="Quick answers about offline reading, languages, sign-in, notifications, content sources, and data use." />
+      <HeroSlider kicker="FAQ" title="Common questions" body="Offline access, sign-in, content, and data." />
       <SectionWrapper>
         <div className="mx-auto max-w-3xl">
         <div className="mt-10 space-y-4">

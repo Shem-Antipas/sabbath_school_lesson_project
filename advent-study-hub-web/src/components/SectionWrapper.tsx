@@ -14,8 +14,8 @@ export function SectionWrapper({ children, tone = 'white', className = '' }: Sec
   }
 
   return (
-    <section className={`${tones[tone]} ${className}`}>
-      <div className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6 lg:px-8 lg:py-24">{children}</div>
+    <section className={`section-curve relative isolate ${tones[tone]} ${className}`}>
+      <div className="relative z-10 mx-auto w-full max-w-6xl px-4 py-16 sm:px-6 lg:px-8 lg:py-24">{children}</div>
     </section>
   )
 }

@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react'
 import { Smartphone } from 'lucide-react'
-import { playStoreUrl, siteUrl } from '@/lib/site'
+import { appPackageName, playStoreUrl, siteUrl } from '@/lib/site'
 
 type DeepLinkButtonProps = {
   path: string
@@ -12,7 +12,7 @@ type DeepLinkButtonProps = {
 export function DeepLinkButton({ path, label }: DeepLinkButtonProps) {
   const href = useMemo(() => {
     const host = siteUrl.replace(/^https?:\/\//, '')
-    return `intent://${host}${path}#Intent;scheme=https;package=adventist.study.hub;S.browser_fallback_url=${encodeURIComponent(
+    return `intent://${host}${path}#Intent;scheme=https;package=${appPackageName};S.browser_fallback_url=${encodeURIComponent(
       playStoreUrl
     )};end`
   }, [path])

@@ -5,7 +5,7 @@ import { locales } from '@/lib/i18n'
 import { absoluteUrl } from '@/lib/site'
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const staticRoutes = ['', '/features', '/about', '/blog', '/download', '/faq', '/support', '/privacy-policy', '/terms']
+  const staticRoutes = ['', '/features', '/about', '/blog', '/download', '/donate', '/faq', '/support', '/privacy-policy', '/terms']
   const entries: MetadataRoute.Sitemap = []
 
   for (const locale of locales) {

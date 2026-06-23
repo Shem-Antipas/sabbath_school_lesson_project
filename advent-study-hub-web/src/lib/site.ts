@@ -4,6 +4,10 @@ export const playStoreUrl =
   'https://play.google.com/store/apps/details?id=adventist.study.hub'
 
 export const appPackageName = 'adventist.study.hub'
+export const monthlyDonationUrl =
+  process.env.NEXT_PUBLIC_MONTHLY_DONATION_URL ?? 'https://paystack.shop/pay/goz18ltf0i'
+export const oneTimeDonationUrl =
+  process.env.NEXT_PUBLIC_ONE_TIME_DONATION_URL ?? 'https://paystack.shop/pay/adventstudyhub'
 
 export function absoluteUrl(path = '') {
   return `${siteUrl}${path.startsWith('/') ? path : `/${path}`}`

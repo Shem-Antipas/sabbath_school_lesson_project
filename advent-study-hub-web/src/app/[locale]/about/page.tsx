@@ -27,10 +27,9 @@ export default function AboutPage() {
   return (
     <>
       <HeroSlider
-        compact
         kicker="About"
-        title="Built for daily Adventist study."
-        body="Advent Study Hub helps you keep trusted study resources close on your Android phone."
+        title="Built for daily study."
+        body="Trusted Adventist resources on Android."
       />
 
       <SectionWrapper>

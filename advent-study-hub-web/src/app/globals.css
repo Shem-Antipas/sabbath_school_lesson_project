@@ -14,6 +14,7 @@ body {
   margin: 0;
   background: #ffffff;
   color: #1a1a2e;
+  overflow-x: hidden;
 }
 
 .dark body {
@@ -40,6 +41,24 @@ body {
 .dark .border-slate-200,
 .dark .border-slate-300 {
   border-color: rgba(255, 255, 255, 0.12);
+}
+
+.section-curve::before {
+  content: '';
+  position: absolute;
+  z-index: 0;
+  top: 0;
+  left: 50%;
+  width: min(132vw, 112rem);
+  height: clamp(3.75rem, 8vw, 7.5rem);
+  transform: translate(-50%, -54%);
+  border-radius: 50%;
+  background: inherit;
+  pointer-events: none;
+}
+
+.section-curve:first-of-type::before {
+  height: clamp(4.5rem, 10vw, 9rem);
 }
 
 ::selection {

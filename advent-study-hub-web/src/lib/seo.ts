@@ -8,10 +8,12 @@ type SeoInput = {
   image?: string
 }
 
-export function pageMetadata({ title, description, path = '/', image = '/images/app-icon.png' }: SeoInput): Metadata {
+export function pageMetadata({ title, description, path = '/', image }: SeoInput): Metadata {
   const fullTitle = title.includes('Advent Study Hub') ? title : `${title} | Advent Study Hub`
   const url = absoluteUrl(path)
-  const imageUrl = image.startsWith('http') ? image : absoluteUrl(image)
+  const locale = path.split('/').filter(Boolean)[0] ?? 'en'
+  const imagePath = image ?? `/${locale}/opengraph-image`
+  const imageUrl = imagePath.startsWith('http') ? imagePath : absoluteUrl(imagePath)
 
   return {
     metadataBase: new URL(siteUrl),
@@ -23,7 +25,7 @@ export function pageMetadata({ title, description, path = '/', image = '/images/
       description,
       url,
       siteName: 'Advent Study Hub',
-      images: [{ url: imageUrl, width: 1200, height: 630 }],
+      images: [{ url: imageUrl, width: 1200, height: 630, alt: 'Advent Study Hub Android app preview' }],
       type: 'website'
     },
     twitter: {

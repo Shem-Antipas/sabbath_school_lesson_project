@@ -195,6 +195,36 @@ final _guidedPathCacheChangesProvider = StreamProvider<int>((ref) async* {
   yield* controller.stream;
 });
 
+final _activeAdultQuarterlyProvider = FutureProvider.autoDispose<Quarterly?>((
+  ref,
+) async {
+  final quarterlies = await ref.watch(quarterlyListProvider.future);
+  final standardAdultQuarterlies = quarterlies
+      .where(_isStandardAdultQuarterly)
+      .toList();
+  final dateFormat = DateFormat('dd/MM/yyyy');
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+
+  for (final quarterly in standardAdultQuarterlies) {
+    try {
+      final lessons = await ref
+          .watch(lessonListProvider(quarterly.id).future)
+          .timeout(const Duration(seconds: 8));
+      if (_findLessonForDate(lessons, today, dateFormat) != null) {
+        return quarterly;
+      }
+    } catch (e) {
+      debugPrint('Study hero skipped quarterly ${quarterly.id}: $e');
+    }
+  }
+
+  return _calendarAdultQuarterly(standardAdultQuarterlies) ??
+      (standardAdultQuarterlies.isNotEmpty
+          ? standardAdultQuarterlies.first
+          : null);
+});
+
 List<dynamic> _decodeCachedList(dynamic raw) {
   if (raw is List) return raw;
   if (raw is String && raw.trim().isNotEmpty) {
@@ -216,6 +246,51 @@ String _devotionalCoverAsset(String code) {
   final normalized = code.trim().toUpperCase();
   if (normalized.isEmpty) return 'assets/Images/egw.png';
   return 'assets/Images/egw/${aliases[normalized] ?? '$normalized.jpg'}';
+}
+
+bool _isStandardAdultQuarterly(Quarterly quarterly) {
+  return RegExp(r'^\d{4}-\d{2}$').hasMatch(_quarterlySlug(quarterly.id));
+}
+
+String _quarterlySlug(String quarterlyId) {
+  final clean = quarterlyId.replaceAll('quarterlies/', '').trim();
+  if (clean.contains('/')) return clean.split('/').last;
+  return clean;
+}
+
+Quarterly? _calendarAdultQuarterly(List<Quarterly> quarterlies) {
+  final now = DateTime.now();
+  final currentQuarter = ((now.month - 1) ~/ 3) + 1;
+  final currentSlug =
+      '${now.year}-${currentQuarter.toString().padLeft(2, '0')}';
+
+  for (final quarterly in quarterlies) {
+    if (_quarterlySlug(quarterly.id) == currentSlug) {
+      return quarterly;
+    }
+  }
+
+  return null;
+}
+
+Lesson? _findLessonForDate(
+  List<Lesson> lessons,
+  DateTime targetDate,
+  DateFormat dateFormat,
+) {
+  for (final lesson in lessons) {
+    try {
+      final start = dateFormat.parse(lesson.startDate);
+      final end = dateFormat.parse(lesson.endDate);
+      if ((targetDate.isAtSameMomentAs(start) || targetDate.isAfter(start)) &&
+          (targetDate.isAtSameMomentAs(end) || targetDate.isBefore(end))) {
+        return lesson;
+      }
+    } catch (_) {
+      // Some resources do not expose standard date ranges.
+    }
+  }
+  return null;
 }
 
 class StudyScreen extends ConsumerStatefulWidget {
@@ -408,11 +483,18 @@ class _StudyScreenState extends ConsumerState<StudyScreen> {
         : const Color(0xFFF5F7FC);
     final foreground = isDark ? Colors.white : const Color(0xFF111827);
     final adultQuarterlies = ref.watch(quarterlyListProvider).valueOrNull ?? [];
+    final standardAdultQuarterlies = adultQuarterlies
+        .where(_isStandardAdultQuarterly)
+        .toList();
+    final activeAdultAsync = ref.watch(_activeAdultQuarterlyProvider);
     final youthQuarterlies =
         ref.watch(aliveInJesusResourcesProvider).valueOrNull ?? [];
-    final activeAdult = adultQuarterlies.isNotEmpty
-        ? adultQuarterlies.first
-        : null;
+    final activeAdult =
+        activeAdultAsync.valueOrNull ??
+        _calendarAdultQuarterly(standardAdultQuarterlies) ??
+        (standardAdultQuarterlies.isNotEmpty
+            ? standardAdultQuarterlies.first
+            : null);
     final combinedQuarterlies = <Quarterly>[
       ...adultQuarterlies,
       ...youthQuarterlies,
