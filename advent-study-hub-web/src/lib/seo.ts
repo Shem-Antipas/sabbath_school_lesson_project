@@ -11,8 +11,7 @@ type SeoInput = {
 export function pageMetadata({ title, description, path = '/', image }: SeoInput): Metadata {
   const fullTitle = title.includes('Advent Study Hub') ? title : `${title} | Advent Study Hub`
   const url = absoluteUrl(path)
-  const locale = path.split('/').filter(Boolean)[0] ?? 'en'
-  const imagePath = image ?? `/${locale}/opengraph-image`
+  const imagePath = image ?? '/images/og-card.png'
   const imageUrl = imagePath.startsWith('http') ? imagePath : absoluteUrl(imagePath)
 
   return {

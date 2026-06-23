@@ -65,7 +65,7 @@ export default async function LocaleLayout({ children, params }: LocaleLayoutPro
     url: absoluteUrl(`/${locale}`),
     downloadUrl: playStoreUrl,
     installUrl: playStoreUrl,
-    image: absoluteUrl(`/${locale}/opengraph-image`),
+    image: absoluteUrl('/images/og-card.png'),
     description:
       'An Android app for Sabbath School lessons, Bible reading, EGW books, devotionals, hymns, notes, and saved study resources.',
     identifier: appPackageName,
