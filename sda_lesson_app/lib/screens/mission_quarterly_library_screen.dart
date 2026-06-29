@@ -920,15 +920,24 @@ class _MissionCoverState extends State<_MissionCover> {
 
   Widget _buildNetworkOrFallback() {
     final localCoverPath = widget.issue.localCoverPath.trim();
+    final coverUrl = widget.issue.coverUrl.trim();
     if (localCoverPath.isNotEmpty) {
       return Image.asset(
         localCoverPath,
         fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => _fallbackCover(),
+        errorBuilder: (_, __, ___) {
+          if (coverUrl.isNotEmpty) {
+            return AppNetworkCoverImage(
+              imageUrl: coverUrl,
+              borderRadius: BorderRadius.zero,
+              fallback: _fallbackCover(),
+            );
+          }
+          return _fallbackCover();
+        },
       );
     }
 
-    final coverUrl = widget.issue.coverUrl.trim();
     if (coverUrl.isEmpty) {
       return _fallbackCover();
     }

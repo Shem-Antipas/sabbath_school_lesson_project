@@ -1,0 +1,181 @@
+id: 2026-Q3-children
+year: 2026
+quarter: Q3
+category: children
+status: published
+title: "Children’s Mission Quarterly 2026 Q3"
+cover: "cover.jpg"
+coverImageUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/cms/cms_covers/MS3Q-2026.jpg"
+sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/childrens-mission-story-archive.htm"
+originalPdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/cms/cms_pdf/mcq-3rd-quarter-2026.pdf"
+originalPdfLocalPath: "pdfs/mcq-3rd-quarter-2026.pdf"
+stories:
+  - week: 1
+    id: "2026-Q3-children-week-01"
+    title: "The Little Preacher"
+    date: 2026-07-04
+    slug: "sdrc-children-2026-q3-week-01"
+    file: 
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/childrens-mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/cms/cms_pdf_weekly/2026/CMS_3QWK1.pdf"
+    localPdfPath: "pdfs/CMS_3QWK1.pdf"
+    heroImage: 
+    heroImageUrl: 
+    createdAt: "2026-06-29T00:00:00+00:00"
+    updatedAt: "2026-06-29T00:00:00+00:00"
+  - week: 2
+    id: "2026-Q3-children-week-02"
+    title: "Big, Beautiful Bale"
+    date: 2026-07-11
+    slug: "sdrc-children-2026-q3-week-02"
+    file: 
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/childrens-mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/cms/cms_pdf_weekly/2026/CMS_3QWK2.pdf"
+    localPdfPath: "pdfs/CMS_3QWK2.pdf"
+    heroImage: 
+    heroImageUrl: 
+    createdAt: "2026-06-29T00:00:00+00:00"
+    updatedAt: "2026-06-29T00:00:00+00:00"
+  - week: 3
+    id: "2026-Q3-children-week-03"
+    title: "Rattling Wheel"
+    date: 2026-07-18
+    slug: "sdrc-children-2026-q3-week-03"
+    file: 
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/childrens-mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/cms/cms_pdf_weekly/2026/CMS_3QWK3.pdf"
+    localPdfPath: "pdfs/CMS_3QWK3.pdf"
+    heroImage: 
+    heroImageUrl: 
+    createdAt: "2026-06-29T00:00:00+00:00"
+    updatedAt: "2026-06-29T00:00:00+00:00"
+  - week: 4
+    id: "2026-Q3-children-week-04"
+    title: "Barbershop Chat"
+    date: 2026-07-25
+    slug: "sdrc-children-2026-q3-week-04"
+    file: 
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/childrens-mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/cms/cms_pdf_weekly/2026/CMS_3QWK4.pdf"
+    localPdfPath: "pdfs/CMS_3QWK4.pdf"
+    heroImage: 
+    heroImageUrl: 
+    createdAt: "2026-06-29T00:00:00+00:00"
+    updatedAt: "2026-06-29T00:00:00+00:00"
+  - week: 5
+    id: "2026-Q3-children-week-05"
+    title: "Making Others Happy"
+    date: 2026-08-01
+    slug: "sdrc-children-2026-q3-week-05"
+    file: 
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/childrens-mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/cms/cms_pdf_weekly/2026/CMS_3QWK5.pdf"
+    localPdfPath: "pdfs/CMS_3QWK5.pdf"
+    heroImage: 
+    heroImageUrl: 
+    createdAt: "2026-06-29T00:00:00+00:00"
+    updatedAt: "2026-06-29T00:00:00+00:00"
+  - week: 6
+    id: "2026-Q3-children-week-06"
+    title: "School Surprise"
+    date: 2026-08-08
+    slug: "sdrc-children-2026-q3-week-06"
+    file: 
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/childrens-mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/cms/cms_pdf_weekly/2026/CMS_3QWK6.pdf"
+    localPdfPath: "pdfs/CMS_3QWK6.pdf"
+    heroImage: 
+    heroImageUrl: 
+    createdAt: "2026-06-29T00:00:00+00:00"
+    updatedAt: "2026-06-29T00:00:00+00:00"
+  - week: 7
+    id: "2026-Q3-children-week-07"
+    title: "Yellow Rescue Angel"
+    date: 2026-08-15
+    slug: "sdrc-children-2026-q3-week-07"
+    file: 
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/childrens-mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/cms/cms_pdf_weekly/2026/CMS_3QWK7.pdf"
+    localPdfPath: "pdfs/CMS_3QWK7.pdf"
+    heroImage: 
+    heroImageUrl: 
+    createdAt: "2026-06-29T00:00:00+00:00"
+    updatedAt: "2026-06-29T00:00:00+00:00"
+  - week: 8
+    id: "2026-Q3-children-week-08"
+    title: "Power of Prayer"
+    date: 2026-08-22
+    slug: "sdrc-children-2026-q3-week-08"
+    file: 
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/childrens-mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/cms/cms_pdf_weekly/2026/CMS_3QWK8.pdf"
+    localPdfPath: "pdfs/CMS_3QWK8.pdf"
+    heroImage: 
+    heroImageUrl: 
+    createdAt: "2026-06-29T00:00:00+00:00"
+    updatedAt: "2026-06-29T00:00:00+00:00"
+  - week: 9
+    id: "2026-Q3-children-week-09"
+    title: "Cow Carpet Mix-Up"
+    date: 2026-08-29
+    slug: "sdrc-children-2026-q3-week-09"
+    file: 
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/childrens-mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/cms/cms_pdf_weekly/2026/CMS_3QWK9.pdf"
+    localPdfPath: "pdfs/CMS_3QWK9.pdf"
+    heroImage: 
+    heroImageUrl: 
+    createdAt: "2026-06-29T00:00:00+00:00"
+    updatedAt: "2026-06-29T00:00:00+00:00"
+  - week: 10
+    id: "2026-Q3-children-week-10"
+    title: "Snowy Night’s Prayer"
+    date: 2026-09-05
+    slug: "sdrc-children-2026-q3-week-10"
+    file: 
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/childrens-mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/cms/cms_pdf_weekly/2026/CMS_3QWK10.pdf"
+    localPdfPath: "pdfs/CMS_3QWK10.pdf"
+    heroImage: 
+    heroImageUrl: 
+    createdAt: "2026-06-29T00:00:00+00:00"
+    updatedAt: "2026-06-29T00:00:00+00:00"
+  - week: 11
+    id: "2026-Q3-children-week-11"
+    title: "A Place to Belong"
+    date: 2026-09-12
+    slug: "sdrc-children-2026-q3-week-11"
+    file: 
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/childrens-mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/cms/cms_pdf_weekly/2026/CMS_3QWK11.pdf"
+    localPdfPath: "pdfs/CMS_3QWK11.pdf"
+    heroImage: 
+    heroImageUrl: 
+    createdAt: "2026-06-29T00:00:00+00:00"
+    updatedAt: "2026-06-29T00:00:00+00:00"
+  - week: 12
+    id: "2026-Q3-children-week-12"
+    title: "asty Eggs and New Clothes"
+    date: 2026-09-19
+    slug: "sdrc-children-2026-q3-week-12"
+    file: 
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/childrens-mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/cms/cms_pdf_weekly/2026/CMS_3QWK12.pdf"
+    localPdfPath: "pdfs/CMS_3QWK12.pdf"
+    heroImage: 
+    heroImageUrl: 
+    createdAt: "2026-06-29T00:00:00+00:00"
+    updatedAt: "2026-06-29T00:00:00+00:00"
+  - week: 13
+    id: "2026-Q3-children-week-13"
+    title: "Very Pleased Grandmother"
+    date: 2026-09-26
+    slug: "sdrc-children-2026-q3-week-13"
+    file: 
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/childrens-mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/cms/cms_pdf_weekly/2026/CMS_3QWK13.pdf"
+    localPdfPath: "pdfs/CMS_3QWK13.pdf"
+    heroImage: 
+    heroImageUrl: 
+    createdAt: "2026-06-29T00:00:00+00:00"
+    updatedAt: "2026-06-29T00:00:00+00:00"

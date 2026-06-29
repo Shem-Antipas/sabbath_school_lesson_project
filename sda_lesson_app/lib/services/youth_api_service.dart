@@ -1,8 +1,10 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'dart:async';
 import 'dart:convert';
 import 'dart:developer';
 import 'dart:math' as math;
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/lesson_content.dart';
 import '../models/quarterly.dart';
 import '../models/lesson.dart';
@@ -16,6 +18,9 @@ class YouthApiService {
   static const String _baseUrl = 'https://sabbath-school.adventech.io/api/v2';
   static const String _v1BaseUrl = 'https://sabbath-school.adventech.io/api/v1';
   static const String _webBase = 'https://sabbath-school.adventech.io';
+  static final Map<String, List<Lesson>> _runtimeLessonsListCache =
+      <String, List<Lesson>>{};
+  static const String _lessonsListCachePrefix = 'youth_lessons_list_cache_';
 
   // 1. FETCH QUARTERLIES
   Future<List<Quarterly>> getQuarterlies(String lang, String type) async {
@@ -49,6 +54,23 @@ class YouthApiService {
 
   // 2. FETCH LESSONS
   Future<List<Lesson>> fetchLessons(String quarterlyId) async {
+    final cacheKey = '$_lessonsListCachePrefix${_cacheSafe(quarterlyId)}';
+    final cached = await _readLessonsListCache(cacheKey);
+    if (cached.isNotEmpty) {
+      unawaited(
+        _refreshLessonsListCache(quarterlyId: quarterlyId, cacheKey: cacheKey),
+      );
+      return cached;
+    }
+
+    final fresh = await _fetchLessonsFromNetwork(quarterlyId);
+    if (fresh.isNotEmpty) {
+      await _writeLessonsListCache(cacheKey, fresh);
+    }
+    return fresh;
+  }
+
+  Future<List<Lesson>> _fetchLessonsFromNetwork(String quarterlyId) async {
     try {
       final parts = quarterlyId.split('/');
       final lang = parts.length >= 2 ? parts[0] : 'en';
@@ -99,6 +121,67 @@ class YouthApiService {
       log("❌ Error fetching youth lessons: $e");
       rethrow;
     }
+  }
+
+  Future<void> _refreshLessonsListCache({
+    required String quarterlyId,
+    required String cacheKey,
+  }) async {
+    try {
+      final fresh = await _fetchLessonsFromNetwork(quarterlyId);
+      if (fresh.isNotEmpty) {
+        await _writeLessonsListCache(cacheKey, fresh);
+      }
+    } catch (_) {
+      // Keep cached lesson list when background refresh fails.
+    }
+  }
+
+  Future<List<Lesson>> _readLessonsListCache(String key) async {
+    if (_runtimeLessonsListCache.containsKey(key)) {
+      return _runtimeLessonsListCache[key] ?? const <Lesson>[];
+    }
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(key);
+      if (raw == null || raw.isEmpty) return const <Lesson>[];
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const <Lesson>[];
+
+      final parsed = decoded
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .map((item) => Lesson.fromJson(item))
+          .toList();
+      if (parsed.isNotEmpty) {
+        _runtimeLessonsListCache[key] = parsed;
+      }
+      return parsed;
+    } catch (_) {
+      return const <Lesson>[];
+    }
+  }
+
+  Future<void> _writeLessonsListCache(String key, List<Lesson> items) async {
+    try {
+      _runtimeLessonsListCache[key] = items;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        key,
+        jsonEncode(items.map((lesson) => lesson.toJson()).toList()),
+      );
+      await prefs.setInt(
+        '${key}_updated_at',
+        DateTime.now().millisecondsSinceEpoch,
+      );
+    } catch (_) {
+      // Cache writes are best effort only.
+    }
+  }
+
+  String _cacheSafe(String value) {
+    return value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9._-]'), '_');
   }
 
   // 3. FETCH CONTENT (FIXED for provided URLs)

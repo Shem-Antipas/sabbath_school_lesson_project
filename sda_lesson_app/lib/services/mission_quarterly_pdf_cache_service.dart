@@ -19,13 +19,35 @@ class MissionQuarterlyPdfCacheService {
   Future<File> cacheIssuePdf(MissionQuarterlyIssue issue) {
     final localPdf = issue.originalPdfLocalPath.trim();
     if (localPdf.isNotEmpty && !localPdf.startsWith('http')) {
-      return _localPdfAssetFile(localPdf, issue.effectiveId);
+      return _cacheIssuePdfFromAssetOrNetwork(issue, localPdf);
     }
 
+    return _downloadIssuePdf(issue);
+  }
+
+  Future<File> _cacheIssuePdfFromAssetOrNetwork(
+    MissionQuarterlyIssue issue,
+    String localPdf,
+  ) async {
+    try {
+      return await _localPdfAssetFile(localPdf, issue.effectiveId);
+    } catch (e) {
+      return _downloadIssuePdf(issue, e);
+    }
+  }
+
+  Future<File> _downloadIssuePdf(
+    MissionQuarterlyIssue issue, [
+    Object? previousError,
+  ]) {
     final url = issue.effectivePdfUrl.trim();
     if (url.isEmpty) {
       return Future<File>.error(
-        StateError('No Original PDF is configured for this Mission issue.'),
+        StateError(
+          previousError == null
+              ? 'No Original PDF is configured for this Mission issue.'
+              : 'No Original PDF is configured for this Mission issue. $previousError',
+        ),
       );
     }
 
@@ -38,13 +60,35 @@ class MissionQuarterlyPdfCacheService {
   Future<File> cacheStoryPdf(MissionQuarterlyStory story) {
     final localPdf = story.localPdfPath.trim();
     if (localPdf.isNotEmpty && !localPdf.startsWith('http')) {
-      return _localPdfAssetFile(localPdf, story.id);
+      return _cacheStoryPdfFromAssetOrNetwork(story, localPdf);
     }
 
+    return _downloadStoryPdf(story);
+  }
+
+  Future<File> _cacheStoryPdfFromAssetOrNetwork(
+    MissionQuarterlyStory story,
+    String localPdf,
+  ) async {
+    try {
+      return await _localPdfAssetFile(localPdf, story.id);
+    } catch (e) {
+      return _downloadStoryPdf(story, e);
+    }
+  }
+
+  Future<File> _downloadStoryPdf(
+    MissionQuarterlyStory story, [
+    Object? previousError,
+  ]) {
     final url = story.effectivePdfUrl;
     if (url.isEmpty) {
       return Future<File>.error(
-        StateError('No PDF is configured for this Mission story.'),
+        StateError(
+          previousError == null
+              ? 'No PDF is configured for this Mission story.'
+              : 'No PDF is configured for this Mission story. $previousError',
+        ),
       );
     }
 
@@ -70,7 +114,14 @@ class MissionQuarterlyPdfCacheService {
 
     if (issue.hasOriginalPdf) {
       final localPdf = issue.originalPdfLocalPath.trim();
-      if (localPdf.isNotEmpty && !localPdf.startsWith('http')) return true;
+      if (localPdf.isNotEmpty && !localPdf.startsWith('http')) {
+        try {
+          final data = await rootBundle.load(localPdf);
+          if (data.lengthInBytes > 0) return true;
+        } catch (_) {
+          // Fall through to the remote cache check below.
+        }
+      }
 
       final url = issue.effectivePdfUrl.trim();
       return url.isNotEmpty && await _pdfCacheService.isCached(url);

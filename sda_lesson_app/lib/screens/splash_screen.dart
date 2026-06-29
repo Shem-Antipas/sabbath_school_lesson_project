@@ -66,7 +66,7 @@ class _SplashScreenState extends State<SplashScreen>
 
   Future<void> _navigateToHome() async {
     await Future.delayed(const Duration(milliseconds: 2600));
-    final resumeState = await AppResumeStateService.load();
+    final resumeState = await AppResumeStateService.loadForLaunch();
     if (!mounted) return;
 
     Navigator.pushReplacement(

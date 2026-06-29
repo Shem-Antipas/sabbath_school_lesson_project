@@ -61,8 +61,12 @@ class AppHighlightTheme {
     return yellow(brightness);
   }
 
+  static AppTextHighlightStyle adultLessonTextHighlight(Brightness brightness) {
+    return blue(brightness);
+  }
+
   static String lessonMarkStyle(Brightness brightness) {
-    final style = yellow(brightness);
+    final style = adultLessonTextHighlight(brightness);
     return 'background-color:${_hex(style.background)}; '
         'color:${_hex(style.foreground)}; '
         'border-radius:3px; padding:0 2px;';

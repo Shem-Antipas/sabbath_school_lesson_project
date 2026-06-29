@@ -796,7 +796,16 @@ class _MissionQuarterlyReaderScreenState
           height: 190,
           width: double.infinity,
           fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) => _buildQuarterCoverFallback(context),
+          errorBuilder: (_, __, ___) {
+            if (remote.isNotEmpty) {
+              return AppNetworkCoverImage(
+                imageUrl: remote,
+                borderRadius: BorderRadius.zero,
+                fallback: _buildQuarterCoverFallback(context),
+              );
+            }
+            return _buildQuarterCoverFallback(context);
+          },
         ),
       );
     }

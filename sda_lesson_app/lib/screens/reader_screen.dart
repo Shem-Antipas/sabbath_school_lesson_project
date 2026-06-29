@@ -281,6 +281,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     if (!_resumeStateReady || _pendingRestoreScrollOffset != null) return;
     unawaited(
       AppResumeStateService.saveReader(
+        tabIndex: 1,
         lessonIndex: widget.lessonIndex,
         lessonTitle: widget.lessonTitle,
         scrollOffset: _currentScrollOffset(),
@@ -623,7 +624,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         final markStyle = AppHighlightTheme.lessonMarkStyle(
           isDark ? Brightness.dark : Brightness.light,
         );
-        return '<mark style="$markStyle">$matchedText</mark>';
+        return '<mark class="adult-lesson-highlight" style="$markStyle">$matchedText</mark>';
       });
     }
     return result;
@@ -1147,6 +1148,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     final String nextLessonIndex = [...baseSegments, daySegment].join('/');
     unawaited(
       AppResumeStateService.saveReader(
+        tabIndex: 1,
         lessonIndex: nextLessonIndex,
         lessonTitle: widget.lessonTitle,
         scrollOffset: 0,

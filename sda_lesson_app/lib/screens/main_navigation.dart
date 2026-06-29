@@ -49,7 +49,6 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
   void initState() {
     super.initState();
     _currentIndex = widget.initialIndex.clamp(0, 4);
-    _persistCurrentIndex();
     _openInitialLessonIfNeeded();
     _openInitialBibleIfNeeded();
   }

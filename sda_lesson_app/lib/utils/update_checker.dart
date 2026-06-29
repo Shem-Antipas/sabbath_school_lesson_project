@@ -3,9 +3,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class UpdateChecker {
   static const String _versionKey = 'last_viewed_version';
-  
+
   // ✅ IMPORTANT: Change this string whenever you release a big update
-  static const String _currentVersion = '2.0.0'; 
+  static const String _currentVersion = '2.0.5';
 
   static Future<void> checkAndShowUpdate(BuildContext context) async {
     final prefs = await SharedPreferences.getInstance();
@@ -27,9 +27,11 @@ class UpdateChecker {
       barrierDismissible: false,
       builder: (context) {
         return AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
           title: const Text(
-            "What's New in Version 2.0",
+            "What's New in Version 2.0.5",
             style: TextStyle(fontWeight: FontWeight.bold, color: Colors.teal),
           ),
           content: SingleChildScrollView(
@@ -37,24 +39,24 @@ class UpdateChecker {
               mainAxisSize: MainAxisSize.min,
               children: [
                 _buildFeatureItem(
-                  Icons.music_note, 
-                  "Hymns & MIDI Audio", 
-                  "New Hymnals in Luo, Swahili, and English with MIDI for all English tracks."
+                  Icons.highlight_rounded,
+                  "Adult Lesson Highlights",
+                  "Highlighted lesson text now uses a clearer accent color so saved highlights are easier to spot.",
                 ),
                 _buildFeatureItem(
-                  Icons.translate, 
-                  "New Bible Versions", 
-                  "Now including Dholuo (Biblica) and Swahili translations."
+                  Icons.picture_as_pdf_rounded,
+                  "Mission Quarterly PDFs",
+                  "Q3 2026 Mission Quarterly covers and TOCs are bundled for offline reading.",
                 ),
                 _buildFeatureItem(
-                  Icons.search, 
-                  "Smarter Search", 
-                  "Keyword highlighting and better accuracy for Luo apostrophes."
+                  Icons.cloud_done_rounded,
+                  "Resume Behavior",
+                  "The app now returns to Home after a recent-apps clear, while preserving your journey during normal app switching.",
                 ),
                 _buildFeatureItem(
-                  Icons.playlist_add_check, 
-                  "Multi-Verse Select", 
-                  "Easily select and copy multiple verses or stanzas at once."
+                  Icons.update_rounded,
+                  "Version Update",
+                  "The app version has been bumped for the Play Store release.",
                 ),
               ],
             ),
@@ -64,10 +66,15 @@ class UpdateChecker {
               child: ElevatedButton(
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.teal,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
                 ),
                 onPressed: () => Navigator.pop(context),
-                child: const Text("AWESOME!", style: TextStyle(color: Colors.white)),
+                child: const Text(
+                  "AWESOME!",
+                  style: TextStyle(color: Colors.white),
+                ),
               ),
             ),
           ],
@@ -76,7 +83,11 @@ class UpdateChecker {
     );
   }
 
-  static Widget _buildFeatureItem(IconData icon, String title, String description) {
+  static Widget _buildFeatureItem(
+    IconData icon,
+    String title,
+    String description,
+  ) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 10.0),
       child: Row(
@@ -95,11 +106,21 @@ class UpdateChecker {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                  ),
+                ),
                 const SizedBox(height: 2),
                 Text(
-                  description, 
-                  style: TextStyle(fontSize: 13, color: Colors.grey[600], height: 1.4),
+                  description,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: Colors.grey[600],
+                    height: 1.4,
+                  ),
                 ),
               ],
             ),

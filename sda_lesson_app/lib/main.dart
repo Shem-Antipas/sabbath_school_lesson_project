@@ -13,6 +13,7 @@ import 'utils/update_checker.dart';
 import 'services/mpesa_service.dart'; // ✅ 1. ADD THIS IMPORT
 import 'services/notification_service.dart';
 import 'services/sync_service.dart';
+import 'services/app_resume_state_service.dart';
 import 'services/bible_api_service.dart';
 import 'services/hymn_audio_handler.dart';
 import 'models/lesson.dart';
@@ -151,6 +152,7 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      unawaited(AppResumeStateService.clearRecentAppsCleared());
       unawaited(
         NotificationService().resyncAllRemindersIfNotificationsAllowed(),
       );
@@ -159,7 +161,13 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
     }
 
     if (state == AppLifecycleState.paused) {
+      unawaited(AppResumeStateService.markRecentAppsCleared());
       unawaited(SyncService.syncNow());
+      return;
+    }
+
+    if (state == AppLifecycleState.detached) {
+      unawaited(AppResumeStateService.markRecentAppsCleared());
     }
   }
 

@@ -17,10 +17,16 @@ class ApiService {
   final Dio _dio = Dio();
   static final Map<String, List<Quarterly>> _runtimeQuarterlyCache =
       <String, List<Quarterly>>{};
+  static final Map<String, List<Lesson>> _runtimeLessonsListCache =
+      <String, List<Lesson>>{};
   static final Map<String, LessonContent> _runtimeLessonContentCache =
       <String, LessonContent>{};
+  static final Map<String, Map<String, dynamic>> _runtimeQuarterlyDetailsCache =
+      <String, Map<String, dynamic>>{};
   static const String _groupQuarterlyCachePrefix = 'quarterly_group_cache_';
   static const String _aijResourcesCachePrefix = 'aij_resources_cache_';
+  static const String _lessonsListCachePrefix = 'lessons_list_cache_';
+  static const String _quarterlyDetailsCachePrefix = 'quarterly_details_cache_';
   static const String _lessonContentCachePrefix = 'lesson_content_cache_';
   static const Duration _quarterlyCacheRefreshAge = Duration(hours: 12);
   static const Map<String, String> _explicitAijTitles = {
@@ -1081,65 +1087,173 @@ class ApiService {
     String quarterlyId, {
     String language = 'en',
   }) async {
+    final cleanId = _cleanQuarterlyIdForLanguage(quarterlyId, language);
+    final cacheKey =
+        '$_lessonsListCachePrefix${_cacheSafe(language)}_${_cacheSafe(cleanId)}';
+    final cached = await _readLessonsListCache(cacheKey);
+    if (cached.isNotEmpty) {
+      unawaited(
+        _refreshLessonsListCache(
+          quarterlyId: quarterlyId,
+          language: language,
+          cacheKey: cacheKey,
+        ),
+      );
+      return cached;
+    }
+
     try {
-      // 1. CLEAN THE ID (Adapted from your original code)
-      // Extracts "2025-01" from strings like "en/2025-01" or "sw-2025-01"
-      String cleanId = quarterlyId.contains('/')
-          ? quarterlyId.split('/').last
-          : quarterlyId;
-
-      // Remove the specific language prefix if present (e.g., "sw-" or "en-")
-      if (cleanId.startsWith('$language-')) {
-        cleanId = cleanId.substring(language.length + 1); // +1 removes the dash
+      final fresh = await _fetchLessonsFromNetwork(cleanId, language: language);
+      if (fresh.isNotEmpty) {
+        await _writeLessonsListCache(cacheKey, fresh);
       }
-      // Safety: Always remove "en-" if it lingers (common in data)
-      else if (cleanId.startsWith('en-')) {
-        cleanId = cleanId.substring(3);
-      }
-
-      // 2. BUILD URL (Using your original 'index.json' pattern)
-      // Old: .../en/quarterlies/$cleanId/index.json
-      // New: .../$language/quarterlies/$cleanId/index.json
-      final String url =
-          "https://sabbath-school.adventech.io/api/v1/$language/quarterlies/$cleanId/index.json";
-
-      debugPrint("📡 Fetching lessons from: $url");
-
-      final response = await http.get(Uri.parse(url));
-
-      // 3. CHECK FOR HTML ERROR (The "Safety Shield")
-      if (response.body.trim().startsWith('<')) {
-        debugPrint(
-          "❌ Received HTML instead of JSON. Language '$language' might be missing.",
-        );
-
-        // Auto-fallback to English if Swahili fails
-        if (language != 'en') {
-          debugPrint("🔄 Falling back to English...");
-          return fetchLessons(quarterlyId, language: 'en');
-        }
-        throw Exception("Invalid content format.");
-      }
-
-      if (response.statusCode == 200) {
-        var rawData = json.decode(response.body);
-        Map<String, dynamic> data = Map<String, dynamic>.from(rawData);
-
-        // Map the 'lessons' list just like your original code did
-        return (data['lessons'] as List? ?? [])
-            .map((json) => Lesson.fromJson(json))
-            .toList();
-      } else {
-        throw Exception('Failed to load lessons');
-      }
+      return fresh;
     } catch (e) {
+      if (language != 'en') {
+        debugPrint("🔄 Falling back to English lessons...");
+        final englishLessons = await fetchLessons(quarterlyId, language: 'en');
+        if (englishLessons.isNotEmpty) {
+          await _writeLessonsListCache(cacheKey, englishLessons);
+        }
+        return englishLessons;
+      }
       debugPrint("❌ Error: $e");
       rethrow;
     }
   }
 
+  Future<List<Lesson>> _fetchLessonsFromNetwork(
+    String cleanId, {
+    required String language,
+  }) async {
+    final String url =
+        "https://sabbath-school.adventech.io/api/v1/$language/quarterlies/$cleanId/index.json";
+
+    debugPrint("📡 Fetching lessons from: $url");
+
+    final response = await http
+        .get(Uri.parse(url))
+        .timeout(const Duration(seconds: 18));
+
+    if (response.body.trim().startsWith('<')) {
+      debugPrint(
+        "❌ Received HTML instead of JSON. Language '$language' might be missing.",
+      );
+      throw Exception("Invalid content format.");
+    }
+
+    if (response.statusCode != 200) {
+      throw Exception('Failed to load lessons');
+    }
+
+    final rawData = json.decode(response.body);
+    final data = Map<String, dynamic>.from(rawData as Map);
+
+    return (data['lessons'] as List? ?? [])
+        .whereType<Map>()
+        .map((json) => Lesson.fromJson(Map<String, dynamic>.from(json)))
+        .toList();
+  }
+
+  Future<void> _refreshLessonsListCache({
+    required String quarterlyId,
+    required String language,
+    required String cacheKey,
+  }) async {
+    try {
+      final cleanId = _cleanQuarterlyIdForLanguage(quarterlyId, language);
+      var fresh = await _fetchLessonsFromNetwork(cleanId, language: language);
+      if (fresh.isEmpty && language != 'en') {
+        fresh = await _fetchLessonsFromNetwork(
+          _cleanQuarterlyIdForLanguage(quarterlyId, 'en'),
+          language: 'en',
+        );
+      }
+      if (fresh.isNotEmpty) {
+        await _writeLessonsListCache(cacheKey, fresh);
+      }
+    } catch (e) {
+      debugPrint("Lesson list background refresh skipped: $e");
+    }
+  }
+
+  String _cleanQuarterlyIdForLanguage(String quarterlyId, String language) {
+    String cleanId = quarterlyId.contains('/')
+        ? quarterlyId.split('/').last
+        : quarterlyId;
+
+    if (cleanId.startsWith('$language-')) {
+      cleanId = cleanId.substring(language.length + 1);
+    } else if (cleanId.startsWith('en-')) {
+      cleanId = cleanId.substring(3);
+    }
+
+    return cleanId;
+  }
+
+  Future<List<Lesson>> _readLessonsListCache(String key) async {
+    if (_runtimeLessonsListCache.containsKey(key)) {
+      return _runtimeLessonsListCache[key] ?? const <Lesson>[];
+    }
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(key);
+      if (raw == null || raw.isEmpty) return const <Lesson>[];
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const <Lesson>[];
+
+      final parsed = decoded
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .map((item) => Lesson.fromJson(item))
+          .toList();
+      if (parsed.isNotEmpty) {
+        _runtimeLessonsListCache[key] = parsed;
+      }
+      return parsed;
+    } catch (e) {
+      debugPrint("Lesson list cache read skipped: $e");
+      return const <Lesson>[];
+    }
+  }
+
+  Future<void> _writeLessonsListCache(String key, List<Lesson> items) async {
+    try {
+      _runtimeLessonsListCache[key] = items;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        key,
+        jsonEncode(items.map((lesson) => lesson.toJson()).toList()),
+      );
+      await prefs.setInt(
+        '${key}_updated_at',
+        DateTime.now().millisecondsSinceEpoch,
+      );
+    } catch (e) {
+      debugPrint("Lesson list cache write skipped: $e");
+    }
+  }
+
   // 5. FETCH QUARTERLY DETAILS
   Future<Map<String, dynamic>?> fetchQuarterlyDetailsWithFallback(
+    String id,
+  ) async {
+    final cacheKey = '$_quarterlyDetailsCachePrefix${_cacheSafe(id)}';
+    final cached = await _readQuarterlyDetailsCache(cacheKey);
+    if (cached != null) {
+      unawaited(_refreshQuarterlyDetailsCache(id: id, cacheKey: cacheKey));
+      return cached;
+    }
+
+    final fresh = await _fetchQuarterlyDetailsFromNetwork(id);
+    if (fresh != null) {
+      await _writeQuarterlyDetailsCache(cacheKey, fresh);
+    }
+    return fresh;
+  }
+
+  Future<Map<String, dynamic>?> _fetchQuarterlyDetailsFromNetwork(
     String id,
   ) async {
     final client = http.Client();
@@ -1183,6 +1297,59 @@ class ApiService {
       client.close();
     }
     return null;
+  }
+
+  Future<void> _refreshQuarterlyDetailsCache({
+    required String id,
+    required String cacheKey,
+  }) async {
+    try {
+      final fresh = await _fetchQuarterlyDetailsFromNetwork(id);
+      if (fresh != null) {
+        await _writeQuarterlyDetailsCache(cacheKey, fresh);
+      }
+    } catch (_) {
+      // Keep existing cached data if refresh fails.
+    }
+  }
+
+  Future<Map<String, dynamic>?> _readQuarterlyDetailsCache(String key) async {
+    if (_runtimeQuarterlyDetailsCache.containsKey(key)) {
+      return _runtimeQuarterlyDetailsCache[key];
+    }
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(key);
+      if (raw == null || raw.isEmpty) return null;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return null;
+      final parsed = Map<String, dynamic>.from(decoded);
+      if (parsed.isNotEmpty) {
+        _runtimeQuarterlyDetailsCache[key] = parsed;
+      }
+      return parsed;
+    } catch (e) {
+      debugPrint("Quarterly details cache read skipped: $e");
+      return null;
+    }
+  }
+
+  Future<void> _writeQuarterlyDetailsCache(
+    String key,
+    Map<String, dynamic> details,
+  ) async {
+    try {
+      _runtimeQuarterlyDetailsCache[key] = Map<String, dynamic>.from(details);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(key, jsonEncode(details));
+      await prefs.setInt(
+        '${key}_updated_at',
+        DateTime.now().millisecondsSinceEpoch,
+      );
+    } catch (e) {
+      debugPrint("Quarterly details cache write skipped: $e");
+    }
   }
 
   Future<LessonContent> fetchLessonContent(
