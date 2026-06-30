@@ -34,7 +34,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _finishLoginSuccess({String message = 'Welcome back!'}) async {
-    unawaited(SyncService.restoreOnLogin());
+    await SyncService.restoreOnLogin();
     if (!mounted) return;
     showModernSnack(context, message, type: ModernFeedbackType.success);
     Navigator.of(context).pop(true);

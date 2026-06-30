@@ -161,6 +161,7 @@ class ReaderScreen extends ConsumerStatefulWidget {
 
 class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   final ScrollController _scrollController = ScrollController();
+  final GlobalKey _focusedLessonTargetKey = GlobalKey();
   Offset? _swipeStartOffset;
   final ValueNotifier<double> _readingProgressNotifier = ValueNotifier(0.0);
   final ValueNotifier<double> _ttsProgressNotifier = ValueNotifier(0.0);
@@ -173,6 +174,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   Timer? _resumeSaveDebounce;
   double? _pendingRestoreScrollOffset;
   bool _resumeStateReady = false;
+  bool _pendingFocusedLessonScroll = false;
+  int _focusedLessonScrollAttempts = 0;
 
   // ✅ AUDIO PLAYER VARIABLES
   final FlutterTts flutterTts = FlutterTts();
@@ -192,6 +195,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     super.initState();
     _recordReadingStreak();
     _focusedLessonHighlightText = widget.initialHighlightedText?.trim();
+    _pendingFocusedLessonScroll =
+        _focusedLessonHighlightText != null &&
+        _focusedLessonHighlightText!.isNotEmpty;
     _initTts();
     _loadLessonHighlights();
     _loadHighlightedDay();
@@ -478,6 +484,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     if (cleaned.isEmpty) return;
     setState(() {
       _focusedLessonHighlightText = cleaned;
+      _pendingFocusedLessonScroll = true;
+      _focusedLessonScrollAttempts = 0;
     });
   }
 
@@ -608,6 +616,26 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     return out.toString();
   }
 
+  String _replaceFirstOutsideHtmlTags(
+    String input,
+    RegExp matcher,
+    String Function(Match) replacementBuilder,
+  ) {
+    for (final match in matcher.allMatches(input)) {
+      final insideTag =
+          input.lastIndexOf('<', match.start) >
+          input.lastIndexOf('>', match.start);
+      if (insideTag) continue;
+
+      final out = StringBuffer();
+      out.write(input.substring(0, match.start));
+      out.write(replacementBuilder(match));
+      out.write(input.substring(match.end));
+      return out.toString();
+    }
+    return input;
+  }
+
   String _applyLessonHighlightsToHtml(String rawHtml, bool isDark) {
     if (_lessonHighlights.isEmpty || rawHtml.trim().isEmpty) return rawHtml;
 
@@ -618,81 +646,73 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     for (final h in highlights) {
       final target = h.trim();
       if (target.length < 3) continue;
-      final regex = RegExp(RegExp.escape(target), caseSensitive: false);
+      final regex = _lessonHighlightPattern(target);
       result = _replaceOutsideHtmlTags(result, regex, (match) {
         final matchedText = match.group(0) ?? target;
         final markStyle = AppHighlightTheme.lessonMarkStyle(
           isDark ? Brightness.dark : Brightness.light,
         );
-        return '<mark class="adult-lesson-highlight" style="$markStyle">$matchedText</mark>';
+        return '<span class="adult-lesson-highlight" style="$markStyle">$matchedText</span>';
       });
     }
     return result;
   }
 
-  Widget _buildFocusedLessonHighlightBanner(bool isDark) {
-    final text = _focusedLessonHighlightText?.trim();
-    if (text == null || text.isEmpty) {
-      return const SizedBox.shrink();
+  RegExp _lessonHighlightPattern(String rawSelection) {
+    final normalized = rawSelection.trim().replaceAll(RegExp(r'\s+'), ' ');
+    final words = normalized
+        .split(' ')
+        .map((part) => part.trim())
+        .where((part) => part.isNotEmpty)
+        .toList();
+    if (words.isEmpty) {
+      return RegExp(RegExp.escape(normalized), caseSensitive: false);
     }
 
-    final backgroundColor = isDark
-        ? const Color(0xFFFDE68A).withValues(alpha: 0.22)
-        : const Color(0xFFFFF3B0);
-    final borderColor = isDark
-        ? const Color(0xFFFDE68A).withValues(alpha: 0.55)
-        : const Color(0xFFE0B84A);
-    final foregroundColor = isDark ? Colors.white : const Color(0xFF5E4700);
+    final separator = r'(?:\s|&nbsp;|&#160;|<br\s*/?>)+';
+    final escaped = words.map(RegExp.escape).join(separator);
+    return RegExp(escaped, caseSensitive: false, dotAll: true);
+  }
 
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
-      decoration: BoxDecoration(
-        color: backgroundColor,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: borderColor),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.highlight_rounded, color: foregroundColor, size: 18),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Saved highlight',
-                  style: TextStyle(
-                    color: foregroundColor,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 12,
-                    letterSpacing: 0.3,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  text,
-                  style: TextStyle(
-                    color: foregroundColor,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          IconButton(
-            icon: Icon(Icons.close_rounded, color: foregroundColor, size: 18),
-            onPressed: () {
-              setState(() {
-                _focusedLessonHighlightText = null;
-              });
-            },
-          ),
-        ],
-      ),
-    );
+  String _injectFocusedLessonScrollTarget(String html) {
+    final text = _focusedLessonHighlightText?.trim();
+    if (text == null || text.length < 3 || html.trim().isEmpty) return html;
+
+    final regex = RegExp(RegExp.escape(text), caseSensitive: false);
+    return _replaceFirstOutsideHtmlTags(html, regex, (match) {
+      final matchedText = match.group(0) ?? text;
+      return '<lesson-scroll-target></lesson-scroll-target>$matchedText';
+    });
+  }
+
+  void _scheduleFocusedLessonHighlightScroll() {
+    if (!_pendingFocusedLessonScroll) return;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_pendingFocusedLessonScroll) return;
+
+      final context = _focusedLessonTargetKey.currentContext;
+      if (context == null) {
+        if (_focusedLessonScrollAttempts < 20) {
+          _focusedLessonScrollAttempts++;
+          Future<void>.delayed(
+            const Duration(milliseconds: 80),
+            _scheduleFocusedLessonHighlightScroll,
+          );
+        } else {
+          _pendingFocusedLessonScroll = false;
+        }
+        return;
+      }
+
+      Scrollable.ensureVisible(
+        context,
+        duration: const Duration(milliseconds: 420),
+        curve: Curves.easeInOut,
+        alignment: 0.18,
+      );
+      _pendingFocusedLessonScroll = false;
+    });
   }
 
   void _showHighlightDaySheet(
@@ -1986,7 +2006,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         content.isEmpty ? "<p>No content available.</p>" : content,
         dayKey: _lessonNoteDayKey(activeDay, activeIndex),
       );
+      final contentWithFocusTarget = _injectFocusedLessonScrollTarget(
+        _applyLessonHighlightsToHtml(contentWithNotes, isDark),
+      );
       _restorePendingScrollPosition();
+      _scheduleFocusedLessonHighlightScroll();
 
       return SingleChildScrollView(
         controller: _scrollController,
@@ -2048,10 +2072,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                               ),
                             ),
                           const SizedBox(height: 20),
-                          _buildFocusedLessonHighlightBanner(isDark),
                           // The actual lesson text rendered from HTML
                           HtmlWidget(
-                            contentWithNotes,
+                            contentWithFocusTarget,
                             textStyle: TextStyle(
                               fontSize: textSize,
                               height: 1.7,
@@ -2059,6 +2082,25 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                               color: htmlTextColor,
                             ),
                             customStylesBuilder: (element) {
+                              final className =
+                                  element.attributes['class'] ?? '';
+                              if (className.contains(
+                                'adult-lesson-highlight',
+                              )) {
+                                return isDark
+                                    ? {
+                                        'background-color': '#7DD3FC',
+                                        'color': '#082F49',
+                                        'border-radius': '3px',
+                                        'padding': '0 2px',
+                                      }
+                                    : {
+                                        'background-color': '#BAE6FD',
+                                        'color': '#06275C',
+                                        'border-radius': '3px',
+                                        'padding': '0 2px',
+                                      };
+                              }
                               if (element.localName == 'a') {
                                 return {
                                   'color': isDark ? '#64B5F6' : '#1A73E8',
@@ -2088,6 +2130,13 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                                 return _LessonReaderNoteBox(
                                   storageKey: storageKey,
                                   isDark: isDark,
+                                );
+                              }
+                              if (element.localName == 'lesson-scroll-target') {
+                                return SizedBox(
+                                  key: _focusedLessonTargetKey,
+                                  width: 1,
+                                  height: 1,
                                 );
                               }
                               return null;
@@ -2139,7 +2188,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     if (forcedContent != null) {
       _resetReadingProgressIfNeeded("forced|${widget.lessonIndex}");
       return contentBuilder(
-        _applyLessonHighlightsToHtml(forcedContent, isDark),
+        forcedContent,
         activeDay.date,
         additionalReading: activeDay.additionalReading,
       );
@@ -2162,7 +2211,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
             _getApiBookId,
           );
           return contentBuilder(
-            _applyLessonHighlightsToHtml(linkedFallback, isDark),
+            linkedFallback,
             activeDay.date,
             additionalReading: activeDay.additionalReading,
           );
@@ -2182,17 +2231,13 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
           rawContent,
           _getApiBookId,
         );
-        final String highlightedContent = _applyLessonHighlightsToHtml(
-          linkedContent,
-          isDark,
-        );
 
         _resetReadingProgressIfNeeded(
           "day|${widget.lessonIndex}|${displayData.date ?? activeDay.date}",
         );
-        // 3. Pass the processed 'linkedContent' into your existing UI builder
+        // 3. Pass the processed linked content into your existing UI builder
         return contentBuilder(
-          highlightedContent,
+          linkedContent,
           displayData.date ?? activeDay.date,
           additionalReading:
               displayData.additionalReading ?? activeDay.additionalReading,

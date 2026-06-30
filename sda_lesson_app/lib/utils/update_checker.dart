@@ -5,7 +5,7 @@ class UpdateChecker {
   static const String _versionKey = 'last_viewed_version';
 
   // ✅ IMPORTANT: Change this string whenever you release a big update
-  static const String _currentVersion = '2.0.5';
+  static const String _currentVersion = '2.0.6';
 
   static Future<void> checkAndShowUpdate(BuildContext context) async {
     final prefs = await SharedPreferences.getInstance();
@@ -31,7 +31,7 @@ class UpdateChecker {
             borderRadius: BorderRadius.circular(20),
           ),
           title: const Text(
-            "What's New in Version 2.0.5",
+            "What's New in Version 2.0.6",
             style: TextStyle(fontWeight: FontWeight.bold, color: Colors.teal),
           ),
           content: SingleChildScrollView(
@@ -41,7 +41,7 @@ class UpdateChecker {
                 _buildFeatureItem(
                   Icons.highlight_rounded,
                   "Adult Lesson Highlights",
-                  "Highlighted lesson text now uses a clearer accent color so saved highlights are easier to spot.",
+                  "Saved lesson highlights now jump to the highlighted passage inside the reader.",
                 ),
                 _buildFeatureItem(
                   Icons.picture_as_pdf_rounded,
@@ -52,6 +52,11 @@ class UpdateChecker {
                   Icons.cloud_done_rounded,
                   "Resume Behavior",
                   "The app now returns to Home after a recent-apps clear, while preserving your journey during normal app switching.",
+                ),
+                _buildFeatureItem(
+                  Icons.sync_rounded,
+                  "Cross-Device Sync",
+                  "Login now waits for the cloud restore so highlights and reading progress arrive before you continue.",
                 ),
                 _buildFeatureItem(
                   Icons.update_rounded,

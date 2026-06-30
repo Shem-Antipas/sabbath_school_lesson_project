@@ -37,6 +37,7 @@ import 'alive_in_jesus_reader_screen.dart';
 import 'mission_quarterly_library_screen.dart';
 import 'downloads_screen.dart';
 import '../utils/egw_cover_resolver.dart';
+import '../utils/special_quarterly_selector.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/reading_streak_card.dart';
@@ -155,6 +156,48 @@ final _dashboardActiveAdultQuarterlyProvider =
           (standardAdultQuarterlies.isNotEmpty
               ? standardAdultQuarterlies.first
               : null);
+    });
+
+final _dashboardActiveSpecialQuarterlyProvider = FutureProvider.autoDispose
+    .family<Quarterly?, String>((ref, kind) async {
+      final quarterlies = await ref.watch(quarterlyListProvider.future);
+      List<Quarterly> youthQuarterlies = const <Quarterly>[];
+      try {
+        youthQuarterlies = await ref.watch(
+          aliveInJesusResourcesProvider.future,
+        );
+      } catch (e) {
+        debugPrint('Dashboard special hero youth feed skipped: $e');
+      }
+      final combinedQuarterlies = <Quarterly>[
+        ...quarterlies,
+        ...youthQuarterlies,
+      ];
+      final candidates = combinedQuarterlies
+          .where((quarterly) => specialQuarterlyMatches(quarterly, kind))
+          .toList();
+      if (candidates.isEmpty) return null;
+
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final dateFormat = DateFormat('dd/MM/yyyy');
+
+      for (final quarterly in candidates) {
+        try {
+          final lessons = await ref
+              .watch(lessonListProvider(quarterly.id).future)
+              .timeout(const Duration(seconds: 8));
+          if (_dashboardFindLessonForDate(lessons, today, dateFormat) != null) {
+            return quarterly;
+          }
+        } catch (e) {
+          debugPrint(
+            'Dashboard special hero skipped quarterly ${quarterly.id}: $e',
+          );
+        }
+      }
+
+      return selectBestSpecialQuarterly(candidates, kind) ?? candidates.first;
     });
 
 bool _dashboardIsStandardAdultQuarterly(Quarterly quarterly) {
@@ -747,6 +790,15 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final activeAdultQuarterly = ref
         .watch(_dashboardActiveAdultQuarterlyProvider)
         .valueOrNull;
+    final activeInverseQuarterly = ref
+        .watch(_dashboardActiveSpecialQuarterlyProvider('inverse'))
+        .valueOrNull;
+    final cornerstoneQuarterly = ref
+        .watch(_dashboardActiveSpecialQuarterlyProvider('cornerstone'))
+        .valueOrNull;
+    final realtimeQuarterly = ref
+        .watch(_dashboardActiveSpecialQuarterlyProvider('realtime'))
+        .valueOrNull;
     final audioState = ref.watch(audioProvider);
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
@@ -792,6 +844,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       asyncQuarterlies,
                       aliveInJesusAsync,
                       activeAdultQuarterly,
+                      activeInverseQuarterly: activeInverseQuarterly,
+                      cornerstoneQuarterly: cornerstoneQuarterly,
+                      realtimeQuarterly: realtimeQuarterly,
                     ),
                     const SizedBox(height: 18),
                     Row(
@@ -976,8 +1031,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     BuildContext context,
     AsyncValue<List<Quarterly>> adultAsync,
     AsyncValue<List<Quarterly>> youthAsync,
-    Quarterly? activeAdultQuarterly,
-  ) {
+    Quarterly? activeAdultQuarterly, {
+    Quarterly? activeInverseQuarterly,
+    Quarterly? cornerstoneQuarterly,
+    Quarterly? realtimeQuarterly,
+  }) {
     final adultItems = adultAsync.valueOrNull ?? const <Quarterly>[];
     final youthItems = youthAsync.valueOrNull ?? const <Quarterly>[];
     final isRefreshingCachedData =
@@ -994,6 +1052,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         adultItems,
         youthItems,
         activeAdultQuarterly: activeAdultQuarterly,
+        activeInverseQuarterly: activeInverseQuarterly,
+        cornerstoneQuarterly: cornerstoneQuarterly,
+        realtimeQuarterly: realtimeQuarterly,
       );
     }
 
@@ -1006,6 +1067,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       adultItems,
       youthItems,
       activeAdultQuarterly: activeAdultQuarterly,
+      activeInverseQuarterly: activeInverseQuarterly,
+      cornerstoneQuarterly: cornerstoneQuarterly,
+      realtimeQuarterly: realtimeQuarterly,
       offlineFallback: adultItems.isEmpty && youthItems.isEmpty,
     );
   }
@@ -1115,6 +1179,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     List<dynamic> adultQuarterlies,
     List<dynamic> youthQuarterlies, {
     Quarterly? activeAdultQuarterly,
+    Quarterly? activeInverseQuarterly,
+    Quarterly? cornerstoneQuarterly,
+    Quarterly? realtimeQuarterly,
     bool offlineFallback = false,
   }) {
     final features = _heroStudyFeatures(
@@ -1122,6 +1189,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       adultQuarterlies,
       youthQuarterlies,
       activeAdultQuarterly: activeAdultQuarterly,
+      activeInverseQuarterly: activeInverseQuarterly,
+      cornerstoneQuarterly: cornerstoneQuarterly,
+      realtimeQuarterly: realtimeQuarterly,
     );
     _syncHeroAutoSlide(offlineFallback ? 0 : features.length);
     return TweenAnimationBuilder<double>(
@@ -1162,6 +1232,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     List<dynamic> adultQuarterlies,
     List<dynamic> youthQuarterlies, {
     Quarterly? activeAdultQuarterly,
+    Quarterly? activeInverseQuarterly,
+    Quarterly? cornerstoneQuarterly,
+    Quarterly? realtimeQuarterly,
   }) {
     final adult =
         activeAdultQuarterly ?? _findStandardAdultQuarterly(adultQuarterlies);
@@ -1169,20 +1242,30 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       ...adultQuarterlies,
       ...youthQuarterlies,
     ];
-    final inverse = _findQuarterly(adultQuarterlies, const [
-      'inverse',
-      'invers',
-      'young adult',
-    ]);
-    final cornerstone = _findQuarterly(combinedQuarterlies, const [
-      'cornerstone',
-      'cornerstone connections',
-    ]);
-    final realtime = _findQuarterly(combinedQuarterlies, const [
-      'real time',
-      'real-time',
-      'realtime',
-    ]);
+    final adultCandidates = adultQuarterlies
+        .whereType<Quarterly>()
+        .where((quarterly) => specialQuarterlyMatches(quarterly, 'inverse'))
+        .toList();
+    final combinedCandidates = combinedQuarterlies
+        .whereType<Quarterly>()
+        .where((quarterly) => specialQuarterlyMatches(quarterly, 'cornerstone'))
+        .toList();
+    final realtimeCandidates = combinedQuarterlies
+        .whereType<Quarterly>()
+        .where((quarterly) => specialQuarterlyMatches(quarterly, 'realtime'))
+        .toList();
+    final inverse =
+        activeInverseQuarterly ??
+        selectBestSpecialQuarterly(adultCandidates, 'inverse') ??
+        (adultCandidates.isNotEmpty ? adultCandidates.first : null);
+    final cornerstone =
+        cornerstoneQuarterly ??
+        selectBestSpecialQuarterly(combinedCandidates, 'cornerstone') ??
+        (combinedCandidates.isNotEmpty ? combinedCandidates.first : null);
+    final realtime =
+        realtimeQuarterly ??
+        selectBestSpecialQuarterly(realtimeCandidates, 'realtime') ??
+        (realtimeCandidates.isNotEmpty ? realtimeCandidates.first : null);
     final progress = _currentLessonWeekProgress();
 
     return [
@@ -1343,43 +1426,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         ),
       ),
     );
-  }
-
-  dynamic _findQuarterly(List<dynamic> quarterlies, List<String> keywords) {
-    dynamic bestMatch;
-    var bestScore = 0;
-
-    for (final quarterly in quarterlies) {
-      final title = _quarterlyTitle(quarterly, '').toLowerCase();
-      final description = _quarterlyDescription(quarterly).toLowerCase();
-      final id = _quarterlyId(quarterly).toLowerCase();
-      final group = _quarterlyGroup(quarterly).toLowerCase();
-
-      var score = 0;
-      for (final keyword in keywords.map((k) => k.toLowerCase())) {
-        if (title.contains(keyword)) score += 12;
-        if (id.contains(keyword)) score += 8;
-        if (group.contains(keyword)) score += 4;
-        if (description.contains(keyword)) score += 2;
-      }
-
-      // Short ids such as "rtf" are useful, but they must not beat a clear
-      // title match for another youth resource.
-      if (keywords.contains('real time') || keywords.contains('realtime')) {
-        if (RegExp(r'(^|[-_/])rtf?($|[-_/])').hasMatch(id)) score += 10;
-      }
-      if (keywords.contains('cornerstone')) {
-        if (RegExp(r'(^|[-_/])c[qc]?($|[-_/])').hasMatch(id)) score += 10;
-      }
-      if (score > 0) score += _quarterCurrencyScore(id);
-
-      if (score > bestScore) {
-        bestScore = score;
-        bestMatch = quarterly;
-      }
-    }
-
-    return bestScore > 0 ? bestMatch : null;
   }
 
   dynamic _findStandardAdultQuarterly(List<dynamic> quarterlies) {

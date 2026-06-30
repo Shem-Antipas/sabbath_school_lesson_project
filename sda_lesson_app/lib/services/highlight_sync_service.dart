@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../providers/app_refresh_providers.dart';
 import 'sync_service.dart';
 
 class HighlightSyncService {
@@ -22,10 +23,11 @@ class HighlightSyncService {
       final cloudValue = utf8.decode(data);
       if (cloudValue.trim().isEmpty) return;
       final localValue = prefs.getString(localKey);
-      await prefs.setString(
-        localKey,
-        _mergeJsonArrayStrings(localValue, cloudValue),
-      );
+      final merged = _mergeJsonArrayStrings(localValue, cloudValue);
+      if (merged != localValue) {
+        await prefs.setString(localKey, merged);
+        ReadingActivityBus.notifyChanged();
+      }
     } catch (_) {
       // Best-effort background refresh only.
     }
@@ -47,10 +49,11 @@ class HighlightSyncService {
       final cloudList = decoded.map((e) => e.toString()).toList();
       if (cloudList.isEmpty) return;
       final localList = prefs.getStringList(localKey) ?? const <String>[];
-      await prefs.setStringList(
-        localKey,
-        _mergeStringLists(localList, cloudList),
-      );
+      final merged = _mergeStringLists(localList, cloudList);
+      if (jsonEncode(localList) != jsonEncode(merged)) {
+        await prefs.setStringList(localKey, merged);
+        ReadingActivityBus.notifyChanged();
+      }
     } catch (_) {
       // Best-effort background refresh only.
     }

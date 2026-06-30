@@ -12,6 +12,7 @@ import '../models/lesson.dart';
 import '../models/quarterly.dart';
 import '../providers/data_providers.dart';
 import '../utils/egw_cover_resolver.dart';
+import '../utils/special_quarterly_selector.dart';
 import 'alive_in_jesus_reader_screen.dart';
 import 'alive_in_jesus_screen.dart';
 import 'bible_screen.dart';
@@ -225,6 +226,48 @@ final _activeAdultQuarterlyProvider = FutureProvider.autoDispose<Quarterly?>((
           : null);
 });
 
+final _activeSpecialQuarterlyProvider = FutureProvider.autoDispose
+    .family<Quarterly?, String>((ref, kind) async {
+      final quarterlies = await ref.watch(quarterlyListProvider.future);
+      List<Quarterly> youthQuarterlies = const <Quarterly>[];
+      try {
+        youthQuarterlies = await ref.watch(
+          aliveInJesusResourcesProvider.future,
+        );
+      } catch (e) {
+        debugPrint('Study special hero youth feed skipped: $e');
+      }
+      final combinedQuarterlies = <Quarterly>[
+        ...quarterlies,
+        ...youthQuarterlies,
+      ];
+      final candidates = combinedQuarterlies
+          .where((quarterly) => specialQuarterlyMatches(quarterly, kind))
+          .toList();
+      if (candidates.isEmpty) return null;
+
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final dateFormat = DateFormat('dd/MM/yyyy');
+
+      for (final quarterly in candidates) {
+        try {
+          final lessons = await ref
+              .watch(lessonListProvider(quarterly.id).future)
+              .timeout(const Duration(seconds: 8));
+          if (_findLessonForDate(lessons, today, dateFormat) != null) {
+            return quarterly;
+          }
+        } catch (e) {
+          debugPrint(
+            'Study special hero skipped quarterly ${quarterly.id}: $e',
+          );
+        }
+      }
+
+      return selectBestSpecialQuarterly(candidates, kind) ?? candidates.first;
+    });
+
 List<dynamic> _decodeCachedList(dynamic raw) {
   if (raw is List) return raw;
   if (raw is String && raw.trim().isNotEmpty) {
@@ -302,43 +345,6 @@ class StudyScreen extends ConsumerStatefulWidget {
 
 class _StudyScreenState extends ConsumerState<StudyScreen> {
   bool _openingYouthLesson = false;
-
-  static Quarterly? _findQuarterly(
-    List<Quarterly> quarterlies,
-    List<String> keywords,
-  ) {
-    Quarterly? bestMatch;
-    var bestScore = 0;
-
-    for (final quarterly in quarterlies) {
-      final title = quarterly.title.toLowerCase();
-      final description = quarterly.description.toLowerCase();
-      final group = quarterly.group.toLowerCase();
-      final id = quarterly.id.toLowerCase();
-
-      var score = 0;
-      for (final keyword in keywords.map((k) => k.toLowerCase())) {
-        if (title.contains(keyword)) score += 12;
-        if (id.contains(keyword)) score += 8;
-        if (group.contains(keyword)) score += 4;
-        if (description.contains(keyword)) score += 2;
-      }
-
-      if (keywords.contains('real time') || keywords.contains('realtime')) {
-        if (RegExp(r'(^|[-_/])rtf?($|[-_/])').hasMatch(id)) score += 10;
-      }
-      if (keywords.contains('cornerstone')) {
-        if (RegExp(r'(^|[-_/])c[qc]?($|[-_/])').hasMatch(id)) score += 10;
-      }
-
-      if (score > bestScore) {
-        bestScore = score;
-        bestMatch = quarterly;
-      }
-    }
-
-    return bestScore > 0 ? bestMatch : null;
-  }
 
   static String _quarterlySubtitle(Quarterly? quarterly, String fallback) {
     final value = quarterly?.description.trim() ?? '';
@@ -499,20 +505,30 @@ class _StudyScreenState extends ConsumerState<StudyScreen> {
       ...adultQuarterlies,
       ...youthQuarterlies,
     ];
-    final activeInverse = _findQuarterly(adultQuarterlies, const [
-      'inverse',
-      'young adult',
-      'invers',
-    ]);
-    final cornerstone = _findQuarterly(combinedQuarterlies, const [
-      'cornerstone',
-      'cornerstone connections',
-    ]);
-    final realtime = _findQuarterly(combinedQuarterlies, const [
-      'real time',
-      'real-time',
-      'realtime',
-    ]);
+    final adultSpecialCandidates = adultQuarterlies
+        .whereType<Quarterly>()
+        .toList();
+    final combinedSpecialCandidates = combinedQuarterlies
+        .whereType<Quarterly>()
+        .toList();
+    final activeInverse =
+        ref.watch(_activeSpecialQuarterlyProvider('inverse')).valueOrNull ??
+        selectBestSpecialQuarterly(adultSpecialCandidates, 'inverse') ??
+        (adultSpecialCandidates.isNotEmpty
+            ? adultSpecialCandidates.first
+            : null);
+    final cornerstone =
+        ref.watch(_activeSpecialQuarterlyProvider('cornerstone')).valueOrNull ??
+        selectBestSpecialQuarterly(combinedSpecialCandidates, 'cornerstone') ??
+        (combinedSpecialCandidates.isNotEmpty
+            ? combinedSpecialCandidates.first
+            : null);
+    final realtime =
+        ref.watch(_activeSpecialQuarterlyProvider('realtime')).valueOrNull ??
+        selectBestSpecialQuarterly(combinedSpecialCandidates, 'realtime') ??
+        (combinedSpecialCandidates.isNotEmpty
+            ? combinedSpecialCandidates.first
+            : null);
     final weekProgress = _currentLessonWeekProgress();
     final activeAdultDestination = _quarterlyLessonDestination(
       activeAdult,

@@ -68,7 +68,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   Future<void> _finishGoogleSuccess({
     String message = 'Signed in with Google successfully.',
   }) async {
-    unawaited(SyncService.restoreOnLogin());
+    await SyncService.restoreOnLogin();
     if (!mounted) return;
     showModernSnack(context, message, type: ModernFeedbackType.success);
     Navigator.of(context).pop(true);

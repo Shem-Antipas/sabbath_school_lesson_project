@@ -77,7 +77,7 @@ class SyncService {
         _restoreLessonNotes(user.uid),
         _restoreHymnFavorites(user.uid),
       ]).timeout(_cloudOperationTimeout);
-      unawaited(syncNow());
+      await syncNow();
     } on TimeoutException {
       debugPrint('[SyncService] Restore timed out; using local data.');
     } catch (e) {
@@ -245,11 +245,15 @@ class SyncService {
   }
 
   static Future<void> _restoreHighlights(String uid) async {
-    await _restorePreferenceSnapshot(
+    final didRestore = await _restorePreferenceSnapshot(
       storagePath: 'users/$uid/highlights/data.json',
       prefixes: _highlightPreferencePrefixes,
       label: 'Highlight',
     );
+
+    if (didRestore) {
+      ReadingActivityBus.notifyChanged();
+    }
   }
 
   static Future<void> _pushReadingProgress(String uid) async {
