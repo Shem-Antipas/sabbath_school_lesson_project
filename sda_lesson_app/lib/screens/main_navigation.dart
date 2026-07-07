@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/hymnal_provider.dart';
-import '../services/app_resume_state_service.dart';
 import 'dashboard_screen.dart';
 import 'reader_screen.dart';
 import 'bible_reader_screen.dart';
@@ -53,14 +52,6 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
     _openInitialBibleIfNeeded();
   }
 
-  Future<void> _persistCurrentIndex() async {
-    try {
-      await AppResumeStateService.saveMainTab(_currentIndex);
-    } catch (_) {
-      // Navigation state is a convenience cache; failure should not block UI.
-    }
-  }
-
   void _openInitialLessonIfNeeded() {
     final lessonIndex = widget.initialLessonIndex;
     if (_initialLessonOpened || lessonIndex == null || lessonIndex.isEmpty) {
@@ -70,7 +61,6 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       setState(() => _currentIndex = 1);
-      _persistCurrentIndex();
       Future<void>.delayed(const Duration(milliseconds: 50), () {
         if (!mounted) return;
         final nav = _navigatorKeys[1].currentState;
@@ -103,7 +93,6 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       setState(() => _currentIndex = 1);
-      _persistCurrentIndex();
       Future<void>.delayed(const Duration(milliseconds: 50), () {
         if (!mounted) return;
         final nav = _navigatorKeys[1].currentState;
@@ -164,7 +153,6 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
                   );
                 } else {
                   setState(() => _currentIndex = index);
-                  _persistCurrentIndex();
                 }
               },
               destinations: const [

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
 import '../providers/data_providers.dart';
 import '../services/analytics_service.dart';
@@ -25,6 +26,10 @@ class LessonListScreen extends ConsumerStatefulWidget {
 
 class _LessonListScreenState extends ConsumerState<LessonListScreen> {
   final Set<String> _downloadingLessonIds = <String>{};
+  bool _isDownloadingAll = false;
+  double _downloadAllProgress = 0;
+  int _downloadAllTotal = 0;
+  int _downloadAllCompleted = 0;
 
   String _normalizedQuarterlyId() {
     return widget.quarterlyId.contains('/')
@@ -51,6 +56,79 @@ class _LessonListScreenState extends ConsumerState<LessonListScreen> {
         qid.contains('-pp') ||
         title.contains('powerpoint') ||
         title.contains('junior');
+  }
+
+  String? _formatDateRange(dynamic lesson) {
+    if (lesson.startDate == null || lesson.startDate.isEmpty) {
+      return null;
+    }
+
+    try {
+      final startDate = _parseDate(lesson.startDate);
+      if (startDate == null) return null;
+
+      DateTime? endDate;
+      if (lesson.endDate != null && lesson.endDate.isNotEmpty) {
+        endDate = _parseDate(lesson.endDate);
+      }
+
+      // If no end date, assume 7-day lesson (Sabbath to Sabbath)
+      endDate ??= startDate.add(const Duration(days: 6));
+
+      // Format: "Jan 1 - 7, 2026" if same month, or "Jan 1 - Feb 7, 2026" if different
+      final dateFormat = DateFormat('MMM d');
+      final yearFormat = DateFormat('yyyy');
+
+      final startFormatted = dateFormat.format(startDate);
+      final startYear = yearFormat.format(startDate);
+      final endFormatted = dateFormat.format(endDate);
+      final endYear = yearFormat.format(endDate);
+
+      if (startDate.month == endDate.month && startDate.year == endDate.year) {
+        // Same month: "Jan 1 - 7, 2026"
+        final endDay = endDate.day;
+        return '$startFormatted - $endDay, $startYear';
+      } else {
+        // Different months: "Jan 1 - Feb 7, 2026"
+        return '$startFormatted - $endFormatted, $endYear';
+      }
+    } catch (_) {
+      return null;
+    }
+  }
+
+  DateTime? _parseDate(String rawDate) {
+    if (rawDate.isEmpty) return null;
+
+    final cleaned = rawDate.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (cleaned.isEmpty) return null;
+
+    // Try ISO format first
+    final isoParsed = DateTime.tryParse(cleaned);
+    if (isoParsed != null) return isoParsed;
+
+    // Try common date formats
+    const patterns = <String>[
+      'dd/MM/yyyy',
+      'd/MM/yyyy',
+      'dd/M/yyyy',
+      'd/M/yyyy',
+      'yyyy-MM-dd',
+      'MMMM d, yyyy',
+      'MMM d, yyyy',
+      'd MMMM yyyy',
+      'd MMM yyyy',
+    ];
+
+    for (final pattern in patterns) {
+      try {
+        return DateFormat(pattern).parseStrict(cleaned);
+      } catch (_) {
+        continue;
+      }
+    }
+
+    return null;
   }
 
   String _lessonIndexForDay(dynamic lesson, int index, int day) {
@@ -108,6 +186,12 @@ class _LessonListScreenState extends ConsumerState<LessonListScreen> {
       ),
     );
 
+    // ✅ Prefetch parent lesson structure (list of days)
+    final parentIndex = _lessonIndexForDay(lesson, index, 1).split('/').sublist(0, 3).join('/');
+    try {
+      await ref.read(lessonContentProvider(parentIndex).future);
+    } catch (_) {}
+
     final int totalItems = _isPdfStyleQuarterly() ? 1 : 7;
     int successCount = 0;
     for (int day = 1; day <= totalItems; day++) {
@@ -132,6 +216,57 @@ class _LessonListScreenState extends ConsumerState<LessonListScreen> {
           successCount == totalItems
               ? 'Saved full week for offline reading.'
               : 'Saved $successCount of $totalItems items for offline reading.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _downloadAllLessons(List<dynamic> lessons) async {
+    if (_isDownloadingAll) return;
+
+    setState(() {
+      _isDownloadingAll = true;
+      _downloadAllTotal = lessons.length;
+      _downloadAllCompleted = 0;
+      _downloadAllProgress = 0;
+    });
+
+    if (!mounted) return;
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => _DownloadAllProgressDialog(
+        stream: Stream.periodic(
+          const Duration(milliseconds: 200),
+          (_) => _downloadAllProgress,
+        ),
+        onCancel: () {},
+      ),
+    );
+
+    for (int i = 0; i < lessons.length; i++) {
+      if (!_isDownloadingAll) break;
+      await _downloadLessonWeek(lessons[i], i);
+      if (!mounted) {
+        _isDownloadingAll = false;
+        return;
+      }
+      setState(() {
+        _downloadAllCompleted = i + 1;
+        _downloadAllProgress = (i + 1) / lessons.length;
+      });
+    }
+
+    if (!mounted) return;
+    setState(() => _isDownloadingAll = false);
+    Navigator.of(context).pop();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: Colors.green,
+        content: Text(
+          _downloadAllCompleted == lessons.length
+              ? 'All ${lessons.length} lessons downloaded for offline reading.'
+              : 'Downloaded $_downloadAllCompleted of ${lessons.length} lessons.',
         ),
       ),
     );
@@ -198,6 +333,24 @@ class _LessonListScreenState extends ConsumerState<LessonListScreen> {
       appBar: buildStandardAppBar(
         context: context,
         title: Text(widget.quarterlyTitle),
+        actions: [
+          if (asyncLessons is AsyncData && asyncLessons.hasValue)
+            IconButton(
+              icon: _isDownloadingAll
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.download_rounded),
+              tooltip: 'Download All Lessons',
+              onPressed: _isDownloadingAll
+                  ? null
+                  : () => _downloadAllLessons(
+                        asyncLessons.value ?? [],
+                      ),
+            ),
+        ],
       ),
       body: Center(
         child: Container(
@@ -353,6 +506,21 @@ class _LessonListScreenState extends ConsumerState<LessonListScreen> {
                           height: 1.2,
                         ),
                       ),
+                      if (_formatDateRange(lesson) case String dateRange) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          dateRange,
+                          textAlign: TextAlign.center,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                            height: 1.2,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -360,6 +528,41 @@ class _LessonListScreenState extends ConsumerState<LessonListScreen> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _DownloadAllProgressDialog extends StatelessWidget {
+  final Stream<double> stream;
+  final VoidCallback onCancel;
+
+  const _DownloadAllProgressDialog({
+    required this.stream,
+    required this.onCancel,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AlertDialog(
+      title: const Text('Downloading All Lessons'),
+      content: StreamBuilder<double>(
+        stream: stream,
+        builder: (context, snapshot) {
+          final progress = snapshot.data ?? 0;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              LinearProgressIndicator(value: progress > 0 ? progress : null),
+              const SizedBox(height: 16),
+              Text(
+                '${(progress * 100).toInt()}% complete',
+                style: TextStyle(color: theme.colorScheme.onSurface),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

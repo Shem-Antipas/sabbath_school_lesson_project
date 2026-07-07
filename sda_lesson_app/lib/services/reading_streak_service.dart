@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 
 import '../providers/app_refresh_providers.dart';
 import 'sync_service.dart';
+import 'streak_achievements_service.dart';
 
 class ReadingStreakDay {
   final DateTime date;
@@ -174,7 +175,23 @@ class ReadingStreakService {
     await box.put(_lastReadAtKey, readAt.toIso8601String());
     await box.put(_lastSourceKey, source);
     _queueCloudSync();
-    return getSnapshot(now: now);
+    final snapshot = await getSnapshot(now: now);
+    unawaited(_checkAchievements(snapshot, source: source));
+    return snapshot;
+  }
+
+  static Future<void> _checkAchievements(
+    ReadingStreakSnapshot snapshot, {
+    String? source,
+  }) async {
+    final newlyUnlocked = await StreakAchievementService.checkAndUnlock(
+      snapshot: snapshot,
+      firstReadSource: source,
+    );
+    if (newlyUnlocked.isNotEmpty) {
+      ReadingActivityBus.notifyAchievements(newlyUnlocked);
+      unawaited(SyncService.syncAchievementsNow());
+    }
   }
 
   static void _queueCloudSync() {
@@ -318,15 +335,16 @@ class ReadingStreakService {
     if (index == -1) {
       entries.add(nextEntry);
     } else {
-      entries[index] = nextEntry;
+      entries.removeAt(index);
+      entries.add(nextEntry);
     }
 
     final keptDateKeys = _trimDates(
       entries.map((entry) => entry.dateKey).toSet(),
     ).toSet();
-    final normalized =
-        entries.where((entry) => keptDateKeys.contains(entry.dateKey)).toList()
-          ..sort((a, b) => a.lastReadAt.compareTo(b.lastReadAt));
+    final normalized = entries
+        .where((entry) => keptDateKeys.contains(entry.dateKey))
+        .toList();
     await box.put(
       _entriesKey,
       normalized.map((entry) => entry.toJson()).toList(),

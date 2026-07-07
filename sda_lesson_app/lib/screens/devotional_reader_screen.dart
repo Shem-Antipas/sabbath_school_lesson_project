@@ -23,6 +23,7 @@ import '../widgets/app_ui.dart';
 import '../widgets/connection_error_card.dart';
 import 'egw_book_detail_screen.dart';
 import 'reader_screen.dart' show BibleVerseSheet;
+import '../services/app_share_info.dart';
 
 // --- MODEL FOR HIGHLIGHTS ---
 class DevotionalHighlight {
@@ -2056,8 +2057,8 @@ class _DevotionalReaderScreenState
     List<String> cleanParas = _reflowText(reading.content);
     String formattedContent = cleanParas.join("\n\n");
     final String textToShare =
-        "*${reading.title}*\n${widget.monthName} ${reading.day} | $bookTitle\n\n\"${reading.verse}\"\n- ${reading.verseRef}\n\n$formattedContent\n\n_Sent from Advent Study Hub_";
-    Share.share(textToShare);
+        "*${reading.title}*\n${widget.monthName} ${reading.day} | $bookTitle\n\n\"${reading.verse}\"\n- ${reading.verseRef}\n\n$formattedContent";
+    Share.share(AppShareInfo.withDownloadLink(textToShare));
   }
 }
 

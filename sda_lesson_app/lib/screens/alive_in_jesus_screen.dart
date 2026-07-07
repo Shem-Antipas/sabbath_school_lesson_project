@@ -46,6 +46,101 @@ bool _useAliveDetailFlow(String idRaw, String titleRaw) {
       title.contains('baby');
 }
 
+String _aijQuarterlyKey(Quarterly item) {
+  final lang = _languageFromQuarterlyId(item.id);
+  final slug = _slugFromQuarterlyId(item.id).toLowerCase();
+  final match = RegExp(r'^(\d{4}-\d{2})-([a-z0-9-]+)$').firstMatch(slug);
+  if (match == null) return '$lang|${item.id.toLowerCase()}';
+
+  final quarter = match.group(1)!;
+  final suffix = match.group(2)!;
+  final family = _aijFamilyKey(item, suffix);
+  if (family == null) return '$lang|${item.id.toLowerCase()}';
+
+  final role = _aijRoleKey(item, suffix);
+  return '$lang|$quarter|$family|$role';
+}
+
+String? _aijFamilyKey(Quarterly item, String suffix) {
+  final id = _slugFromQuarterlyId(item.id).toLowerCase();
+  final title = item.title.toLowerCase();
+  final group = item.group.toLowerCase();
+
+  if (group.contains('babies') ||
+      id.contains('aijbb') ||
+      id.endsWith('-bb') ||
+      title.contains('babies') ||
+      title.contains('baby')) {
+    return 'bb';
+  }
+  if (group.contains('beginner') ||
+      id.contains('aijbg') ||
+      id.endsWith('-bg') ||
+      title.contains('beginner')) {
+    return 'bg';
+  }
+  if (group.contains('kindergarten') ||
+      id.contains('aijkd') ||
+      id.endsWith('-kd') ||
+      title.contains('kindergarten')) {
+    return 'kd';
+  }
+  if (group.contains('primary') ||
+      id.contains('aijpr') ||
+      id.endsWith('-pr') ||
+      title.contains('primary')) {
+    return 'pr';
+  }
+  if (group.contains('junior-powerpoints') ||
+      id.contains('powerpoints') ||
+      id.contains('-pp') ||
+      id.contains('-jr') ||
+      title.contains('powerpoints') ||
+      title.contains('junior')) {
+    return 'pp';
+  }
+  if (group.contains('cornerstone') ||
+      id.contains('cornerstone') ||
+      id.contains('-cc') ||
+      title.contains('cornerstone')) {
+    return 'cc';
+  }
+  if (group.contains('real-time') ||
+      id.contains('rtf') ||
+      id.contains('-rt') ||
+      title.contains('real time faith') ||
+      title.contains('colliding kingdoms')) {
+    return 'rt';
+  }
+  if (group.contains('inverse') ||
+      id.contains('cq') ||
+      title.contains('inverse') ||
+      title.contains('collegiate')) {
+    return 'cq';
+  }
+
+  if (suffix.contains('pr')) return 'pr';
+  if (suffix.contains('kd')) return 'kd';
+  if (suffix.contains('bg')) return 'bg';
+  if (suffix.contains('bb')) return 'bb';
+  return null;
+}
+
+String _aijRoleKey(Quarterly item, String suffix) {
+  final title = item.title.toLowerCase();
+  if (suffix.contains('tg') || title.contains('teacher guide')) {
+    return 'teacher';
+  }
+  if (title.contains('student')) return 'student';
+  if (suffix.contains('pr') ||
+      suffix.contains('kd') ||
+      suffix.contains('bg') ||
+      suffix.contains('bb')) {
+    return 'student';
+  }
+  return 'resource';
+}
+
 class AliveInJesusScreen extends ConsumerStatefulWidget {
   const AliveInJesusScreen({super.key});
 
@@ -272,9 +367,11 @@ class _AliveInJesusScreenState extends ConsumerState<AliveInJesusScreen> {
     List<Quarterly> base,
     List<Quarterly> extra,
   ) {
-    final map = <String, Quarterly>{for (final item in base) item.id: item};
+    final map = <String, Quarterly>{
+      for (final item in base) _aijQuarterlyKey(item): item,
+    };
     for (final item in extra) {
-      map[item.id] = item;
+      map[_aijQuarterlyKey(item)] = item;
     }
     return map.values.toList();
   }
@@ -388,18 +485,18 @@ class _AliveInJesusScreenState extends ConsumerState<AliveInJesusScreen> {
     }
 
     for (final guaranteed in _guaranteedAliveInJesusEntries()) {
-      final id = guaranteed.id.toLowerCase();
-      if (_isKindergartenAijId(id)) {
+      final key = _aijQuarterlyKey(guaranteed);
+      if (_isKindergartenAijId(guaranteed.id)) {
         final target = groups['Kindergarten']!;
-        final exists = target.any((item) => item.id.toLowerCase() == id);
+        final exists = target.any((item) => _aijQuarterlyKey(item) == key);
         if (!exists) target.add(guaranteed);
-      } else if (_isPrimaryAijId(id)) {
+      } else if (_isPrimaryAijId(guaranteed.id)) {
         final target = groups['Primary']!;
-        final exists = target.any((item) => item.id.toLowerCase() == id);
+        final exists = target.any((item) => _aijQuarterlyKey(item) == key);
         if (!exists) target.add(guaranteed);
-      } else if (_isBeginnerAijId(id)) {
+      } else if (_isBeginnerAijId(guaranteed.id)) {
         final target = groups['Beginner']!;
-        final exists = target.any((item) => item.id.toLowerCase() == id);
+        final exists = target.any((item) => _aijQuarterlyKey(item) == key);
         if (!exists) target.add(guaranteed);
       }
     }
@@ -548,7 +645,7 @@ class _AliveInJesusScreenState extends ConsumerState<AliveInJesusScreen> {
   List<Quarterly> _dedupeById(List<Quarterly> items) {
     final map = <String, Quarterly>{};
     for (final item in items) {
-      map[item.id] = item;
+      map[_aijQuarterlyKey(item)] = item;
     }
     return map.values.toList();
   }

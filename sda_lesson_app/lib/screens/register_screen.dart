@@ -22,6 +22,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   static const Duration _authOperationTimeout = Duration(seconds: 25);
+  static bool _googleSignInInitialized = false;
 
   bool _isPasswordVisible = false;
   bool _isLoading = false;
@@ -74,24 +75,29 @@ class _RegisterScreenState extends State<RegisterScreen> {
     Navigator.of(context).pop(true);
   }
 
+  Future<void> _ensureGoogleSignInInitialized() async {
+    if (!_googleSignInInitialized) {
+      await GoogleSignIn.instance.initialize();
+      _googleSignInInitialized = true;
+    }
+  }
+
   Future<void> _signInWithGoogle() async {
     setState(() => _isLoading = true);
 
     try {
-      final GoogleSignInAccount? googleUser = await GoogleSignIn()
-          .signIn()
+      await _ensureGoogleSignInInitialized();
+      final GoogleSignInAccount googleUser = await GoogleSignIn.instance
+          .authenticate()
           .timeout(_authOperationTimeout);
-      if (googleUser == null) {
-        setState(() => _isLoading = false);
-        return;
-      }
 
-      final GoogleSignInAuthentication googleAuth = await googleUser
-          .authentication
-          .timeout(_authOperationTimeout);
+      final GoogleSignInAuthentication googleAuth = googleUser.authentication;
+      final GoogleSignInClientAuthorization? authz = await googleUser
+          .authorizationClient
+          .authorizationForScopes(['email', 'profile']);
       final AuthCredential credential = GoogleAuthProvider.credential(
-        accessToken: googleAuth.accessToken,
         idToken: googleAuth.idToken,
+        accessToken: authz?.accessToken,
       );
 
       await FirebaseAuth.instance
@@ -266,14 +272,22 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       ),
                       const SizedBox(height: 30),
                       _buildSocialButton(
-                        icon: FontAwesomeIcons.google,
+                        icon: FaIcon(
+                          FontAwesomeIcons.google,
+                          color: Colors.red,
+                          size: 20,
+                        ),
                         label: 'Sign up with Google',
                         color: Colors.red,
                         onTap: _isLoading ? () {} : _signInWithGoogle,
                       ),
                       const SizedBox(height: 14),
                       _buildSocialButton(
-                        icon: FontAwesomeIcons.microsoft,
+                        icon: FaIcon(
+                          FontAwesomeIcons.microsoft,
+                          color: const Color(0xFF00A4EF),
+                          size: 20,
+                        ),
                         label: 'Sign up with Microsoft',
                         color: const Color(0xFF00A4EF),
                         onTap: () {},
@@ -409,7 +423,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   Widget _buildSocialButton({
-    required IconData icon,
+    required Widget icon,
     required String label,
     required Color color,
     required VoidCallback onTap,
@@ -442,7 +456,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, color: color, size: 20),
+              icon,
               const SizedBox(width: 12),
               Text(
                 label,

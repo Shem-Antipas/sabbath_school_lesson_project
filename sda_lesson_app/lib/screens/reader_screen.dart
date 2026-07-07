@@ -21,6 +21,7 @@ import 'lesson_list_screen.dart';
 import 'bible_reader_screen.dart';
 import 'original_lesson_layout_screen.dart';
 import '../services/bible_api_service.dart';
+import '../services/app_share_info.dart';
 import '../services/app_resume_state_service.dart';
 import '../widgets/skeleton_loader.dart';
 import '../widgets/vertical_reading_progress_bar.dart';
@@ -287,7 +288,6 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     if (!_resumeStateReady || _pendingRestoreScrollOffset != null) return;
     unawaited(
       AppResumeStateService.saveReader(
-        tabIndex: 1,
         lessonIndex: widget.lessonIndex,
         lessonTitle: widget.lessonTitle,
         scrollOffset: _currentScrollOffset(),
@@ -1168,7 +1168,6 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     final String nextLessonIndex = [...baseSegments, daySegment].join('/');
     unawaited(
       AppResumeStateService.saveReader(
-        tabIndex: 1,
         lessonIndex: nextLessonIndex,
         lessonTitle: widget.lessonTitle,
         scrollOffset: 0,
@@ -1896,9 +1895,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
             } else if (value == 'share') {
               final String shareUrl =
                   "https://sabbath-school.adventech.io/${widget.lessonIndex}";
-              Share.share(
+              Share.share(AppShareInfo.withDownloadLink(
                 'Check out this lesson: "${activeDay.title}"\n\n$shareUrl',
-              );
+              ));
             } else if (value == 'download') {
               _handleDownload(context, ref);
             } else if (value == 'manage_highlights') {
@@ -4064,7 +4063,7 @@ class _BibleVerseSheetState extends State<BibleVerseSheet> {
                     if (_rawTextForCopy.isNotEmpty) {
                       Clipboard.setData(
                         ClipboardData(
-                          text: "$displayTitle\n\n$_rawTextForCopy",
+                          text: "$displayTitle\n\n$_rawTextForCopy\n\n${AppShareInfo.appLinkLine}",
                         ),
                       );
                       ScaffoldMessenger.of(context).showSnackBar(

@@ -1,5 +1,9 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path_provider/path_provider.dart';
 
 // --- API SERVICE IMPORTS ---
 import '../services/api_service.dart';
@@ -15,6 +19,31 @@ import '../services/sync_service.dart';
 // --- API SERVICE PROVIDERS ---
 final apiProvider = Provider((ref) => ApiService());
 final youthApiProvider = Provider((ref) => YouthApiService());
+
+bool _isTeacherGuideQuarterlyId(String rawId) {
+  final id = rawId.toLowerCase();
+  return (id.contains('-tg') || id.contains('teacher-guide')) &&
+      (id.contains('alive-in-jesus') ||
+          id.contains('/aij/') ||
+          id.contains('zaij') ||
+          id.contains('yaij') ||
+          id.contains('aij'));
+}
+
+bool _hasReadableLessonContent(reader.LessonContent content) {
+  final root = content.content?.trim();
+  if (root != null && root.isNotEmpty) return true;
+  final days = content.days ?? const <reader.Day>[];
+  if (days.any((d) => d.content.trim().isNotEmpty)) return true;
+  final pdf = content.pdf?.trim();
+  return pdf != null && pdf.isNotEmpty;
+}
+
+Future<File> _lessonCacheFile(String lessonIndex, String lang) async {
+  final dir = await getApplicationDocumentsDirectory();
+  final safeId = lessonIndex.replaceAll('/', '_');
+  return File('${dir.path}/lesson_parent_v2_${lang}_$safeId.json');
+}
 
 // ============================================================================
 // ✅ 1. NEW: LANGUAGE PROVIDER (State Management)
@@ -131,8 +160,7 @@ final lessonsProvider = FutureProvider.family<List<Lesson>, String>((
       id.contains('-bb') ||
       id.contains('babies') ||
       id.contains('baby') ||
-      id.contains('yaq') ||
-      id.contains('teacher-guide');
+      id.contains('yaq');
 
   if (isSpecialType) {
     // YouthApiService expects "<lang>/<quarterly-id>"
@@ -164,13 +192,28 @@ final lessonContentProvider = FutureProvider.autoDispose
 
       ref.keepAlive();
 
+      // ✅ 2. CHECK CACHE FIRST
+      try {
+        final cacheFile = await _lessonCacheFile(lessonIndex, lang);
+        if (await cacheFile.exists()) {
+          final jsonString = await cacheFile.readAsString();
+          final cached = reader.LessonContent.fromJson(json.decode(jsonString));
+          if (_hasReadableLessonContent(cached)) {
+            debugPrint("✅ Cache hit for lesson: $lessonIndex");
+            return cached;
+          }
+        }
+      } catch (e) {
+        debugPrint("Cache read error for $lessonIndex: $e");
+      }
+
       try {
         debugPrint("📡 Requesting content for: $lessonIndex (Lang: $lang)");
 
-        reader.LessonContent content; // ✅ FIXED: Added 'reader.' prefix
+        reader.LessonContent content;
         final id = lessonIndex.toLowerCase();
 
-        // ✅ 2. DEFINE 'isSpecialType'
+        // ✅ 3. DEFINE 'isSpecialType'
         bool isSpecialType =
             id.contains('alive-in-jesus') ||
             id.contains('aij') ||
@@ -198,14 +241,20 @@ final lessonContentProvider = FutureProvider.autoDispose
             id.contains('inverse') ||
             id.contains('inv');
 
-        // ✅ 3. ROUTING LOGIC
+        // Keep generic teacher-guide strings from being routed as a special
+        // AIJ lesson unless they are actually AIJ leaf guides.
+        if (_isTeacherGuideQuarterlyId(id)) {
+          isSpecialType = true;
+        }
+
+        // ✅ 4. ROUTING LOGIC
         if (isSpecialType) {
           debugPrint("🔄 Routing to YouthApiService ($id)...");
           content = await youthApiService.fetchLessonContent(lessonIndex);
         } else {
           debugPrint("➡️ Routing to Standard ApiService ($id)...");
 
-          // ✅ 4. PASS LANGUAGE
+          // ✅ 5. PASS LANGUAGE
           content = await apiService.fetchLessonContent(
             lessonIndex,
             language: lang,
@@ -216,6 +265,14 @@ final lessonContentProvider = FutureProvider.autoDispose
             (content.content?.isEmpty ?? true) &&
             (content.pdf?.isEmpty ?? true)) {
           debugPrint("⚠️ Warning: Lesson content loaded but seems empty.");
+        }
+
+        // ✅ 6. CACHE TO FILE
+        try {
+          final cacheFile = await _lessonCacheFile(lessonIndex, lang);
+          await cacheFile.writeAsString(jsonEncode(content.toJson()));
+        } catch (e) {
+          debugPrint("Cache write error for $lessonIndex: $e");
         }
 
         return content;

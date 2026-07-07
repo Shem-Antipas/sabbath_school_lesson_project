@@ -8,7 +8,10 @@ import '../providers/theme_provider.dart';
 import '../providers/settings_provider.dart'; // ✅ Providers are loaded from here
 import '../providers/data_providers.dart';
 import '../screens/all_highlights_screen.dart';
+import '../services/app_share_info.dart';
 import '../services/notification_service.dart';
+import '../services/sync_service.dart';
+import '../services/cloud_backup_service.dart';
 import '../theme/app_theme.dart';
 
 Color _settingsAccentColor(BuildContext context) {
@@ -277,9 +280,9 @@ class SettingsScreen extends ConsumerWidget {
                 title: "Share App",
                 subtitle: "Invite friends and family to study with you.",
                 onTap: () {
-                  Share.share(
-                    'Check out Advent Study Hub! A comprehensive study tool for SDA faithfuls. Download here: https://play.google.com/store/apps/details?id=adventist.study.hub',
-                  );
+                  Share.share(AppShareInfo.withDownloadLink(
+                    'Check out Advent Study Hub! A comprehensive study tool for SDA faithfuls.',
+                  ));
                 },
               ),
               _SettingsActionRow(
@@ -288,6 +291,30 @@ class SettingsScreen extends ConsumerWidget {
                 subtitle: "Leave a Play Store review.",
                 trailingIcon: Icons.open_in_new_rounded,
                 onTap: () => _rateAndReview(context),
+              ),
+            ],
+          ),
+          _SettingsSection(
+            title: "Cloud Backup",
+            icon: Icons.cloud_upload_rounded,
+            children: [
+              _SettingsActionRow(
+                icon: Icons.cloud_upload_rounded,
+                title: "Backup Now",
+                subtitle: "Save your streaks, bookmarks, and settings to the cloud.",
+                onTap: () => _handleCloudBackup(context),
+              ),
+              _SettingsActionRow(
+                icon: Icons.cloud_download_rounded,
+                title: "Restore from Cloud",
+                subtitle: "Pull your latest backup to this device.",
+                onTap: () => _handleCloudRestore(context),
+              ),
+              _SettingsActionRow(
+                icon: Icons.sync_rounded,
+                title: "Sync Now",
+                subtitle: "Push highlights & streaks to your account.",
+                onTap: () => _handleSyncNow(context),
               ),
             ],
           ),
@@ -358,6 +385,50 @@ class SettingsScreen extends ConsumerWidget {
         const SnackBar(content: Text("Could not open Privacy Policy.")),
       );
     }
+  }
+
+  Future<void> _handleCloudBackup(BuildContext context) async {
+    final success = await CloudBackupService.backup();
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(success ? 'Backup complete!' : 'Backup failed. Sign in to proceed.'),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _handleCloudRestore(BuildContext context) async {
+    final exists = await CloudBackupService.isBackupAvailable();
+    if (!exists) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No backup found. Sign in and create one first.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    final success = await CloudBackupService.restore();
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(success ? 'Restore complete!' : 'Restore failed.'),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _handleSyncNow(BuildContext context) async {
+    final success = await SyncService.syncNow();
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(success ? 'Synced!' : 'Sign in to sync.'),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   Future<void> _rateAndReview(BuildContext context) async {

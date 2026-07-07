@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_widget_from_html/flutter_widget_from_html.dart';
 
+import '../services/app_share_info.dart';
+
 import '../screens/bible_reader_screen.dart';
 import '../screens/devotional_reader_screen.dart';
 import '../screens/egw_book_detail_screen.dart';
@@ -1033,7 +1035,7 @@ class _BibleReferencePreviewSheetState
                     Clipboard.setData(
                       ClipboardData(
                         text:
-                            "${_displayTitle.isEmpty ? widget.reference : _displayTitle}\n\n$_rawTextForCopy",
+                            "${_displayTitle.isEmpty ? widget.reference : _displayTitle}\n\n$_rawTextForCopy\n\n${AppShareInfo.appLinkLine}",
                       ),
                     );
                     ScaffoldMessenger.of(context).showSnackBar(

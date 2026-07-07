@@ -13,6 +13,8 @@ import 'dart:ui';
 import '../services/daily_verse_service.dart';
 import '../services/greeting_service.dart';
 import '../services/notification_service.dart';
+import '../services/notification_history_service.dart';
+import '../services/streak_achievements_service.dart';
 import '../providers/data_providers.dart';
 import '../providers/app_refresh_providers.dart';
 import '../providers/hymnal_provider.dart';
@@ -41,6 +43,7 @@ import '../utils/special_quarterly_selector.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/reading_streak_card.dart';
+import '../widgets/streak_achievement_sheet.dart';
 
 // --- WIDGETS ---
 import 'package:sda_lesson_app/widgets/simple_error_view.dart';
@@ -57,6 +60,18 @@ class _ContinueReadingSnapshot {
     required this.chapterIndex,
     required this.scrollIndex,
     required this.progress,
+    required this.lastReadAt,
+  });
+}
+
+class _BibleContinueReadingSnapshot {
+  final String chapterId;
+  final String reference;
+  final int lastReadAt;
+
+  const _BibleContinueReadingSnapshot({
+    required this.chapterId,
+    required this.reference,
     required this.lastReadAt,
   });
 }
@@ -127,6 +142,30 @@ final _continueReadingProvider = FutureProvider<_ContinueReadingSnapshot?>((
     return b.progress.compareTo(a.progress);
   });
   return candidates.isEmpty ? null : candidates.first;
+});
+
+final _bibleContinueReadingProvider =
+    FutureProvider<_BibleContinueReadingSnapshot?>((ref) async {
+  final prefs = await SharedPreferences.getInstance();
+  final chapterId = prefs.getString('last_read_bible_chapter_');
+  if (chapterId == null || chapterId.isEmpty) return null;
+  final at = prefs.getInt('last_read_bible_at_') ?? 0;
+
+  final parts = chapterId.split('.');
+  final bookAbbr = parts.isNotEmpty ? parts[0] : '';
+  final chapterNum = parts.length > 1 ? parts[1] : '';
+  final displayBook = bookAbbr.length <= 3
+      ? bookAbbr[0].toUpperCase() + bookAbbr.substring(1).toLowerCase()
+      : bookAbbr;
+  final reference = chapterNum.isEmpty
+      ? displayBook
+      : '$displayBook $chapterNum';
+
+  return _BibleContinueReadingSnapshot(
+    chapterId: chapterId,
+    reference: reference,
+    lastReadAt: at,
+  );
 });
 
 final _dashboardActiveAdultQuarterlyProvider =
@@ -272,6 +311,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   late final PageController _heroPageController = PageController(
     viewportFraction: 0.91,
   );
+  StreamSubscription<List<StreakAchievement>>? _achievementSub;
 
   @override
   void initState() {
@@ -283,6 +323,15 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         });
       }
     });
+
+    _achievementSub = ReadingActivityBus.achievementStream.listen(
+      (achievements) {
+        if (!mounted || achievements.isEmpty) return;
+        for (final achievement in achievements) {
+          StreakAchievementSheet.show(context, achievement);
+        }
+      },
+    );
 
     // 2. FETCH DATA AFTER FRAME LOADS
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -339,6 +388,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   void dispose() {
     _clockTicker?.cancel();
     _heroAutoTimer?.cancel();
+    _achievementSub?.cancel();
     _dashboardScrollController.dispose();
     _heroPageController.dispose();
     super.dispose();
@@ -787,6 +837,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final downloadSummaryAsync = ref.watch(downloadsSummaryProvider);
     final dailyHymnAsync = ref.watch(dailyHymnProvider);
     final continueReadingAsync = ref.watch(_continueReadingProvider);
+    final bibleContinueReadingAsync = ref.watch(_bibleContinueReadingProvider);
     final activeAdultQuarterly = ref
         .watch(_dashboardActiveAdultQuarterlyProvider)
         .valueOrNull;
@@ -866,6 +917,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     ),
                     const SizedBox(height: 12),
                     _buildContinueReadingCard(context, continueReadingAsync),
+                    if (bibleContinueReadingAsync.valueOrNull != null) ...[
+                      const SizedBox(height: 12),
+                      _buildBibleContinueReadingCard(
+                        context,
+                        bibleContinueReadingAsync.valueOrNull!,
+                      ),
+                    ],
                     const SizedBox(height: 24),
                     _PremiumSectionTitle(
                       title: 'Today\'s Study',
@@ -1009,6 +1067,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               ),
             ),
             const SizedBox(width: 14),
+            _NotificationBellButton(),
+            const SizedBox(width: 8),
             _GlassIconButton(
               icon: Icons.settings_rounded,
               tooltip: 'Settings',
@@ -2155,6 +2215,104 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         ],
       ),
     );
+  }
+
+  Widget _buildBibleContinueReadingCard(
+    BuildContext context,
+    _BibleContinueReadingSnapshot snapshot,
+  ) {
+    final theme = Theme.of(context);
+    return _GlassPanel(
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(18),
+            child: Container(
+              width: 64,
+              height: 84,
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF2C3E50), Color(0xFF5C6BC0)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.18),
+                    blurRadius: 18,
+                    offset: const Offset(0, 10),
+                  ),
+                ],
+              ),
+              child: const Icon(Icons.menu_book_rounded, color: Colors.white),
+            ),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Bible',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.poppins(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  snapshot.reference,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.poppins(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  _formatTimeAgo(snapshot.lastReadAt),
+                  style: GoogleFonts.poppins(
+                    color: theme.colorScheme.onSurface.withValues(alpha: 0.48),
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          _RoundActionButton(
+            icon: Icons.play_arrow_rounded,
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => BibleReaderScreen(
+                    chapterId: snapshot.chapterId,
+                    reference: snapshot.reference,
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _formatTimeAgo(int timestampMillis) {
+    final now = DateTime.now();
+    final date = DateTime.fromMillisecondsSinceEpoch(timestampMillis);
+    final diff = now.difference(date);
+    if (diff.inMinutes < 1) return 'Just now';
+    if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
+    if (diff.inHours < 24) return '${diff.inHours}h ago';
+    if (diff.inDays < 7) return '${diff.inDays}d ago';
+    return '${date.month}/${date.day}/${date.year}';
   }
 
   Widget _buildTodayStudyCard(BuildContext context, dynamic quarterly) {
@@ -3332,6 +3490,327 @@ class _GlassPanel extends StatelessWidget {
       ),
       child: child,
     );
+  }
+}
+
+class _NotificationBellButton extends StatefulWidget {
+  @override
+  State<_NotificationBellButton> createState() =>
+      _NotificationBellButtonState();
+}
+
+class _NotificationBellButtonState
+    extends State<_NotificationBellButton> {
+  int _unreadCount = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadUnreadCount();
+  }
+
+  Future<void> _loadUnreadCount() async {
+    final count = await NotificationHistoryService.unreadCount();
+    if (mounted) setState(() => _unreadCount = count);
+  }
+
+  Future<void> _showNotificationSheet() async {
+    final notifications = await NotificationHistoryService.load();
+    if (!mounted) return;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => _NotificationSheet(
+        notifications: notifications,
+        onMarkAllRead: () async {
+          await NotificationHistoryService.markAllAsRead();
+          if (mounted) setState(() => _unreadCount = 0);
+        },
+        onMarkRead: (String id) async {
+          await NotificationHistoryService.markAsRead(id);
+        },
+        onDismissed: _loadUnreadCount,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
+    return Tooltip(
+      message: 'Notifications',
+      child: Material(
+        color: Colors.transparent,
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: _showNotificationSheet,
+          child: Ink(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.1)
+                  : Colors.white.withValues(alpha: 0.88),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: isDark ? 0.08 : 0.55),
+              ),
+            ),
+            child: Center(
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Icon(
+                    _unreadCount > 0
+                        ? Icons.notifications_active_rounded
+                        : Icons.notifications_outlined,
+                    color: theme.colorScheme.onSurface,
+                  ),
+                  if (_unreadCount > 0)
+                    Positioned(
+                      right: -6,
+                      top: -6,
+                      child: Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.error,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Text(
+                          _unreadCount > 9 ? '9+' : '$_unreadCount',
+                          style: TextStyle(
+                            color: theme.colorScheme.onError,
+                            fontSize: 9,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NotificationSheet extends StatelessWidget {
+  final List<AppNotification> notifications;
+  final VoidCallback onMarkAllRead;
+  final void Function(String id) onMarkRead;
+  final VoidCallback onDismissed;
+
+  const _NotificationSheet({
+    required this.notifications,
+    required this.onMarkAllRead,
+    required this.onMarkRead,
+    required this.onDismissed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final unread = notifications.where((n) => !n.isRead).length;
+
+    return DraggableScrollableSheet(
+      initialChildSize: 0.6,
+      minChildSize: 0.3,
+      maxChildSize: 0.85,
+      expand: false,
+      builder: (context, scrollController) {
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Notifications',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                      color: theme.colorScheme.onSurface,
+                    ),
+                  ),
+                  Row(
+                    children: [
+                      if (unread > 0)
+                        TextButton(
+                          onPressed: () {
+                            onMarkAllRead();
+                            Navigator.pop(context);
+                          },
+                          child: const Text('Mark all read'),
+                        ),
+                      IconButton(
+                        icon: const Icon(Icons.close),
+                        onPressed: () => Navigator.pop(context),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              const Divider(),
+              if (notifications.isEmpty)
+                Expanded(
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.notifications_none_rounded,
+                          size: 48,
+                          color: theme.colorScheme.onSurface.withValues(
+                            alpha: 0.3,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'No notifications yet',
+                          style: TextStyle(
+                            color: theme.colorScheme.onSurface.withValues(
+                              alpha: 0.5,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else
+                Expanded(
+                  child: ListView.builder(
+                    controller: scrollController,
+                    itemCount: notifications.length,
+                    itemBuilder: (context, index) {
+                      final notification = notifications[index];
+                      return Dismissible(
+                        key: ValueKey(notification.id),
+                        direction: DismissDirection.endToStart,
+                        background: Container(
+                          alignment: Alignment.centerRight,
+                          padding: const EdgeInsets.only(right: 20),
+                          color: theme.colorScheme.error,
+                          child: Icon(Icons.delete_outline,
+                              color: theme.colorScheme.onError),
+                        ),
+                        onDismissed: (_) {
+                          onDismissed();
+                        },
+                        child: InkWell(
+                          onTap: () {
+                            if (!notification.isRead) {
+                              onMarkRead(notification.id);
+                              onDismissed();
+                            }
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 12,
+                              horizontal: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: notification.isRead
+                                  ? Colors.transparent
+                                  : theme.colorScheme.primary.withValues(
+                                    alpha: 0.05,
+                                  ),
+                              border: Border(
+                                bottom: BorderSide(
+                                  color: theme.colorScheme.outlineVariant
+                                      .withValues(alpha: 0.3),
+                                ),
+                              ),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (!notification.isRead)
+                                  Container(
+                                    width: 8,
+                                    height: 8,
+                                    margin: const EdgeInsets.only(
+                                      top: 6,
+                                      right: 10,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: theme.colorScheme.primary,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  )
+                                else
+                                  const SizedBox(width: 18),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        notification.title,
+                                        style: TextStyle(
+                                          fontWeight: notification.isRead
+                                              ? FontWeight.normal
+                                              : FontWeight.bold,
+                                          color: theme.colorScheme.onSurface,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        notification.body,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          color: theme.colorScheme.onSurface
+                                              .withValues(alpha: 0.6),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        _formatTimestamp(
+                                          notification.timestamp,
+                                        ),
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: theme.colorScheme.onSurface
+                                              .withValues(alpha: 0.4),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  String _formatTimestamp(DateTime dt) {
+    final now = DateTime.now();
+    final diff = now.difference(dt);
+    if (diff.inMinutes < 1) return 'Just now';
+    if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
+    if (diff.inHours < 24) return '${diff.inHours}h ago';
+    if (diff.inDays < 7) return '${diff.inDays}d ago';
+    return '${dt.month}/${dt.day}/${dt.year}';
   }
 }
 

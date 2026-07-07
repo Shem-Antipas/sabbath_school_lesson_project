@@ -15,6 +15,7 @@ import '../providers/app_refresh_providers.dart';
 class SyncService {
   static const String _downloadBoxName = 'devotionals_cache';
   static const String _readingStreakBoxName = 'reading_streaks';
+  static const String _achievementsBoxName = 'streak_achievements';
   static const List<String> _readingStreakKeys = [
     'read_dates',
     'read_entries',
@@ -36,6 +37,9 @@ class SyncService {
     'last_read_at_',
     'last_read_day_',
     'last_read_month_',
+    'last_read_bible_chapter_',
+    'last_read_bible_scroll_',
+    'last_read_bible_at_',
   ];
   static const List<String> _bibleNotesPreferencePrefixes = ['bible_notes_'];
   static const List<String> _lessonNotesPreferencePrefixes = ['lesson_notes_'];
@@ -43,6 +47,7 @@ class SyncService {
   static const int _downloadRegistrySchemaVersion = 1;
   static const int _preferenceSyncSchemaVersion = 1;
   static const int _readingStreakSyncSchemaVersion = 1;
+  static const int _achievementsSyncSchemaVersion = 1;
   static const Duration _cloudOperationTimeout = Duration(seconds: 8);
 
   static final FirebaseAuth _auth = FirebaseAuth.instance;
@@ -67,63 +72,61 @@ class SyncService {
     final user = _auth.currentUser;
     if (user == null) return;
 
-    try {
-      await Future.wait([
-        _restoreDownloadRegistry(user.uid),
-        _restoreHighlights(user.uid),
-        _restoreReadingProgress(user.uid),
-        _restoreReadingStreaks(user.uid),
-        _restoreBibleNotes(user.uid),
-        _restoreLessonNotes(user.uid),
-        _restoreHymnFavorites(user.uid),
-      ]).timeout(_cloudOperationTimeout);
-      await syncNow();
-    } on TimeoutException {
-      debugPrint('[SyncService] Restore timed out; using local data.');
-    } catch (e) {
-      debugPrint('[SyncService] Restore skipped: $e');
-    }
+    await Future.wait([
+      _runCloudTask('Download registry restore', () => _restoreDownloadRegistry(user.uid)),
+      _runCloudTask('Highlights restore', () => _restoreHighlights(user.uid)),
+      _runCloudTask('Reading progress restore', () => _restoreReadingProgress(user.uid)),
+      _runCloudTask('Reading streak restore', () => _restoreReadingStreaks(user.uid)),
+      _runCloudTask('Achievements restore', () => _restoreAchievements(user.uid)),
+      _runCloudTask('Bible notes restore', () => _restoreBibleNotes(user.uid)),
+      _runCloudTask('Lesson notes restore', () => _restoreLessonNotes(user.uid)),
+      _runCloudTask('Hymn favourites restore', () => _restoreHymnFavorites(user.uid)),
+    ]);
+
+    await syncNow();
   }
 
   static Future<void> flushBeforeLogout() async {
     final user = _auth.currentUser;
     if (user == null) return;
 
-    try {
-      await Future.wait([
-        _pushDownloadRegistry(user.uid),
-        _pushHighlights(user.uid),
-        _pushReadingProgress(user.uid),
-        _pushReadingStreaks(user.uid),
-        _pushBibleNotes(user.uid),
-        _pushLessonNotes(user.uid),
-        _pushHymnFavorites(user.uid),
-      ]).timeout(_cloudOperationTimeout);
-    } on TimeoutException {
-      debugPrint('[SyncService] Logout flush timed out; local data preserved.');
-    } catch (e) {
-      debugPrint('[SyncService] Logout flush skipped: $e');
-    }
+    await Future.wait([
+      _runCloudTask('Download registry push', () => _pushDownloadRegistry(user.uid)),
+      _runCloudTask('Highlights push', () => _pushHighlights(user.uid)),
+      _runCloudTask('Reading progress push', () => _pushReadingProgress(user.uid)),
+      _runCloudTask('Reading streak push', () => _pushReadingStreaks(user.uid)),
+      _runCloudTask('Achievements push', () => _pushAchievements(user.uid)),
+      _runCloudTask('Bible notes push', () => _pushBibleNotes(user.uid)),
+      _runCloudTask('Lesson notes push', () => _pushLessonNotes(user.uid)),
+      _runCloudTask('Hymn favourites push', () => _pushHymnFavorites(user.uid)),
+    ]);
   }
 
-  static Future<void> syncNow() async {
+  static Future<bool> syncNow() async {
     final user = _auth.currentUser;
-    if (user == null) return;
+    if (user == null) return false;
 
+    await Future.wait([
+      _runCloudTask('Download registry push', () => _pushDownloadRegistry(user.uid)),
+      _runCloudTask('Highlights push', () => _pushHighlights(user.uid)),
+      _runCloudTask('Reading progress push', () => _pushReadingProgress(user.uid)),
+      _runCloudTask('Reading streak push', () => _pushReadingStreaks(user.uid)),
+      _runCloudTask('Achievements push', () => _pushAchievements(user.uid)),
+      _runCloudTask('Bible notes push', () => _pushBibleNotes(user.uid)),
+      _runCloudTask('Lesson notes push', () => _pushLessonNotes(user.uid)),
+      _runCloudTask('Hymn favourites push', () => _pushHymnFavorites(user.uid)),
+    ]);
+    return true;
+  }
+
+  static Future<void> _runCloudTask(
+    String label,
+    Future<void> Function() action,
+  ) async {
     try {
-      await Future.wait([
-        _pushDownloadRegistry(user.uid),
-        _pushHighlights(user.uid),
-        _pushReadingProgress(user.uid),
-        _pushReadingStreaks(user.uid),
-        _pushBibleNotes(user.uid),
-        _pushLessonNotes(user.uid),
-        _pushHymnFavorites(user.uid),
-      ]).timeout(_cloudOperationTimeout);
-    } on TimeoutException {
-      debugPrint('[SyncService] Sync timed out; local data preserved.');
+      await action();
     } catch (e) {
-      debugPrint('[SyncService] Sync skipped: $e');
+      debugPrint('[SyncService] $label failed: $e');
     }
   }
 
@@ -137,6 +140,12 @@ class SyncService {
     final user = _auth.currentUser;
     if (user == null) return;
     await _pushReadingStreaks(user.uid);
+  }
+
+  static Future<void> syncAchievementsNow() async {
+    final user = _auth.currentUser;
+    if (user == null) return;
+    await _pushAchievements(user.uid);
   }
 
   static Future<void> _pushDownloadRegistry(String uid) async {
@@ -365,6 +374,65 @@ class SyncService {
     }
   }
 
+  static Future<void> _pushAchievements(String uid) async {
+    try {
+      final box = await Hive.openBox(_achievementsBoxName);
+      final data = box.toMap().map((k, v) => MapEntry(k.toString(), v));
+      if (data.isEmpty) return;
+
+      final payload = {
+        'schemaVersion': _achievementsSyncSchemaVersion,
+        'uid': uid,
+        'updatedAt': DateTime.now().toIso8601String(),
+        'data': data,
+      };
+
+      await _storage
+          .ref('users/$uid/achievements/data.json')
+          .putData(
+            Uint8List.fromList(utf8.encode(jsonEncode(payload))),
+            SettableMetadata(contentType: 'application/json'),
+          )
+          .timeout(_cloudOperationTimeout);
+    } catch (e) {
+      debugPrint('[SyncService] Achievements push failed: $e');
+    }
+  }
+
+  static Future<void> _restoreAchievements(String uid) async {
+    try {
+      final bytes = await _storage
+          .ref('users/$uid/achievements/data.json')
+          .getData(1024 * 1024)
+          .timeout(_cloudOperationTimeout);
+      if (bytes == null || bytes.isEmpty) return;
+
+      final decoded = jsonDecode(utf8.decode(bytes));
+      if (decoded is! Map) return;
+
+      final rawData = decoded['data'];
+      if (rawData is! Map) return;
+
+      final box = await Hive.openBox(_achievementsBoxName);
+      var restoredAny = false;
+
+      for (final entry in rawData.entries) {
+        final key = entry.key.toString();
+        final value = entry.value;
+        final local = box.get(key);
+        if (local != null) continue; // don't overwrite local
+        await box.put(key, value);
+        restoredAny = true;
+      }
+
+      if (restoredAny) {
+        ReadingActivityBus.notifyChanged();
+      }
+    } catch (e) {
+      debugPrint('[SyncService] Achievements restore skipped: $e');
+    }
+  }
+
   static Future<void> _pushBibleNotes(String uid) async {
     await _pushPreferenceSnapshot(
       uid: uid,
@@ -486,6 +554,10 @@ class SyncService {
           mergeWithExisting: _isMergedPreferenceKey(key),
         );
         restoredAny = restoredAny || didRestore;
+      }
+
+      if (restoredAny) {
+        debugPrint('[SyncService] $label restored successfully.');
       }
 
       return restoredAny;

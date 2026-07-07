@@ -6,7 +6,6 @@ buildscript {
     dependencies {
         classpath("com.google.gms:google-services:4.4.4")
         classpath("com.android.tools.build:gradle:8.7.0") 
-        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.0.20")
     }
 }
 

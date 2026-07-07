@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'dart:async';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../services/app_share_info.dart';
 import '../services/bible_api_service.dart';
 import '../services/highlight_sync_service.dart';
 import '../providers/bible_provider.dart';
@@ -68,6 +71,13 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
   String _cachedAudioText = "";
   int _ttsWordStart = 0;
 
+  Timer? _bibleProgressDebounce;
+  int _bibleSavedVerseIndex = -1;
+
+  static const String _bibleChapterKeyPrefix = 'last_read_bible_chapter_';
+  static const String _bibleScrollKeyPrefix = 'last_read_bible_scroll_';
+  static const String _bibleAtKeyPrefix = 'last_read_bible_at_';
+
   @override
   void initState() {
     super.initState();
@@ -82,6 +92,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
     _loadContent();
     _initTts();
     _itemPositionsListener.itemPositions.addListener(_onReadingPositionChanged);
+    _loadBibleSavedVerseIndex();
   }
 
   @override
@@ -89,6 +100,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
     _itemPositionsListener.itemPositions.removeListener(
       _onReadingPositionChanged,
     );
+    _bibleProgressDebounce?.cancel();
     _readingProgressNotifier.dispose();
     _ttsProgressNotifier.dispose();
     flutterTts.stop(); // ✅ Stop audio on exit
@@ -454,6 +466,46 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
     final progress = ((maxIndex + 1) / _loadedVerses.length).clamp(0.0, 1.0);
     _readingProgressNotifier.value = progress;
     _recordReadingStreak(targetVerse: maxIndex + 1);
+    _scheduleSaveBibleReadingProgress(maxIndex);
+  }
+
+  void _scheduleSaveBibleReadingProgress(int verseIndex) {
+    _bibleProgressDebounce?.cancel();
+    _bibleProgressDebounce = Timer(
+      const Duration(milliseconds: 800),
+      () => _saveBibleReadingProgress(verseIndex),
+    );
+  }
+
+  Future<void> _saveBibleReadingProgress(int verseIndex) async {
+    final prefs = await SharedPreferences.getInstance();
+    await Future.wait([
+      prefs.setString(_bibleChapterKeyPrefix, _currentChapterId),
+      prefs.setInt(_bibleScrollKeyPrefix + _currentChapterId, verseIndex),
+      prefs.setInt(
+        _bibleAtKeyPrefix,
+        DateTime.now().millisecondsSinceEpoch,
+      ),
+    ]);
+  }
+
+  Future<void> _loadBibleSavedVerseIndex() async {
+    final prefs = await SharedPreferences.getInstance();
+    final savedIndex = prefs.getInt(_bibleScrollKeyPrefix + _currentChapterId);
+    if (savedIndex != null && savedIndex >= 0) {
+      _bibleSavedVerseIndex = savedIndex;
+    }
+  }
+
+  Future<void> _restoreBibleReadingProgress() async {
+    final prefs = await SharedPreferences.getInstance();
+    final savedIndex = prefs.getInt(_bibleScrollKeyPrefix + _currentChapterId);
+    if (savedIndex == null || savedIndex < 0 || _loadedVerses.isEmpty) return;
+    if (savedIndex >= _loadedVerses.length) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _itemScrollController.jumpTo(index: savedIndex);
+    });
   }
 
   List<Map<String, String>> _dedupeVerses(List<Map<String, String>> verses) {
@@ -653,6 +705,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
       buffer.write("[${verse['number']}] ${verse['text']}\n");
     }
     buffer.write("\n$refString");
+    buffer.write("\n\n${AppShareInfo.appLinkLine}");
     Clipboard.setData(ClipboardData(text: buffer.toString()));
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
@@ -1005,6 +1058,9 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
               0,
               _loadedVerses.length - 1,
             );
+          } else if (_bibleSavedVerseIndex >= 0 &&
+              _bibleSavedVerseIndex < _loadedVerses.length) {
+            safeScrollIndex = _bibleSavedVerseIndex;
           }
 
           return Stack(

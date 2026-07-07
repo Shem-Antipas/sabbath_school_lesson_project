@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:intl/intl.dart';
 import '../providers/data_providers.dart';
 import 'alive_in_jesus_reader_screen.dart';
 import '../models/lesson.dart';
@@ -261,8 +262,14 @@ class _AliveInJesusDetailScreenState
       final normalized = _normalizeRawLessonNode(node);
       if (normalized == null) return;
 
+      final normalizedId = _normalizeQuarterlyId(
+        normalized['id'].toString(),
+      ).toLowerCase();
+      final normalizedTitle = normalized['title'].toString().trim().toLowerCase();
+      final normalizedDate =
+          normalized['start_date'].toString().trim().toLowerCase();
       final dedupeKey =
-          "${normalized['id']}|${normalized['title']}|${normalized['start_date']}";
+          '$normalizedId|$normalizedTitle|$normalizedDate';
       if (seen.contains(dedupeKey)) return;
       seen.add(dedupeKey);
       out.add(normalized);
@@ -691,10 +698,13 @@ class _AliveInJesusDetailScreenState
         final lessonTitle = lesson['title'] ?? 'Lesson ${index + 1}';
         final rawDate = (lesson['start_date'] ?? lesson['date'] ?? '')
             .toString();
-        final date = _resolveDisplayDate(
-          lessonTitle.toString(),
-          rawDate,
+        final endDate = (lesson['end_date'] ?? '').toString();
+        
+        final date = _formatDateRangeFromMap(
           cleanId,
+          rawDate,
+          endDate,
+          lessonTitle.toString(),
           babiesContext: babiesContext,
         );
 
@@ -794,9 +804,8 @@ class _AliveInJesusDetailScreenState
     return SliverList(
       delegate: SliverChildBuilderDelegate((context, index) {
         final lesson = lessons[index];
-        final date = _resolveDisplayDate(
-          lesson.title,
-          lesson.startDate,
+        final date = _formatLessonDateDisplay(
+          lesson,
           cleanId,
           babiesContext: babiesContext,
         );
@@ -1079,6 +1088,174 @@ class _AliveInJesusDetailScreenState
     final v = value.trim();
     if (v.isEmpty) return true;
     return RegExp(r'^(0?1)[/-](0?1)[/-](20\d{2})$').hasMatch(v);
+  }
+
+  String _formatLessonDateDisplay(
+    Lesson lesson,
+    String cleanId, {
+    required bool babiesContext,
+  }) {
+    // For babies context, use the special resolver
+    if (babiesContext) {
+      final standardDate = _resolveDisplayDate(
+        lesson.title,
+        lesson.startDate,
+        cleanId,
+        babiesContext: true,
+      );
+      if (standardDate.isNotEmpty && !_isPlaceholderDate(lesson.startDate)) {
+        return standardDate;
+      }
+    }
+
+    // Format as date range (works for all lesson types)
+    final dateRange = _formatDateRange(lesson);
+    if (dateRange != null) {
+      return dateRange;
+    }
+
+    return lesson.startDate;
+  }
+
+  String? _formatDateRange(Lesson lesson) {
+    if (lesson.startDate.isEmpty) {
+      return null;
+    }
+
+    try {
+      final startDate = _parseDate(lesson.startDate);
+      if (startDate == null) return null;
+
+      DateTime? endDate;
+      if (lesson.endDate.isNotEmpty) {
+        endDate = _parseDate(lesson.endDate);
+      }
+
+      // If no end date, assume 7-day lesson (Sabbath to Sabbath)
+      endDate ??= startDate.add(const Duration(days: 6));
+
+      // Format: "Jan 1 - 7, 2026" if same month, or "Jan 1 - Feb 7, 2026" if different
+      final dateFormat = DateFormat('MMM d');
+      final yearFormat = DateFormat('yyyy');
+
+      final startFormatted = dateFormat.format(startDate);
+      final startYear = yearFormat.format(startDate);
+      final endFormatted = dateFormat.format(endDate);
+      final endYear = yearFormat.format(endDate);
+
+      if (startDate.month == endDate.month && startDate.year == endDate.year) {
+        // Same month: "Jan 1 - 7, 2026"
+        final endDay = endDate.day;
+        return '$startFormatted - $endDay, $startYear';
+      } else {
+        // Different months: "Jan 1 - Feb 7, 2026"
+        return '$startFormatted - $endFormatted, $endYear';
+      }
+    } catch (_) {
+      return null;
+    }
+  }
+
+  DateTime? _parseDate(String rawDate) {
+    if (rawDate.isEmpty) return null;
+
+    final cleaned = rawDate.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (cleaned.isEmpty) return null;
+
+    // Try ISO format first
+    final isoParsed = DateTime.tryParse(cleaned);
+    if (isoParsed != null) return isoParsed;
+
+    // Try common date formats
+    const patterns = <String>[
+      'dd/MM/yyyy',
+      'd/MM/yyyy',
+      'dd/M/yyyy',
+      'd/M/yyyy',
+      'yyyy-MM-dd',
+      'MMMM d, yyyy',
+      'MMM d, yyyy',
+      'd MMMM yyyy',
+      'd MMM yyyy',
+    ];
+
+    for (final pattern in patterns) {
+      try {
+        return DateFormat(pattern).parseStrict(cleaned);
+      } catch (_) {
+        continue;
+      }
+    }
+
+    return null;
+  }
+
+  String _formatDateRangeFromMap(
+    String cleanId,
+    String rawStartDate,
+    String rawEndDate,
+    String title, {
+    required bool babiesContext,
+  }) {
+    // For babies context, use the special resolver
+    if (babiesContext) {
+      final standardDate = _resolveDisplayDate(
+        title,
+        rawStartDate,
+        cleanId,
+        babiesContext: true,
+      );
+      if (standardDate.isNotEmpty && !_isPlaceholderDate(rawStartDate)) {
+        return standardDate;
+      }
+    }
+
+    // Format as date range (works for all lesson types)
+    final dateRange = _formatDateRangeFromStrings(rawStartDate, rawEndDate);
+    if (dateRange != null) {
+      return dateRange;
+    }
+
+    return rawStartDate;
+  }
+
+  String? _formatDateRangeFromStrings(String rawStartDate, String rawEndDate) {
+    if (rawStartDate.isEmpty) {
+      return null;
+    }
+
+    try {
+      final startDate = _parseDate(rawStartDate);
+      if (startDate == null) return null;
+
+      DateTime? endDate;
+      if (rawEndDate.isNotEmpty) {
+        endDate = _parseDate(rawEndDate);
+      }
+
+      // If no end date, assume 7-day lesson (Sabbath to Sabbath)
+      endDate ??= startDate.add(const Duration(days: 6));
+
+      // Format: "Jan 1 - 7, 2026" if same month, or "Jan 1 - Feb 7, 2026" if different
+      final dateFormat = DateFormat('MMM d');
+      final yearFormat = DateFormat('yyyy');
+
+      final startFormatted = dateFormat.format(startDate);
+      final startYear = yearFormat.format(startDate);
+      final endFormatted = dateFormat.format(endDate);
+      final endYear = yearFormat.format(endDate);
+
+      if (startDate.month == endDate.month && startDate.year == endDate.year) {
+        // Same month: "Jan 1 - 7, 2026"
+        final endDay = endDate.day;
+        return '$startFormatted - $endDay, $startYear';
+      } else {
+        // Different months: "Jan 1 - Feb 7, 2026"
+        return '$startFormatted - $endFormatted, $endYear';
+      }
+    } catch (_) {
+      return null;
+    }
   }
 
   String _sanitizeImageUrl(String rawUrl, String idRaw) {

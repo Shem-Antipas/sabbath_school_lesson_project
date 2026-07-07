@@ -44,6 +44,7 @@ class NotificationService {
   // stale low-importance channel settings from older installs.
   static const String _dailyReminderChannelId = 'daily_study_reminders_v3';
   static const String _sabbathReminderChannelId = 'sabbath_start_reminders_v3';
+  static const String _inAppChannelId = 'in_app_notifications_v1';
   static const Color _notificationAccentColor = Color(0xFF083B7A);
 
   Stream<String?> get notificationTapStream =>
@@ -194,6 +195,17 @@ class NotificationService {
         'Sabbath Reminders',
         description: 'Sabbath start reminder with Bible verse',
         importance: fln.Importance.max,
+        playSound: true,
+        enableVibration: true,
+        showBadge: true,
+      ),
+    );
+    await androidImplementation.createNotificationChannel(
+      const fln.AndroidNotificationChannel(
+        _inAppChannelId,
+        'App Notifications',
+        description: 'In-app notifications and alerts',
+        importance: fln.Importance.high,
         playSound: true,
         enableVibration: true,
         showBadge: true,
@@ -896,6 +908,40 @@ class NotificationService {
     final pending = await flutterLocalNotificationsPlugin
         .pendingNotificationRequests();
     return pending.any((request) => request.id == id);
+  }
+
+  Future<void> showLocalNotification({
+    required int id,
+    required String title,
+    required String body,
+    String payload = 'open_app',
+  }) async {
+    await flutterLocalNotificationsPlugin.show(
+      id: id,
+      title: title,
+      body: body,
+      payload: payload,
+      notificationDetails: const fln.NotificationDetails(
+        android: fln.AndroidNotificationDetails(
+          _inAppChannelId,
+          'App Notifications',
+          channelDescription: 'In-app notifications and alerts',
+          importance: fln.Importance.high,
+          priority: fln.Priority.high,
+          playSound: true,
+          enableVibration: true,
+          visibility: fln.NotificationVisibility.public,
+          icon: _notificationSmallIcon,
+          color: _notificationAccentColor,
+          colorized: true,
+        ),
+        iOS: fln.DarwinNotificationDetails(
+          presentAlert: true,
+          presentBadge: true,
+          presentSound: true,
+        ),
+      ),
+    );
   }
 
   Future<void> showTestNotification() async {

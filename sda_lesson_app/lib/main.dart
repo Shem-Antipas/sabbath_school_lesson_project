@@ -12,6 +12,7 @@ import 'providers/settings_provider.dart';
 import 'utils/update_checker.dart';
 import 'services/mpesa_service.dart'; // ✅ 1. ADD THIS IMPORT
 import 'services/notification_service.dart';
+import 'services/notification_history_service.dart';
 import 'services/sync_service.dart';
 import 'services/app_resume_state_service.dart';
 import 'services/bible_api_service.dart';
@@ -24,6 +25,8 @@ import 'screens/main_navigation.dart';
 import 'theme/app_theme.dart';
 import 'utils/bible_reference_parser.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -83,6 +86,17 @@ void main() async {
     debugPrint("❌ Download sync restore error: $e");
   }
 
+  try {
+    debugPrint("📲 Initializing Firebase Cloud Messaging...");
+    final messaging = FirebaseMessaging.instance;
+    final fcmToken = await messaging.getToken();
+    debugPrint("✅ FCM token: ${fcmToken?.substring(0, 20)}...");
+    await messaging.subscribeToTopic('all_users');
+    debugPrint("✅ Subscribed to 'all_users' topic");
+  } catch (e) {
+    debugPrint("❌ FCM Init Error: $e");
+  }
+
   debugPrint("🏁 Running App...");
   runApp(const ProviderScope(child: MyApp()));
 }
@@ -94,10 +108,20 @@ class MyApp extends ConsumerStatefulWidget {
   ConsumerState<MyApp> createState() => _MyAppState();
 }
 
+@pragma('vm:entry-point')
+Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+  debugPrint("📲 Background FCM: ${message.messageId}");
+  await NotificationHistoryService.addNotification(
+    title: message.notification?.title ?? 'Update',
+    body: message.notification?.body ?? '',
+  );
+}
+
 class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
   final GlobalKey<NavigatorState> _rootNavigatorKey =
       GlobalKey<NavigatorState>();
   StreamSubscription<String?>? _notificationTapSub;
+  StreamSubscription<RemoteMessage>? _fcmForegroundSub;
   bool _isHandlingNotificationTap = false;
 
   @override
@@ -107,34 +131,46 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
     _hydrateSavedLanguage();
     unawaited(_warmUpBibleVersionsInBackground());
 
-    _notificationTapSub = NotificationService().notificationTapStream.listen((
-      payload,
-    ) {
-      final lessonPayload = NotificationService.parseLessonPayload(payload);
-      if (lessonPayload != null) {
-        _openLessonFromNotificationPayload(
-          lessonPayload.lessonIndex,
-          lessonPayload.lessonTitle,
-        );
-        return;
-      }
+    FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
 
-      final bibleReference = NotificationService.parseBiblePayload(payload);
-      if (bibleReference != null) {
-        _openSabbathBibleVerseFromReminderTap(bibleReference);
-        return;
-      }
+    _fcmForegroundSub = FirebaseMessaging.onMessage.listen((message) {
+      unawaited(
+        NotificationHistoryService.addNotification(
+          title: message.notification?.title ?? 'Update',
+          body: message.notification?.body ?? '',
+          payload: message.data['payload'] as String?,
+        ),
+      );
+      unawaited(
+        NotificationService().showLocalNotification(
+          id: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+          title: message.notification?.title ?? 'Update',
+          body: message.notification?.body ?? '',
+          payload: message.data['payload'] as String? ?? 'open_app',
+        ),
+      );
+    });
 
-      if (payload == 'open_app') {
-        _openAppHome();
-        return;
-      }
-      if (payload == null ||
-          payload.isEmpty ||
-          payload == 'open_today_lesson') {
-        _openTodayLessonFromReminderTap();
+    FirebaseMessaging.onMessageOpenedApp.listen((message) {
+      final payload = message.data['payload'] as String?;
+      _handleNotificationPayload(payload ?? 'open_app');
+    });
+
+    FirebaseMessaging.instance.getInitialMessage().then((message) {
+      if (message != null) {
+        final payload = message.data['payload'] as String?;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _handleNotificationPayload(payload ?? 'open_app');
+        });
       }
     });
+
+    _notificationTapSub = NotificationService().notificationTapStream.listen(
+      _handleNotificationPayload,
+    );
+
+    // Listen for auth state changes to restore cloud data
+    _setupAuthListener();
 
     // Trigger the "What's New" Dialog after the first frame
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -146,13 +182,25 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _notificationTapSub?.cancel();
+    _fcmForegroundSub?.cancel();
+    _authSub?.cancel();
     super.dispose();
+  }
+
+  StreamSubscription<User?>? _authSub;
+
+  void _setupAuthListener() {
+    _authSub = FirebaseAuth.instance.authStateChanges().listen((user) {
+      if (user != null) {
+        unawaited(SyncService.restoreOnLogin());
+      }
+    });
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      unawaited(AppResumeStateService.clearRecentAppsCleared());
+      unawaited(AppResumeStateService.clearPausedFlag());
       unawaited(
         NotificationService().resyncAllRemindersIfNotificationsAllowed(),
       );
@@ -161,13 +209,9 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
     }
 
     if (state == AppLifecycleState.paused) {
-      unawaited(AppResumeStateService.markRecentAppsCleared());
+      unawaited(AppResumeStateService.markPaused());
       unawaited(SyncService.syncNow());
       return;
-    }
-
-    if (state == AppLifecycleState.detached) {
-      unawaited(AppResumeStateService.markRecentAppsCleared());
     }
   }
 
@@ -396,6 +440,58 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
     final match = RegExp(r'\d+').firstMatch(trimmed);
     if (match == null) return null;
     return int.tryParse(match.group(0)!);
+  }
+
+  void _handleNotificationPayload(String? payload) {
+    final lessonPayload = NotificationService.parseLessonPayload(payload);
+    if (lessonPayload != null) {
+      unawaited(NotificationHistoryService.addNotification(
+        id: payload,
+        title: lessonPayload.lessonTitle,
+        body: 'Tap to continue reading',
+        payload: payload,
+      ));
+      unawaited(NotificationHistoryService.markReadByPayload(payload!));
+      _openLessonFromNotificationPayload(
+        lessonPayload.lessonIndex,
+        lessonPayload.lessonTitle,
+      );
+      return;
+    }
+
+    final bibleReference = NotificationService.parseBiblePayload(payload);
+    if (bibleReference != null) {
+      unawaited(NotificationHistoryService.addNotification(
+        id: payload,
+        title: 'Happy Sabbath',
+        body: bibleReference,
+        payload: payload,
+      ));
+      unawaited(NotificationHistoryService.markReadByPayload(payload!));
+      _openSabbathBibleVerseFromReminderTap(bibleReference);
+      return;
+    }
+
+    if (payload == 'open_app') {
+      unawaited(NotificationHistoryService.addNotification(
+        id: payload,
+        title: 'Advent Study Hub',
+        body: 'You opened the app from a notification',
+        payload: payload,
+      ));
+      _openAppHome();
+      return;
+    }
+    if (payload == null || payload.isEmpty || payload == 'open_today_lesson') {
+      unawaited(NotificationHistoryService.addNotification(
+        id: payload ?? '',
+        title: 'Sabbath School',
+        body: "It's time for your daily lesson study",
+        payload: payload,
+      ));
+      unawaited(NotificationHistoryService.markReadByPayload(payload ?? ''));
+      _openTodayLessonFromReminderTap();
+    }
   }
 
   void _openAppHome() {

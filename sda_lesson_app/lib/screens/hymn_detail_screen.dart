@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart'; // Required for Clipboard
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../services/app_share_info.dart';
 import 'package:flutter_widget_from_html/flutter_widget_from_html.dart';
 import '../providers/hymnal_provider.dart';
 import '../theme/app_theme.dart';
@@ -258,6 +260,7 @@ ${hymn.topic}
 $formattedLyrics
 
 Shared from Advent Study Hub
+${AppShareInfo.playStoreUrl}
 """;
     Clipboard.setData(ClipboardData(text: copyText));
     ScaffoldMessenger.of(context).showSnackBar(

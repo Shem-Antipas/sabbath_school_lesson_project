@@ -22,6 +22,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   static const Duration _authOperationTimeout = Duration(seconds: 25);
+  static bool _googleSignInInitialized = false;
 
   bool _isPasswordVisible = false;
   bool _isLoading = false;
@@ -38,6 +39,13 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!mounted) return;
     showModernSnack(context, message, type: ModernFeedbackType.success);
     Navigator.of(context).pop(true);
+  }
+
+  Future<void> _ensureGoogleSignInInitialized() async {
+    if (!_googleSignInInitialized) {
+      await GoogleSignIn.instance.initialize();
+      _googleSignInInitialized = true;
+    }
   }
 
   void _showAuthSnack(
@@ -116,23 +124,20 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() => _isLoading = true);
 
     try {
-      final googleSignIn = GoogleSignIn();
+      await _ensureGoogleSignInInitialized();
+      final googleSignIn = GoogleSignIn.instance;
       await googleSignIn.signOut().timeout(_authOperationTimeout);
-      final GoogleSignInAccount? googleUser = await googleSignIn
-          .signIn()
+      final GoogleSignInAccount googleUser = await googleSignIn
+          .authenticate()
           .timeout(_authOperationTimeout);
 
-      if (googleUser == null) {
-        setState(() => _isLoading = false);
-        return;
-      }
-
-      final GoogleSignInAuthentication googleAuth = await googleUser
-          .authentication
-          .timeout(_authOperationTimeout);
+      final GoogleSignInAuthentication googleAuth = googleUser.authentication;
+      final GoogleSignInClientAuthorization? authz = await googleUser
+          .authorizationClient
+          .authorizationForScopes(['email', 'profile']);
       final AuthCredential credential = GoogleAuthProvider.credential(
-        accessToken: googleAuth.accessToken,
         idToken: googleAuth.idToken,
+        accessToken: authz?.accessToken,
       );
 
       await FirebaseAuth.instance
@@ -276,14 +281,22 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       const SizedBox(height: 32),
                       _buildSocialButton(
-                        icon: FontAwesomeIcons.google,
+                        icon: FaIcon(
+                          FontAwesomeIcons.google,
+                          color: Colors.red,
+                          size: 20,
+                        ),
                         label: 'Continue with Google',
                         color: Colors.red,
                         onTap: _isLoading ? () {} : _signInWithGoogle,
                       ),
                       const SizedBox(height: 14),
                       _buildSocialButton(
-                        icon: FontAwesomeIcons.microsoft,
+                        icon: FaIcon(
+                          FontAwesomeIcons.microsoft,
+                          color: const Color(0xFF00A4EF),
+                          size: 20,
+                        ),
                         label: 'Continue with Microsoft',
                         color: const Color(0xFF00A4EF),
                         onTap: () => debugPrint('Microsoft Login'),
@@ -426,7 +439,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Widget _buildSocialButton({
-    required IconData icon,
+    required Widget icon,
     required String label,
     required Color color,
     required VoidCallback onTap,
@@ -459,7 +472,7 @@ class _LoginScreenState extends State<LoginScreen> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, color: color, size: 20),
+              icon,
               const SizedBox(width: 12),
               Text(
                 label,
@@ -702,7 +715,7 @@ class _AuthBrandMark extends StatelessWidget {
           child: Image.asset(
             'assets/icon.png',
             fit: BoxFit.cover,
-            errorBuilder: (_, __, ___) => const Icon(
+            errorBuilder: (context, error, stackTrace) => const Icon(
               Icons.menu_book_rounded,
               color: Colors.white,
               size: 34,
