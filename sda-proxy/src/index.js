@@ -325,4 +325,9 @@ app.get('/proxy-image', async (c) => {
   }
 })
 
-export default app
+import { scheduled } from './scheduler.js'
+
+export default {
+  fetch: app.fetch,
+  scheduled,
+}

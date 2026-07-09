@@ -182,7 +182,7 @@ final _dashboardActiveAdultQuarterlyProvider =
         try {
           final lessons = await ref
               .read(lessonListProvider(quarterly.id).future)
-              .timeout(const Duration(seconds: 8));
+              .timeout(const Duration(seconds: 5));
           if (_dashboardFindLessonForDate(lessons, today, dateFormat) != null) {
             return quarterly;
           }
@@ -202,9 +202,9 @@ final _dashboardActiveSpecialQuarterlyProvider = FutureProvider.autoDispose
       final quarterlies = await ref.watch(quarterlyListProvider.future);
       List<Quarterly> youthQuarterlies = const <Quarterly>[];
       try {
-        youthQuarterlies = await ref.watch(
-          aliveInJesusResourcesProvider.future,
-        );
+        youthQuarterlies = await ref
+            .watch(aliveInJesusResourcesProvider.future)
+            .timeout(const Duration(seconds: 5));
       } catch (e) {
         debugPrint('Dashboard special hero youth feed skipped: $e');
       }
@@ -225,7 +225,7 @@ final _dashboardActiveSpecialQuarterlyProvider = FutureProvider.autoDispose
         try {
           final lessons = await ref
               .watch(lessonListProvider(quarterly.id).future)
-              .timeout(const Duration(seconds: 8));
+              .timeout(const Duration(seconds: 5));
           if (_dashboardFindLessonForDate(lessons, today, dateFormat) != null) {
             return quarterly;
           }
@@ -917,13 +917,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     ),
                     const SizedBox(height: 12),
                     _buildContinueReadingCard(context, continueReadingAsync),
-                    if (bibleContinueReadingAsync.valueOrNull != null) ...[
-                      const SizedBox(height: 12),
-                      _buildBibleContinueReadingCard(
-                        context,
-                        bibleContinueReadingAsync.valueOrNull!,
-                      ),
-                    ],
                     const SizedBox(height: 24),
                     _PremiumSectionTitle(
                       title: 'Today\'s Study',

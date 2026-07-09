@@ -71,12 +71,21 @@ void main() async {
     debugPrint("🔔 Initializing Notifications...");
     final notificationService = NotificationService();
     await notificationService.init();
-    await notificationService.resyncReminderFromStorage();
-    await notificationService.resyncSabbathReminderFromStorage();
+    await notificationService.resyncReminderFromStorage().timeout(
+      const Duration(seconds: 8),
+      onTimeout: () => debugPrint("⚠️ Notification resync timed out (offline)"),
+    );
+    await notificationService.resyncSabbathReminderFromStorage().timeout(
+      const Duration(seconds: 8),
+      onTimeout: () => debugPrint("⚠️ Sabbath reminder resync timed out (offline)"),
+    );
     debugPrint("✅ Notifications Initialized");
   } catch (e) {
     debugPrint("❌ Notification Init Error: $e");
   }
+
+  // Clean up stale/duplicate notification history entries from previous versions
+  unawaited(NotificationHistoryService.deduplicate());
 
   try {
     debugPrint("🔄 Restoring synced downloads...");
@@ -89,9 +98,15 @@ void main() async {
   try {
     debugPrint("📲 Initializing Firebase Cloud Messaging...");
     final messaging = FirebaseMessaging.instance;
-    final fcmToken = await messaging.getToken();
+    final fcmToken = await messaging.getToken().timeout(
+      const Duration(seconds: 8),
+      onTimeout: () => null,
+    );
     debugPrint("✅ FCM token: ${fcmToken?.substring(0, 20)}...");
-    await messaging.subscribeToTopic('all_users');
+    await messaging.subscribeToTopic('all_users').timeout(
+      const Duration(seconds: 5),
+      onTimeout: () {},
+    );
     debugPrint("✅ Subscribed to 'all_users' topic");
   } catch (e) {
     debugPrint("❌ FCM Init Error: $e");
@@ -111,10 +126,15 @@ class MyApp extends ConsumerStatefulWidget {
 @pragma('vm:entry-point')
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   debugPrint("📲 Background FCM: ${message.messageId}");
-  await NotificationHistoryService.addNotification(
-    title: message.notification?.title ?? 'Update',
-    body: message.notification?.body ?? '',
-  );
+  // Only process lesson-related notifications in background
+  final payload = message.data['payload'] as String?;
+  if (payload != null && (payload.startsWith('open_lesson') || payload.startsWith('open_bible'))) {
+    await NotificationHistoryService.addNotification(
+      title: message.notification?.title ?? 'Sabbath School',
+      body: message.notification?.body ?? '',
+      payload: payload,
+    );
+  }
 }
 
 class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
@@ -134,21 +154,27 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
     FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
 
     _fcmForegroundSub = FirebaseMessaging.onMessage.listen((message) {
-      unawaited(
-        NotificationHistoryService.addNotification(
-          title: message.notification?.title ?? 'Update',
-          body: message.notification?.body ?? '',
-          payload: message.data['payload'] as String?,
-        ),
-      );
-      unawaited(
-        NotificationService().showLocalNotification(
-          id: DateTime.now().millisecondsSinceEpoch ~/ 1000,
-          title: message.notification?.title ?? 'Update',
-          body: message.notification?.body ?? '',
-          payload: message.data['payload'] as String? ?? 'open_app',
-        ),
-      );
+      final payload = message.data['payload'] as String?;
+      if (payload != null && (payload.startsWith('open_lesson') || payload.startsWith('open_bible'))) {
+        unawaited(
+          NotificationHistoryService.addNotification(
+            title: message.notification?.title ?? 'Sabbath School',
+            body: message.notification?.body ?? '',
+            payload: payload,
+          ),
+        );
+        // During Sabbath hours, only show Bible notifications (not promotional ones).
+        final isBiblePayload = payload.startsWith('open_bible');
+        if (!isBiblePayload && NotificationService.isSabbathHoursNow()) return;
+        unawaited(
+          NotificationService().showLocalNotification(
+            id: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+            title: message.notification?.title ?? 'Sabbath School',
+            body: message.notification?.body ?? '',
+            payload: payload,
+          ),
+        );
+      }
     });
 
     FirebaseMessaging.onMessageOpenedApp.listen((message) {
@@ -446,7 +472,6 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
     final lessonPayload = NotificationService.parseLessonPayload(payload);
     if (lessonPayload != null) {
       unawaited(NotificationHistoryService.addNotification(
-        id: payload,
         title: lessonPayload.lessonTitle,
         body: 'Tap to continue reading',
         payload: payload,
@@ -462,7 +487,6 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
     final bibleReference = NotificationService.parseBiblePayload(payload);
     if (bibleReference != null) {
       unawaited(NotificationHistoryService.addNotification(
-        id: payload,
         title: 'Happy Sabbath',
         body: bibleReference,
         payload: payload,
@@ -473,20 +497,13 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
     }
 
     if (payload == 'open_app') {
-      unawaited(NotificationHistoryService.addNotification(
-        id: payload,
-        title: 'Advent Study Hub',
-        body: 'You opened the app from a notification',
-        payload: payload,
-      ));
       _openAppHome();
       return;
     }
     if (payload == null || payload.isEmpty || payload == 'open_today_lesson') {
       unawaited(NotificationHistoryService.addNotification(
-        id: payload ?? '',
         title: 'Sabbath School',
-        body: "It's time for your daily lesson study",
+        body: "Daily lesson study reminder",
         payload: payload,
       ));
       unawaited(NotificationHistoryService.markReadByPayload(payload ?? ''));

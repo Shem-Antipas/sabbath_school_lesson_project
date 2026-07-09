@@ -85,7 +85,8 @@ final quarterlyListProvider = FutureProvider<List<Quarterly>>((ref) async {
     final localData = await db.getStoredQuarterlies(language: lang);
 
     if (localData.isEmpty) {
-      throw Exception("No internet connection and no cached data found.");
+      debugPrint("⚠️ No internet connection and no cached data found. Returning empty list.");
+      return [];
     }
     return localData;
   }

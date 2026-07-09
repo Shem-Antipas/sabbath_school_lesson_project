@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:hive/hive.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -32,10 +33,24 @@ class CloudBackupService {
     return ts != null ? DateTime.fromMillisecondsSinceEpoch(ts) : null;
   }
 
-  static String? _uid() => FirebaseAuth.instance.currentUser?.uid;
+  static Future<String?> _uid() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user != null) return user.uid;
+    // On cold start currentUser is null until authStateChanges fires.
+    // Wait for the persisted session to restore before giving up.
+    try {
+      final resolved = await FirebaseAuth.instance
+          .authStateChanges()
+          .first
+          .timeout(const Duration(seconds: 5));
+      return resolved?.uid;
+    } catch (_) {
+      return null;
+    }
+  }
 
   static Future<bool> backup() async {
-    final uid = _uid();
+    final uid = await _uid();
     if (uid == null) return false;
 
     try {
@@ -70,7 +85,7 @@ class CloudBackupService {
   }
 
   static Future<bool> restore() async {
-    final uid = _uid();
+    final uid = await _uid();
     if (uid == null) return false;
 
     try {
@@ -116,9 +131,21 @@ class CloudBackupService {
     }
   }
 
+  static Future<bool> isSignedIn() async {
+    final uid = await _uid();
+    return uid != null;
+  }
+
+  /// Returns `true` if a backup exists, `false` otherwise.
+  /// Use [lastErrorMessage] for details if the check itself failed.
+  static String? lastErrorMessage;
+
   static Future<bool> isBackupAvailable() async {
-    final uid = _uid();
-    if (uid == null) return false;
+    final uid = await _uid();
+    if (uid == null) {
+      lastErrorMessage = null; // not signed in — caller can show its own message
+      return false;
+    }
     try {
       final doc = await FirebaseFirestore.instance
           .collection(_streakCollection)
@@ -126,8 +153,11 @@ class CloudBackupService {
           .collection(_prefsDocument)
           .doc('backup')
           .get();
+      lastErrorMessage = null;
       return doc.exists;
-    } catch (_) {
+    } catch (e) {
+      lastErrorMessage = e.toString();
+      debugPrint("CloudBackupService.isBackupAvailable error: $e");
       return false;
     }
   }

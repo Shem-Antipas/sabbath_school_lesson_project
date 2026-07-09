@@ -75,6 +75,24 @@ class NotificationHistoryService {
     await prefs.setString(_storageKey, json.encode(trimmed.map((n) => n.toJson()).toList()));
   }
 
+  /// Removes duplicates for the same day + payload, keeping only the latest.
+  /// This cleans up stale schedule-time entries from previous app versions.
+  static Future<void> deduplicate() async {
+    final notifications = await load();
+    final seen = <String>{};
+    final deduped = <AppNotification>[];
+    for (final n in notifications) {
+      final key = '${_dayKey(n.timestamp)}|${n.payload ?? ''}';
+      if (seen.contains(key)) continue;
+      seen.add(key);
+      deduped.add(n);
+    }
+    if (deduped.length != notifications.length) await save(deduped);
+  }
+
+  static String _dayKey(DateTime dt) =>
+      '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+
   static Future<void> addNotification({
     required String title,
     required String body,
@@ -82,6 +100,14 @@ class NotificationHistoryService {
     String? id,
   }) async {
     final notifications = await load();
+    final dayKey = _dayKey(DateTime.now());
+    final dupKey = '$dayKey|${payload ?? ''}';
+
+    // Remove any existing entry for the same day + payload (dedupe)
+    notifications.removeWhere(
+      (n) => '${_dayKey(n.timestamp)}|${n.payload ?? ''}' == dupKey,
+    );
+
     notifications.insert(
       0,
       AppNotification(

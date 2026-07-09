@@ -14,7 +14,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 final apiProvider = Provider((ref) => ApiService());
 
 class ApiService {
-  final Dio _dio = Dio();
+  final Dio _dio = Dio(
+    BaseOptions(
+      connectTimeout: const Duration(seconds: 10),
+      receiveTimeout: const Duration(seconds: 15),
+    ),
+  );
   static final Map<String, List<Quarterly>> _runtimeQuarterlyCache =
       <String, List<Quarterly>>{};
   static final Map<String, List<Lesson>> _runtimeLessonsListCache =

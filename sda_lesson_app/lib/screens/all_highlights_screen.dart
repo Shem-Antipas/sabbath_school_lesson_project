@@ -55,7 +55,7 @@ class _AllHighlightsScreenState extends State<AllHighlightsScreen> {
     'HB': 'HB.jpg',
     'HP': 'HP.jpg',
     'LHU': 'LHU.jpg',
-    'MAR': 'Mar.jpg',
+    'MAR': 'MAR.jpg',
     'ML': 'ML.jpg',
     'OFC': 'OFC.jpg',
     'OHC': 'OHC.jpg',

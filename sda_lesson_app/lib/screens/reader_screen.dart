@@ -669,7 +669,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       return RegExp(RegExp.escape(normalized), caseSensitive: false);
     }
 
-    final separator = r'(?:\s|&nbsp;|&#160;|<br\s*/?>)+';
+    final separator = r'(?:\s|&nbsp;|&#160;|<br\s*/?>|<[^>]*>|&#?\w+;)+';
     final escaped = words.map(RegExp.escape).join(separator);
     return RegExp(escaped, caseSensitive: false, dotAll: true);
   }

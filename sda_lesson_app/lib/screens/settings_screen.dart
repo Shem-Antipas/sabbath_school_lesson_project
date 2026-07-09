@@ -201,6 +201,7 @@ class SettingsScreen extends ConsumerWidget {
                 subtitle: reminderTime.format(context),
                 onTap: pickReminderTime,
               ),
+
             ],
           ),
           _SettingsSection(
@@ -388,24 +389,52 @@ class SettingsScreen extends ConsumerWidget {
   }
 
   Future<void> _handleCloudBackup(BuildContext context) async {
+    final signedIn = await CloudBackupService.isSignedIn();
+    if (!signedIn) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Sign in on the Profile tab to enable cloud backup.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
     final success = await CloudBackupService.backup();
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(success ? 'Backup complete!' : 'Backup failed. Sign in to proceed.'),
+        content: Text(success ? 'Backup complete!' : 'Backup failed. Please try again.'),
         behavior: SnackBarBehavior.floating,
       ),
     );
   }
 
   Future<void> _handleCloudRestore(BuildContext context) async {
-    final exists = await CloudBackupService.isBackupAvailable();
-    if (!exists) {
+    final signedIn = await CloudBackupService.isSignedIn();
+    if (!signedIn) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('No backup found. Sign in and create one first.'),
+          content: Text('Sign in on the Profile tab to restore from cloud.'),
           behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    final exists = await CloudBackupService.isBackupAvailable();
+    if (!exists) {
+      if (!context.mounted) return;
+      final errorMsg = CloudBackupService.lastErrorMessage;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            errorMsg != null
+                ? 'Backup check failed: $errorMsg'
+                : 'No backup found. Tap "Backup Now" first.',
+          ),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 4),
         ),
       );
       return;
@@ -414,7 +443,7 @@ class SettingsScreen extends ConsumerWidget {
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(success ? 'Restore complete!' : 'Restore failed.'),
+        content: Text(success ? 'Restore complete!' : 'Restore failed. Please try again.'),
         behavior: SnackBarBehavior.floating,
       ),
     );

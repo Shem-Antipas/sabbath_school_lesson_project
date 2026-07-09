@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:hive/hive.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
 // ✅ FIX 1: Add 'as fln' to alias the package. This prevents namespace collisions.
@@ -12,6 +13,8 @@ import 'package:flutter_timezone/flutter_timezone.dart';
 import '../models/lesson.dart';
 import '../models/quarterly.dart';
 import 'api_service.dart';
+import 'notification_history_service.dart';
+import 'reading_streak_service.dart';
 
 @pragma('vm:entry-point')
 void notificationTapBackground(fln.NotificationResponse response) {
@@ -34,6 +37,8 @@ class NotificationService {
   String _resolvedTzName = 'UTC';
   static const int dailyReminderId = 0;
   static const int sabbathReminderId = 1;
+  static const int streakNudgeId = 2;
+  static const int lapseNudgeId = 3;
   static const int dailyReminderBaseId = 1000;
   static const int dailyReminderWindowDays = 21;
   static const String _openLessonPayloadPrefix = 'open_lesson|';
@@ -479,6 +484,15 @@ class NotificationService {
 
     await resyncSabbathReminderFromStorage();
     await resyncReminderFromStorage();
+
+    if (isSabbathHoursNow()) {
+      await cancelNotification(streakNudgeId);
+      await cancelNotification(lapseNudgeId);
+    } else {
+      await scheduleStreakNudge();
+      await scheduleLapseNotification();
+    }
+
     await debugDumpPendingReminders();
   }
 
@@ -564,6 +578,17 @@ class NotificationService {
     }
 
     await debugDumpPendingReminders();
+
+    try {
+      await NotificationHistoryService.addNotification(
+        title: title,
+        body: body,
+        payload: payload,
+      );
+    } catch (e) {
+      debugPrint("Failed to record scheduled notification in history: $e");
+    }
+
     debugPrint(
       "Scheduled daily notification for ${time.hour}:${time.minute}. "
       "Next: $scheduledDate (exact=$useExact, mode=$primaryScheduleMode, tz=$_resolvedTzName)",
@@ -691,10 +716,7 @@ class NotificationService {
     return _DailyLessonReminderCopy(
       title: title,
       body: body,
-      payload: buildLessonPayload(
-        lessonIndex: targetReadId,
-        lessonTitle: title,
-      ),
+      payload: 'open_today_lesson',
     );
   }
 
@@ -830,7 +852,72 @@ class NotificationService {
     await prefs.setString('$prefix.payload', copy.payload);
   }
 
-  Future<void> scheduleWeeklySabbathNotification() async {
+  static bool isSabbathHoursNow({int sabbathStartHour = 18, int sabbathStartMinute = 0}) {
+    final now = DateTime.now();
+    // Friday after sunset → Sabbath begins
+    if (now.weekday == DateTime.friday) {
+      if (now.hour > sabbathStartHour) return true;
+      if (now.hour == sabbathStartHour && now.minute >= sabbathStartMinute) return true;
+    }
+    // Saturday before sunset → still Sabbath
+    if (now.weekday == DateTime.saturday) {
+      if (now.hour < sabbathStartHour) return true;
+      if (now.hour == sabbathStartHour && now.minute < sabbathStartMinute) return true;
+    }
+    return false;
+  }
+
+  Future<void> scheduleStreakNudge() async {
+    if (isSabbathHoursNow()) return;
+    final box = await Hive.openBox('reading_streaks');
+    final lastReadAt = box.get('last_read_at') as String?;
+    if (lastReadAt == null) return;
+    final lastRead = DateTime.tryParse(lastReadAt);
+    if (lastRead == null) return;
+    final now = DateTime.now();
+    final isToday = lastRead.year == now.year && lastRead.month == now.month && lastRead.day == now.day;
+    if (isToday) return;
+    final snapshot = await ReadingStreakService.getSnapshot();
+    if (snapshot.currentStreak < 3) return;
+    await scheduleDailyNotification(
+      id: streakNudgeId,
+      title: 'Keep Your Streak',
+      body: "Keep your ${snapshot.currentStreak}-day streak alive — today's reading is waiting.",
+      time: const TimeOfDay(hour: 19, minute: 0),
+      payload: 'open_today_lesson',
+    );
+  }
+
+  Future<void> scheduleLapseNotification() async {
+    if (isSabbathHoursNow()) return;
+    final prefs = await SharedPreferences.getInstance();
+    final lastNotified = prefs.getString('last_lapse_notified_at');
+    if (lastNotified != null) {
+      final notified = DateTime.tryParse(lastNotified);
+      if (notified != null && DateTime.now().difference(notified).inDays < 5) return;
+    }
+    final box = await Hive.openBox('reading_streaks');
+    final lastReadAt = box.get('last_read_at') as String?;
+    if (lastReadAt == null) return;
+    final lastRead = DateTime.tryParse(lastReadAt);
+    if (lastRead == null) return;
+    final daysSince = DateTime.now().difference(lastRead).inDays;
+    if (daysSince < 5 || daysSince > 7) return;
+    final lastLesson = box.get('last_read_source') as String? ?? 'your lesson';
+    await scheduleDailyNotification(
+      id: lapseNudgeId,
+      title: "We've Missed You",
+      body: "It's been a week — pick up where you left off in $lastLesson.",
+      time: const TimeOfDay(hour: 10, minute: 0),
+      payload: 'open_today_lesson',
+    );
+    await prefs.setString('last_lapse_notified_at', DateTime.now().toIso8601String());
+  }
+
+  Future<void> scheduleWeeklySabbathNotification({
+    int sabbathHour = 18,
+    int sabbathMinute = 30,
+  }) async {
     final verse = _sabbathVerseOfWeek();
     final reference = _extractReferenceFromSabbathVerse(verse);
     final details = fln.NotificationDetails(
@@ -858,7 +945,11 @@ class NotificationService {
     );
 
     await flutterLocalNotificationsPlugin.cancel(id: sabbathReminderId);
-    final nextFriday = _nextFridayAtSixThirty();
+    final nextFriday = _nextWeekdayAtTime(
+      DateTime.friday,
+      sabbathHour,
+      sabbathMinute,
+    );
     final useExact = await canScheduleExactAlarms();
     final primaryMode = useExact
         ? fln.AndroidScheduleMode.exactAllowWhileIdle
@@ -1044,7 +1135,10 @@ class NotificationService {
   Future<void> resyncSabbathReminderFromStorage() async {
     // Always keep Sabbath reminder active by default.
     // Delivery still depends on OS notification permission.
-    await scheduleWeeklySabbathNotification();
+    await scheduleWeeklySabbathNotification(
+      sabbathHour: 18,
+      sabbathMinute: 30,
+    );
   }
 
   Future<void> debugDumpPendingReminders() async {
@@ -1085,18 +1179,18 @@ class NotificationService {
     return scheduledDate;
   }
 
-  tz.TZDateTime _nextFridayAtSixThirty() {
+  tz.TZDateTime _nextWeekdayAtTime(int weekday, int hour, int minute) {
     final now = tz.TZDateTime.now(tz.local);
     var scheduled = tz.TZDateTime(
       tz.local,
       now.year,
       now.month,
       now.day,
-      18,
-      30,
+      hour,
+      minute,
     );
 
-    while (scheduled.weekday != DateTime.friday || !scheduled.isAfter(now)) {
+    while (scheduled.weekday != weekday || !scheduled.isAfter(now)) {
       scheduled = scheduled.add(const Duration(days: 1));
     }
     return scheduled;
