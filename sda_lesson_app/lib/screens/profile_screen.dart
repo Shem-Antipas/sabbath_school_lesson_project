@@ -175,7 +175,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               Text(
                 'Edit your name',
                 style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
               const SizedBox(height: 6),
@@ -392,7 +392,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                             .toUpperCase(),
                                         style: TextStyle(
                                           fontSize: 34,
-                                          fontWeight: FontWeight.w900,
+                                          fontWeight: FontWeight.w700,
                                           color: isDark
                                               ? Colors.white
                                               : colorScheme.primary,
@@ -432,7 +432,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: theme.textTheme.headlineSmall
-                                      ?.copyWith(fontWeight: FontWeight.w900),
+                                      ?.copyWith(fontWeight: FontWeight.w700),
                                 ),
                               ),
                               const SizedBox(width: 8),
@@ -724,7 +724,7 @@ class _SignOutCard extends StatelessWidget {
                 'Sign Out',
                 style: theme.textTheme.titleSmall?.copyWith(
                   color: danger,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ],

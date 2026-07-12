@@ -265,7 +265,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         'Welcome back',
                         style: theme.textTheme.displaySmall?.copyWith(
                           color: textColor,
-                          fontWeight: FontWeight.w900,
+                          fontWeight: FontWeight.w700,
                           letterSpacing: -0.8,
                         ),
                       ),
@@ -419,7 +419,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   text: 'Create one',
                                   style: TextStyle(
                                     color: textColor,
-                                    fontWeight: FontWeight.w900,
+                                    fontWeight: FontWeight.w700,
                                   ),
                                 ),
                               ],
@@ -619,7 +619,7 @@ class _ResetPasswordSheetState extends State<_ResetPasswordSheet> {
                       Text(
                         'Reset password',
                         style: theme.textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w900,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                       const SizedBox(height: 3),

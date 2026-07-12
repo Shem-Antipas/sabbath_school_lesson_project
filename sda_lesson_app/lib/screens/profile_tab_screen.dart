@@ -57,7 +57,7 @@ class ProfileTabScreen extends StatelessWidget {
                         'Profile',
                         style: GoogleFonts.poppins(
                           fontSize: 34,
-                          fontWeight: FontWeight.w900,
+                          fontWeight: FontWeight.w700,
                           color: theme.colorScheme.onSurface,
                         ),
                       ),
@@ -160,7 +160,7 @@ class _StudySpaceCard extends StatelessWidget {
             style: GoogleFonts.poppins(
               color: Colors.white,
               fontSize: 24,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w700,
             ),
           ),
           const SizedBox(height: 8),

@@ -154,7 +154,7 @@ Future<T?> showModernActionDialog<T>({
                 style: TextStyle(
                   color: colorScheme.onSurface,
                   fontSize: 20,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
               const SizedBox(height: 8),
@@ -278,7 +278,7 @@ class ConnectionErrorCard extends StatelessWidget {
               title,
               style: TextStyle(
                 color: colorScheme.onSurface,
-                fontWeight: FontWeight.w900,
+                fontWeight: FontWeight.w700,
                 fontSize: 20,
               ),
             ),
@@ -400,7 +400,7 @@ Future<T?> showModernConnectionDialog<T>({
                 style: TextStyle(
                   color: colorScheme.onSurface,
                   fontSize: 20,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
               const SizedBox(height: 8),

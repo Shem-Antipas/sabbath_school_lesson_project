@@ -157,7 +157,7 @@ class _DonateHero extends StatelessWidget {
                     'Partner with us',
                     style: textTheme.headlineSmall?.copyWith(
                       color: Colors.white,
-                      fontWeight: FontWeight.w900,
+                      fontWeight: FontWeight.w700,
                       height: 1.05,
                     ),
                   ),
@@ -251,7 +251,7 @@ class _DonationOptionCard extends StatelessWidget {
                           child: Text(
                             title,
                             style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w900,
+                              fontWeight: FontWeight.w700,
                               color: colorScheme.onSurface,
                             ),
                           ),

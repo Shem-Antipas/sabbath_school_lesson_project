@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:flutter_widget_from_html/flutter_widget_from_html.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sda_lesson_app/models/lesson_content.dart' as reader;
@@ -28,6 +29,7 @@ import '../widgets/vertical_reading_progress_bar.dart';
 import '../services/tts_voice_service.dart';
 import '../widgets/app_ui.dart';
 import '../theme/app_theme.dart';
+import '../theme/app_transitions.dart';
 import '../services/highlight_sync_service.dart';
 import '../services/reading_streak_service.dart';
 import '../utils/highlight_theme.dart';
@@ -148,12 +150,14 @@ class ReaderScreen extends ConsumerStatefulWidget {
   final String lessonIndex;
   final String lessonTitle;
   final String? initialHighlightedText;
+  final String? heroTag;
 
   const ReaderScreen({
     super.key,
     required this.lessonIndex,
     required this.lessonTitle,
     this.initialHighlightedText,
+    this.heroTag,
   });
 
   @override
@@ -1867,8 +1871,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
           onPressed: () {
             Navigator.push(
               context,
-              MaterialPageRoute(
-                builder: (context) => OriginalLessonLayoutScreen(
+              AppTransitions.slideUp(
+                OriginalLessonLayoutScreen(
                   parentLessonIndex: parentLessonIndex,
                   lessonTitle: widget.lessonTitle,
                 ),
@@ -1884,8 +1888,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
               if (quarterlyId.isNotEmpty) {
                 Navigator.push(
                   context,
-                  MaterialPageRoute(
-                    builder: (context) => LessonListScreen(
+                  AppTransitions.slideUp(
+                    LessonListScreen(
                       quarterlyId: quarterlyId,
                       quarterlyTitle: "Lessons",
                     ),
@@ -2849,12 +2853,12 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
       Navigator.push(
         context,
-        MaterialPageRoute(
-          builder: (context) => BibleReaderScreen(
+        AppTransitions.slideUp(
+          BibleReaderScreen(
             chapterId: "$bookId.$chapter",
             reference: "$fullName $chapter",
             targetVerse: 1,
-            version: targetVersion, // ✅ Pass version here
+            version: targetVersion,
           ),
         ),
       );
@@ -2863,17 +2867,14 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     }
   }
 
-  // ✅ SINGLE DEFINITION: Opens the actual Reader Screen
-  // Ensure you have DELETED any other version of _openChapter in this file.
   void _openChapter(String bookId, int chapter, int verse, {String? fullName}) {
-    // Use the full name from the parser (e.g., "Philippians") for the screen title
     final String displayTitle =
         fullName ?? (BibleApiService.englishNames[bookId] ?? bookId);
 
     Navigator.push(
       context,
-      MaterialPageRoute(
-        builder: (context) => BibleReaderScreen(
+      AppTransitions.slideUp(
+        BibleReaderScreen(
           chapterId: "$bookId.$chapter",
           reference: "$displayTitle $chapter",
           targetVerse: verse,
@@ -2889,7 +2890,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
   // --- HEADER IMAGE ---
   Widget _buildHeaderImage(String title, String? imageUrl) {
-    return Container(
+    final imageContent = Container(
       height: 280,
       width: double.infinity,
       decoration: BoxDecoration(
@@ -2918,15 +2919,22 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         child: Text(
           title,
           textAlign: TextAlign.center,
-          style: const TextStyle(
+          style: GoogleFonts.playfairDisplay(
             color: Colors.white,
             fontSize: 26,
-            fontWeight: FontWeight.bold,
-            fontFamily: 'Serif',
+            fontWeight: FontWeight.w700,
           ),
         ),
       ),
     );
+
+    if (widget.heroTag != null) {
+      return Hero(
+        tag: widget.heroTag!,
+        child: imageContent,
+      );
+    }
+    return imageContent;
   }
 
   // --- NAVIGATION MENU ---
@@ -3056,8 +3064,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                           if (isDrawer) Navigator.pop(context);
                           Navigator.push(
                             context,
-                            MaterialPageRoute(
-                              builder: (context) => OriginalLessonLayoutScreen(
+                            AppTransitions.slideUp(
+                              OriginalLessonLayoutScreen(
                                 parentLessonIndex: parentLessonIndex,
                                 lessonTitle: widget.lessonTitle,
                                 initialTabTitle: widget.lessonTitle,
@@ -3092,8 +3100,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                         if (isDrawer) Navigator.pop(context);
                         Navigator.push(
                           context,
-                          MaterialPageRoute(
-                            builder: (context) => OriginalLessonLayoutScreen(
+                          AppTransitions.slideUp(
+                            OriginalLessonLayoutScreen(
                               parentLessonIndex: parentLessonIndex,
                               lessonTitle: widget.lessonTitle,
                               initialTabTitle: widget.lessonTitle,
@@ -4184,13 +4192,12 @@ class _BibleVerseSheetState extends State<BibleVerseSheet> {
 
                               Navigator.push(
                                 context,
-                                MaterialPageRoute(
-                                  builder: (context) => BibleReaderScreen(
+                                AppTransitions.slideUp(
+                                  BibleReaderScreen(
                                     chapterId: "${p['bookId']}.${p['chapter']}",
                                     reference:
                                         "$chapterReference ${p['chapter']}",
-                                    targetVerse: 1, // Start at Verse 1
-                                    // ✅ PASS THE VERSION: This tells BibleReaderScreen which table to query
+                                    targetVerse: 1,
                                     version: targetVersion,
                                   ),
                                 ),

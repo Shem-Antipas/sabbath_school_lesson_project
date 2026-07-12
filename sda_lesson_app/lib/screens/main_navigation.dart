@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/hymnal_provider.dart';
+import '../theme/app_transitions.dart';
 import 'dashboard_screen.dart';
 import 'reader_screen.dart';
 import 'bible_reader_screen.dart';
@@ -66,8 +67,8 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
         final nav = _navigatorKeys[1].currentState;
         if (nav == null) return;
         nav.push(
-          MaterialPageRoute(
-            builder: (_) => ReaderScreen(
+          AppTransitions.slideUp(
+            ReaderScreen(
               lessonIndex: lessonIndex,
               lessonTitle: widget.initialLessonTitle ?? 'Today\'s Lesson',
             ),
@@ -98,8 +99,8 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
         final nav = _navigatorKeys[1].currentState;
         if (nav == null) return;
         nav.push(
-          MaterialPageRoute(
-            builder: (_) => BibleReaderScreen(
+          AppTransitions.slideUp(
+            BibleReaderScreen(
               chapterId: chapterId,
               reference: reference,
               targetVerse: widget.initialBibleTargetVerse,

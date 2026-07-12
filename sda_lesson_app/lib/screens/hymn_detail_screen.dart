@@ -452,7 +452,7 @@ ${AppShareInfo.playStoreUrl}
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: 24,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w700,
               color: isDark ? Colors.white : const Color(0xFF082A5C),
               letterSpacing: 1.5,
             ),
@@ -1115,7 +1115,7 @@ class _HymnEditScreenState extends State<HymnEditScreen> {
                       color: textColor,
                       fontSize: 34,
                       height: 1.08,
-                      fontWeight: FontWeight.w900,
+                      fontWeight: FontWeight.w700,
                     ),
                     decoration: const InputDecoration(
                       border: InputBorder.none,
@@ -1251,7 +1251,7 @@ class _EditToolButton extends StatelessWidget {
           minimumSize: const Size(44, 44),
         ),
         icon: label != null
-            ? Text(label!, style: const TextStyle(fontWeight: FontWeight.w900))
+            ? Text(label!, style: const TextStyle(fontWeight: FontWeight.w700))
             : Icon(icon),
       ),
     );
@@ -1649,7 +1649,7 @@ class _HymnPresentationScreenState extends State<HymnPresentationScreen> {
                                       color: textColor,
                                       fontSize: 42,
                                       height: 1.12,
-                                      fontWeight: FontWeight.w900,
+                                      fontWeight: FontWeight.w700,
                                     ),
                                   ),
                                   const SizedBox(height: 12),

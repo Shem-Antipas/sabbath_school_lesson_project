@@ -12,6 +12,7 @@ import '../screens/mission_quarterly_reader_screen.dart';
 import '../screens/reader_screen.dart';
 import '../services/bible_api_service.dart';
 import '../services/reading_streak_service.dart';
+import '../theme/app_theme.dart';
 
 class ReadingStreakCard extends StatelessWidget {
   final EdgeInsetsGeometry padding;
@@ -85,15 +86,15 @@ class _ReadingStreakPanel extends StatelessWidget {
                   width: 50,
                   height: 50,
                   decoration: BoxDecoration(
-                    color: colorScheme.primary,
+                    color: AppTokens.accentGoldFor(Theme.of(context).brightness),
                     borderRadius: BorderRadius.circular(14),
                   ),
                   alignment: Alignment.center,
                   child: Text(
                     currentStreak.toString(),
                     style: theme.textTheme.titleLarge?.copyWith(
-                      color: colorScheme.onPrimary,
-                      fontWeight: FontWeight.w900,
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
@@ -105,7 +106,7 @@ class _ReadingStreakPanel extends StatelessWidget {
                       Text(
                         'Study Streak',
                         style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w900,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                       const SizedBox(height: 3),
@@ -481,7 +482,7 @@ class _StreakInsightsBody extends StatelessWidget {
         Text(
           resourceHeading,
           style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w900,
+            fontWeight: FontWeight.w700,
           ),
         ),
         if (isSpecificDateMode) ...[
@@ -585,7 +586,7 @@ class _SummaryStat extends StatelessWidget {
             value,
             style: theme.textTheme.headlineSmall?.copyWith(
               color: colorScheme.primary,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w700,
             ),
           ),
           const SizedBox(height: 4),
@@ -756,7 +757,7 @@ class _WeeklyStreakGraph extends StatelessWidget {
           Text(
             '${week.readDays}/7 days studied',
             style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w700,
             ),
           ),
           const SizedBox(height: 4),
@@ -843,7 +844,7 @@ class _DateStreakSummaryCard extends StatelessWidget {
                 Text(
                   dateLabel(date),
                   style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
                 const SizedBox(height: 4),
@@ -858,7 +859,7 @@ class _DateStreakSummaryCard extends StatelessWidget {
                   resourceLabel(resourceCount),
                   style: theme.textTheme.labelMedium?.copyWith(
                     color: colorScheme.primary,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ],
@@ -901,7 +902,7 @@ class _WeekDayBar extends StatelessWidget {
           count > 0 ? count.toString() : '',
           style: theme.textTheme.labelSmall?.copyWith(
             color: colorScheme.primary,
-            fontWeight: FontWeight.w900,
+            fontWeight: FontWeight.w700,
           ),
         ),
         const SizedBox(height: 6),
@@ -926,7 +927,7 @@ class _WeekDayBar extends StatelessWidget {
             color: day.isToday
                 ? colorScheme.primary
                 : colorScheme.onSurface.withValues(alpha: 0.62),
-            fontWeight: day.isToday ? FontWeight.w900 : FontWeight.w700,
+            fontWeight: day.isToday ? FontWeight.w700 : FontWeight.w700,
           ),
         ),
       ],
@@ -941,19 +942,19 @@ class _MetricPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final gold = AppTokens.accentGoldFor(Theme.of(context).brightness);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: colorScheme.primary.withValues(alpha: 0.11),
+        color: gold.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(999),
       ),
       child: Text(
         label,
         style: TextStyle(
-          color: colorScheme.primary,
+          color: gold,
           fontSize: 11,
-          fontWeight: FontWeight.w900,
+          fontWeight: FontWeight.w700,
         ),
       ),
     );
@@ -971,13 +972,14 @@ class _StreakDayBubble extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
+    final gold = AppTokens.accentGoldFor(isDark ? Brightness.dark : Brightness.light);
     final activeColor = day.isRead
-        ? colorScheme.primary
+        ? gold
         : colorScheme.surfaceContainerHighest.withValues(
             alpha: isDark ? 0.42 : 0.70,
           );
     final textColor = day.isRead
-        ? colorScheme.onPrimary
+        ? Colors.white
         : colorScheme.onSurface.withValues(alpha: 0.56);
 
     return InkWell(
@@ -1003,7 +1005,7 @@ class _StreakDayBubble extends StatelessWidget {
               day.isRead ? 'R' : '-',
               style: theme.textTheme.titleSmall?.copyWith(
                 color: textColor,
-                fontWeight: FontWeight.w900,
+                fontWeight: FontWeight.w700,
                 height: 1,
               ),
             ),
@@ -1015,7 +1017,7 @@ class _StreakDayBubble extends StatelessWidget {
               color: day.isToday
                   ? colorScheme.primary
                   : colorScheme.onSurface.withValues(alpha: 0.58),
-              fontWeight: day.isToday ? FontWeight.w900 : FontWeight.w700,
+              fontWeight: day.isToday ? FontWeight.w700 : FontWeight.w700,
             ),
           ),
         ],
@@ -1064,7 +1066,7 @@ class _StreakDayResourcesSheet extends StatelessWidget {
               Text(
                 '${day.label} ${day.date.day}',
                 style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
               const SizedBox(height: 4),
@@ -1158,7 +1160,7 @@ class _StreakResourceTile extends StatelessWidget {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w900,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                   if (entry.subtitle.isNotEmpty) ...[
@@ -1177,7 +1179,7 @@ class _StreakResourceTile extends StatelessWidget {
                     _sourceLabel(entry.source),
                     style: theme.textTheme.labelSmall?.copyWith(
                       color: colorScheme.primary,
-                      fontWeight: FontWeight.w900,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ],
@@ -1189,7 +1191,7 @@ class _StreakResourceTile extends StatelessWidget {
                 'Open',
                 style: theme.textTheme.labelMedium?.copyWith(
                   color: colorScheme.primary,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ],
@@ -1431,7 +1433,7 @@ class _FallbackCover extends StatelessWidget {
         initials.isEmpty ? 'A' : initials,
         style: TextStyle(
           color: colorScheme.onPrimary,
-          fontWeight: FontWeight.w900,
+          fontWeight: FontWeight.w700,
         ),
       ),
     );

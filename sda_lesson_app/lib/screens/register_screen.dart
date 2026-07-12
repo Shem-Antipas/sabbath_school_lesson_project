@@ -256,7 +256,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         'Create account',
                         style: theme.textTheme.displaySmall?.copyWith(
                           color: textColor,
-                          fontWeight: FontWeight.w900,
+                          fontWeight: FontWeight.w700,
                           letterSpacing: -0.8,
                         ),
                       ),
@@ -403,7 +403,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                   text: 'Log in',
                                   style: TextStyle(
                                     color: textColor,
-                                    fontWeight: FontWeight.w900,
+                                    fontWeight: FontWeight.w700,
                                   ),
                                 ),
                               ],

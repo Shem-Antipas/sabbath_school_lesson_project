@@ -402,7 +402,7 @@ class _MissionQuarterlyReaderScreenState
                                   style: Theme.of(context).textTheme.titleLarge
                                       ?.copyWith(
                                         fontSize: 19,
-                                        fontWeight: FontWeight.w900,
+                                        fontWeight: FontWeight.w700,
                                       ),
                                 ),
                                 const SizedBox(height: 2),
@@ -528,7 +528,7 @@ class _MissionQuarterlyReaderScreenState
                                                   color: isSelected
                                                       ? colorScheme.onPrimary
                                                       : colorScheme.primary,
-                                                  fontWeight: FontWeight.w900,
+                                                  fontWeight: FontWeight.w700,
                                                 ),
                                               ),
                                             ),

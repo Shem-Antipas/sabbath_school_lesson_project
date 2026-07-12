@@ -20,6 +20,8 @@ class AppTokens {
   static const Color brandSurfaceDark = Color(0xFF111827);
   static const Color accentMaroon = Color(0xFF7D2D3B);
   static const Color accentCyan = Color(0xFF42A6B8);
+  static const Color accentGold = Color(0xFFC9952C);
+  static const Color accentGoldLight = Color(0xFFD4A853);
   static const Color darkAccentBlue = Color(0xFFB9D4FF);
   static const Color darkAccentBlueStrong = Color(0xFF2E5FAD);
   static const Color darkAccentBlueSurface = Color(0xFF13233F);
@@ -44,6 +46,12 @@ class AppTokens {
         ? darkAccentBlueBorder
         : const Color(0xFFB8C7F8);
   }
+
+  static Color accentGoldFor(Brightness brightness) {
+    return brightness == Brightness.dark
+        ? const Color(0xFFD4A853)
+        : const Color(0xFFC9952C);
+  }
 }
 
 class AppTheme {
@@ -51,10 +59,33 @@ class AppTheme {
     final scheme = ColorScheme.fromSeed(
       seedColor: AppTokens.brandBlue,
       brightness: Brightness.light,
+    ).copyWith(
+      tertiary: AppTokens.accentGold,
     );
 
-    final baseTextTheme = GoogleFonts.poppinsTextTheme(
+    final poppinsText = GoogleFonts.poppinsTextTheme(
       ThemeData.light().textTheme,
+    );
+    final displayText = GoogleFonts.playfairDisplayTextTheme(
+      ThemeData.light().textTheme,
+    );
+
+    final baseTextTheme = poppinsText.copyWith(
+      displayLarge: displayText.displayLarge?.copyWith(
+        fontWeight: FontWeight.w700,
+      ),
+      displayMedium: displayText.displayMedium?.copyWith(
+        fontWeight: FontWeight.w700,
+      ),
+      displaySmall: displayText.displaySmall?.copyWith(
+        fontWeight: FontWeight.w700,
+      ),
+      headlineLarge: displayText.headlineLarge?.copyWith(
+        fontWeight: FontWeight.w700,
+      ),
+      headlineMedium: displayText.headlineMedium?.copyWith(
+        fontWeight: FontWeight.w700,
+      ),
     );
 
     return ThemeData(
@@ -70,9 +101,9 @@ class AppTheme {
         foregroundColor: Colors.white,
         centerTitle: true,
         elevation: 0,
-        titleTextStyle: baseTextTheme.titleLarge?.copyWith(
+        titleTextStyle: GoogleFonts.poppins(
           color: Colors.white,
-          fontWeight: FontWeight.w800,
+          fontWeight: FontWeight.w700,
           fontSize: 20,
         ),
       ),
@@ -132,8 +163,8 @@ class AppTheme {
           minimumSize: const Size(48, 46),
           backgroundColor: AppTokens.brandBlue,
           foregroundColor: Colors.white,
-          textStyle: baseTextTheme.labelLarge?.copyWith(
-            fontWeight: FontWeight.w800,
+          textStyle: GoogleFonts.poppins(
+            fontWeight: FontWeight.w700,
           ),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppTokens.radiusMd),
@@ -144,7 +175,7 @@ class AppTheme {
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(48, 46),
           foregroundColor: AppTokens.brandBlue,
-          textStyle: baseTextTheme.labelLarge?.copyWith(
+          textStyle: GoogleFonts.poppins(
             fontWeight: FontWeight.w700,
           ),
           shape: RoundedRectangleBorder(
@@ -167,10 +198,32 @@ class AppTheme {
           onPrimaryContainer: const Color(0xFFE4F8FD),
           secondary: AppTokens.accentCyan,
           onSecondary: AppTokens.brandNavy,
+          tertiary: AppTokens.accentGoldLight,
         );
 
-    final baseTextTheme = GoogleFonts.poppinsTextTheme(
+    final poppinsText = GoogleFonts.poppinsTextTheme(
       ThemeData.dark().textTheme,
+    );
+    final displayText = GoogleFonts.playfairDisplayTextTheme(
+      ThemeData.dark().textTheme,
+    );
+
+    final baseTextTheme = poppinsText.copyWith(
+      displayLarge: displayText.displayLarge?.copyWith(
+        fontWeight: FontWeight.w700,
+      ),
+      displayMedium: displayText.displayMedium?.copyWith(
+        fontWeight: FontWeight.w700,
+      ),
+      displaySmall: displayText.displaySmall?.copyWith(
+        fontWeight: FontWeight.w700,
+      ),
+      headlineLarge: displayText.headlineLarge?.copyWith(
+        fontWeight: FontWeight.w700,
+      ),
+      headlineMedium: displayText.headlineMedium?.copyWith(
+        fontWeight: FontWeight.w700,
+      ),
     );
 
     return ThemeData(
@@ -186,9 +239,9 @@ class AppTheme {
         foregroundColor: Colors.white,
         centerTitle: true,
         elevation: 0,
-        titleTextStyle: baseTextTheme.titleLarge?.copyWith(
+        titleTextStyle: GoogleFonts.poppins(
           color: Colors.white,
-          fontWeight: FontWeight.w800,
+          fontWeight: FontWeight.w700,
           fontSize: 20,
         ),
       ),
@@ -248,8 +301,8 @@ class AppTheme {
           minimumSize: const Size(48, 46),
           backgroundColor: AppTokens.brandBlue,
           foregroundColor: Colors.white,
-          textStyle: baseTextTheme.labelLarge?.copyWith(
-            fontWeight: FontWeight.w800,
+          textStyle: GoogleFonts.poppins(
+            fontWeight: FontWeight.w700,
           ),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppTokens.radiusMd),
@@ -260,7 +313,7 @@ class AppTheme {
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(48, 46),
           foregroundColor: Colors.white,
-          textStyle: baseTextTheme.labelLarge?.copyWith(
+          textStyle: GoogleFonts.poppins(
             fontWeight: FontWeight.w700,
           ),
           shape: RoundedRectangleBorder(

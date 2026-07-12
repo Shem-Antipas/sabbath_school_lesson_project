@@ -825,7 +825,7 @@ class _MissionStoryTocTile extends StatelessWidget {
                   '${story.weekNumber}',
                   style: TextStyle(
                     color: colorScheme.onPrimaryContainer,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),

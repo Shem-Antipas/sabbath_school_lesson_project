@@ -272,7 +272,7 @@ class _BibleNotesSheetState extends State<BibleNotesSheet> {
                         Text(
                           "Bible Notes",
                           style: Theme.of(context).textTheme.titleLarge
-                              ?.copyWith(fontWeight: FontWeight.w900),
+                              ?.copyWith(fontWeight: FontWeight.w700),
                         ),
                         Text(
                           widget.showAllNotes
@@ -386,7 +386,7 @@ class _BibleNotesSheetState extends State<BibleNotesSheet> {
                                 Text(
                                   note.title,
                                   style: Theme.of(context).textTheme.titleSmall
-                                      ?.copyWith(fontWeight: FontWeight.w900),
+                                      ?.copyWith(fontWeight: FontWeight.w700),
                                 ),
                                 if (note.reference.isNotEmpty) ...[
                                   const SizedBox(height: 2),

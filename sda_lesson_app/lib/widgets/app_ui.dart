@@ -44,7 +44,7 @@ class AppSectionHeader extends StatelessWidget {
               title.toUpperCase(),
               style: TextStyle(
                 fontSize: 16,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w700,
                 color: titleColor,
                 letterSpacing: 1.1,
               ),
@@ -54,7 +54,7 @@ class AppSectionHeader extends StatelessWidget {
             TextButton.icon(
               onPressed: onSeeAll,
               style: TextButton.styleFrom(
-                foregroundColor: titleColor.withValues(alpha: 0.9),
+                foregroundColor: AppTokens.accentGoldFor(Theme.of(context).brightness),
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
               ),
               iconAlignment: IconAlignment.end,

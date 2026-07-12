@@ -41,6 +41,7 @@ import 'downloads_screen.dart';
 import '../utils/egw_cover_resolver.dart';
 import '../utils/special_quarterly_selector.dart';
 import '../theme/app_theme.dart';
+import '../theme/app_transitions.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/reading_streak_card.dart';
 import '../widgets/streak_achievement_sheet.dart';
@@ -397,8 +398,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   // ✅ 2. NAVIGATION LOGIC (Uses _isLessonLoading)
   Future<void> _handleIntelligentLessonNavigation(
     BuildContext context,
-    dynamic quarterly,
-  ) async {
+    dynamic quarterly, {
+    String? heroTag,
+  }) async {
     // Start Loading
     setState(() => _isLessonLoading = true);
 
@@ -462,10 +464,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         if (targetReadId != null) {
           Navigator.push(
             context,
-            MaterialPageRoute(
-              builder: (context) => ReaderScreen(
+            AppTransitions.slideUp(
+              ReaderScreen(
                 lessonIndex: targetReadId!,
                 lessonTitle: targetTitle!,
+                heroTag: heroTag,
               ),
             ),
           );
@@ -473,8 +476,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           // Fallback to list
           Navigator.push(
             context,
-            MaterialPageRoute(
-              builder: (context) => LessonListScreen(
+            AppTransitions.slideUp(
+              LessonListScreen(
                 quarterlyId: quarterly.id,
                 quarterlyTitle: quarterly.title,
               ),
@@ -490,8 +493,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       if (context.mounted) {
         Navigator.push(
           context,
-          MaterialPageRoute(
-            builder: (context) => LessonListScreen(
+          AppTransitions.slideUp(
+            LessonListScreen(
               quarterlyId: quarterly.id,
               quarterlyTitle: quarterly.title,
             ),
@@ -890,64 +893,93 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 padding: const EdgeInsets.fromLTRB(20, 136, 20, 120),
                 sliver: SliverList(
                   delegate: SliverChildListDelegate([
-                    _buildHeroStudySection(
-                      context,
-                      asyncQuarterlies,
-                      aliveInJesusAsync,
-                      activeAdultQuarterly,
-                      activeInverseQuarterly: activeInverseQuarterly,
-                      cornerstoneQuarterly: cornerstoneQuarterly,
-                      realtimeQuarterly: realtimeQuarterly,
+                    StaggeredListItem(
+                      index: 0,
+                      child: _buildHeroStudySection(
+                        context,
+                        asyncQuarterlies,
+                        aliveInJesusAsync,
+                        activeAdultQuarterly,
+                        activeInverseQuarterly: activeInverseQuarterly,
+                        cornerstoneQuarterly: cornerstoneQuarterly,
+                        realtimeQuarterly: realtimeQuarterly,
+                      ),
                     ),
                     const SizedBox(height: 18),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: _buildPremiumVerseCard(context, todayVerse),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(child: _buildPremiumSabbathCountdown(context)),
-                      ],
-                    ),
-                    const SizedBox(height: 24),
-                    _PremiumSectionTitle(
-                      title: 'Continue Reading',
-                      color: theme.colorScheme.onSurface,
-                    ),
-                    const SizedBox(height: 12),
-                    _buildContinueReadingCard(context, continueReadingAsync),
-                    const SizedBox(height: 24),
-                    _PremiumSectionTitle(
-                      title: 'Today\'s Study',
-                      color: theme.colorScheme.onSurface,
-                    ),
-                    const SizedBox(height: 12),
-                    asyncQuarterlies.when(
-                      data: (quarterlies) => _buildTodayStudyCard(
-                        context,
-                        activeAdultQuarterly ??
-                            _findStandardAdultQuarterly(quarterlies),
+                    StaggeredListItem(
+                      index: 1,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: _buildPremiumVerseCard(context, todayVerse),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(child: _buildPremiumSabbathCountdown(context)),
+                        ],
                       ),
-                      loading: () => _buildTodayStudyCard(context, null),
-                      error: (_, __) => _buildTodayStudyCard(context, null),
                     ),
                     const SizedBox(height: 24),
-                    _PremiumSectionTitle(
-                      title: 'Explore',
-                      color: theme.colorScheme.onSurface,
-                    ),
-                    const SizedBox(height: 12),
-                    _buildExploreCategories(context),
-                    const SizedBox(height: 24),
-                    _buildDownloadsSummaryCard(context, downloadSummaryAsync),
-                    const SizedBox(height: 24),
-                    _PremiumSectionTitle(
-                      title: 'Study Streak',
-                      color: theme.colorScheme.onSurface,
+                    StaggeredListItem(
+                      index: 2,
+                      child: const _PremiumSectionTitle(
+                        title: 'This Week\'s Journey',
+                      ),
                     ),
                     const SizedBox(height: 12),
-                    const ReadingStreakCard(),
+                    StaggeredListItem(
+                      index: 3,
+                      child: _buildContinueReadingCard(context, continueReadingAsync),
+                    ),
+                    const SizedBox(height: 24),
+                    StaggeredListItem(
+                      index: 4,
+                      child: const _PremiumSectionTitle(
+                        title: 'Today\'s Study',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    StaggeredListItem(
+                      index: 5,
+                      child: asyncQuarterlies.when(
+                        data: (quarterlies) => _buildTodayStudyCard(
+                          context,
+                          activeAdultQuarterly ??
+                              _findStandardAdultQuarterly(quarterlies),
+                        ),
+                        loading: () => _buildTodayStudyCard(context, null),
+                        error: (_, __) => _buildTodayStudyCard(context, null),
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    StaggeredListItem(
+                      index: 6,
+                      child: const _PremiumSectionTitle(
+                        title: 'Explore',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    StaggeredListItem(
+                      index: 7,
+                      child: _buildExploreCategories(context),
+                    ),
+                    const SizedBox(height: 24),
+                    StaggeredListItem(
+                      index: 8,
+                      child: _buildDownloadsSummaryCard(context, downloadSummaryAsync),
+                    ),
+                    const SizedBox(height: 24),
+                    StaggeredListItem(
+                      index: 9,
+                      child: const _PremiumSectionTitle(
+                        title: 'Study Streak',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    StaggeredListItem(
+                      index: 10,
+                      child: const ReadingStreakCard(),
+                    ),
                   ]),
                 ),
               ),
@@ -1034,15 +1066,19 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      '${_timeGreeting()}, $displayName',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.poppins(
-                        fontSize: 28,
-                        height: 1.08,
-                        fontWeight: FontWeight.w800,
-                        color: theme.colorScheme.onSurface,
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 400),
+                      child: Text(
+                        '${_timeGreeting()}, $displayName',
+                        key: ValueKey('${_timeGreeting()}_$_now'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.playfairDisplay(
+                          fontSize: 28,
+                          height: 1.08,
+                          fontWeight: FontWeight.w700,
+                          color: theme.colorScheme.onSurface,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 7),
@@ -1334,7 +1370,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         progress: progress,
         onTap: adult == null
             ? () => _showNetworkRequiredSheet(context, 'Adult Lesson')
-            : () => _handleIntelligentLessonNavigation(context, adult),
+            : () => _handleIntelligentLessonNavigation(
+                  context, adult,
+                  heroTag: 'lesson-cover-Adult Lesson',
+                ),
       ),
       _HeroStudyFeature(
         label: 'InVerse Lesson',
@@ -1348,7 +1387,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         progress: progress,
         onTap: inverse == null
             ? () => _showNetworkRequiredSheet(context, 'InVerse Lesson')
-            : () => _handleIntelligentLessonNavigation(context, inverse),
+            : () => _handleIntelligentLessonNavigation(
+                  context, inverse,
+                  heroTag: 'lesson-cover-InVerse Lesson',
+                ),
       ),
       _HeroStudyFeature(
         label: 'Cornerstone',
@@ -1633,34 +1675,43 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           fit: StackFit.expand,
           children: [
             if (feature.imageUrl.isNotEmpty)
-              AppNetworkCoverImage(
-                imageUrl: feature.imageUrl,
-                borderRadius: BorderRadius.circular(34),
-                fit: BoxFit.cover,
-                alignment: Alignment.center,
+              Hero(
+                tag: 'lesson-cover-${feature.label}',
+                child: AppNetworkCoverImage(
+                  imageUrl: feature.imageUrl,
+                  borderRadius: BorderRadius.circular(34),
+                  fit: BoxFit.cover,
+                  alignment: Alignment.center,
+                ),
               )
             else if (feature.imageAsset.isNotEmpty)
-              Image.asset(
-                feature.imageAsset,
-                fit: BoxFit.cover,
-                alignment: Alignment.center,
-                errorBuilder: (_, __, ___) => DecoratedBox(
+              Hero(
+                tag: 'lesson-cover-${feature.label}',
+                child: Image.asset(
+                  feature.imageAsset,
+                  fit: BoxFit.cover,
+                  alignment: Alignment.center,
+                  errorBuilder: (_, __, ___) => DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: feature.gradient,
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                    ),
+                  ),
+                ),
+              )
+            else
+              Hero(
+                tag: 'lesson-cover-${feature.label}',
+                child: DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       colors: feature.gradient,
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                     ),
-                  ),
-                ),
-              )
-            else
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: feature.gradient,
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
                   ),
                 ),
               ),
@@ -1699,11 +1750,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     feature.title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.poppins(
+                    style: GoogleFonts.playfairDisplay(
                       color: Colors.white,
                       fontSize: 28,
                       height: 1.05,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -1734,8 +1785,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                                 backgroundColor: Colors.white.withValues(
                                   alpha: 0.18,
                                 ),
-                                valueColor: const AlwaysStoppedAnimation<Color>(
-                                  Color(0xFF7BDFF2),
+                                valueColor: AlwaysStoppedAnimation<Color>(
+                                  AppTokens.accentGoldFor(Theme.of(context).brightness),
                                 ),
                               );
                             },
@@ -1748,8 +1799,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         icon: const Icon(Icons.arrow_forward_rounded, size: 18),
                         label: Text(feature.cta),
                         style: FilledButton.styleFrom(
-                          backgroundColor: Colors.white,
-                          foregroundColor: const Color(0xFF0F2337),
+                          backgroundColor: AppTokens.accentGoldFor(Theme.of(context).brightness),
+                          foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(
                             horizontal: 16,
                             vertical: 13,
@@ -2359,9 +2410,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   Text(
                     'Sabbath School Lesson',
                     style: GoogleFonts.poppins(
-                      color: theme.colorScheme.primary,
+                      color: AppTokens.accentGoldFor(Theme.of(context).brightness),
                       fontSize: 12,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.5,
                     ),
                   ),
                   const SizedBox(height: 5),
@@ -3405,18 +3457,18 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
 class _PremiumSectionTitle extends StatelessWidget {
   final String title;
-  final Color color;
+  final Color? color;
 
-  const _PremiumSectionTitle({required this.title, required this.color});
+  const _PremiumSectionTitle({required this.title, this.color});
 
   @override
   Widget build(BuildContext context) {
     return Text(
       title,
-      style: GoogleFonts.poppins(
+      style: GoogleFonts.playfairDisplay(
         fontSize: 19,
-        fontWeight: FontWeight.w800,
-        color: color,
+        fontWeight: FontWeight.w700,
+        color: color ?? Theme.of(context).colorScheme.onSurface,
       ),
     );
   }

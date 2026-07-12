@@ -11,6 +11,8 @@ import '../models/book_meta.dart';
 import '../models/lesson.dart';
 import '../models/quarterly.dart';
 import '../providers/data_providers.dart';
+import '../theme/app_transitions.dart';
+import '../theme/app_theme.dart';
 import '../utils/egw_cover_resolver.dart';
 import '../utils/special_quarterly_selector.dart';
 import 'alive_in_jesus_reader_screen.dart';
@@ -970,9 +972,9 @@ class _SectionTitle extends StatelessWidget {
       children: [
         Text(
           title,
-          style: GoogleFonts.poppins(
+          style: GoogleFonts.playfairDisplay(
             fontSize: 19,
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w700,
             color: theme.colorScheme.onSurface,
           ),
         ),
@@ -1056,11 +1058,11 @@ class _ExperienceHero extends StatelessWidget {
                       data.title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.poppins(
+                      style: GoogleFonts.playfairDisplay(
                         color: Colors.white,
                         fontSize: 24,
                         height: 1.08,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -1098,13 +1100,11 @@ class _ExperienceHero extends StatelessWidget {
                               data.onTap ??
                               () => Navigator.push(
                                 context,
-                                MaterialPageRoute(
-                                  builder: (_) => data.destination,
-                                ),
+                                AppTransitions.slideUp(data.destination),
                               ),
                           style: FilledButton.styleFrom(
-                            backgroundColor: Colors.white,
-                            foregroundColor: const Color(0xFF102A52),
+                            backgroundColor: AppTokens.accentGoldFor(Theme.of(context).brightness),
+                            foregroundColor: Colors.white,
                             padding: const EdgeInsets.symmetric(
                               horizontal: 16,
                               vertical: 11,
@@ -1272,11 +1272,11 @@ class _HorizontalExperienceCard extends StatelessWidget {
                       data.title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.poppins(
+                      style: GoogleFonts.playfairDisplay(
                         color: Colors.white,
                         fontSize: 18,
                         height: 1.14,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ],
@@ -1361,9 +1361,9 @@ class _RecommendationTile extends StatelessWidget {
                   const SizedBox(height: 3),
                   Text(
                     data.title,
-                    style: GoogleFonts.poppins(
+                    style: GoogleFonts.playfairDisplay(
                       fontSize: 16,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                   const SizedBox(height: 3),

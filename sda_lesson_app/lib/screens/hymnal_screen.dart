@@ -786,7 +786,7 @@ class _StickyTopicHeaderDelegate extends SliverPersistentHeaderDelegate {
         title.toUpperCase(),
         style: TextStyle(
           fontSize: 13,
-          fontWeight: FontWeight.w900,
+          fontWeight: FontWeight.w700,
           color: isDark ? Colors.white70 : const Color(0xFF082A5C),
           letterSpacing: 1.1,
         ),
