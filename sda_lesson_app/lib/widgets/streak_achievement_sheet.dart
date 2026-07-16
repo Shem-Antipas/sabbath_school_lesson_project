@@ -38,12 +38,14 @@ class _StreakAchievementSheetState extends State<StreakAchievementSheet> {
     final theme = Theme.of(context);
     final c = widget.achievement.badgeColors;
 
+    final screenHeight = MediaQuery.of(context).size.height;
+
     return Padding(
       padding: EdgeInsets.only(
         bottom: MediaQuery.of(context).viewInsets.bottom,
       ),
       child: SizedBox(
-        height: 460,
+        height: screenHeight * 0.75,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -57,11 +59,13 @@ class _StreakAchievementSheetState extends State<StreakAchievementSheet> {
               ),
             ),
             const SizedBox(height: 16),
-            RepaintBoundary(
-              key: _badgeKey,
-              child: _BadgeCard(
-                achievement: widget.achievement,
-                colors: c,
+            Flexible(
+              child: RepaintBoundary(
+                key: _badgeKey,
+                child: _BadgeCard(
+                  achievement: widget.achievement,
+                  colors: c,
+                ),
               ),
             ),
             const SizedBox(height: 20),
@@ -157,7 +161,7 @@ class _BadgeCard extends StatelessWidget {
 
     return Container(
       width: 280,
-      padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 20),
+      padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 20),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
@@ -177,8 +181,8 @@ class _BadgeCard extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 72,
-            height: 72,
+            width: 64,
+            height: 64,
             decoration: BoxDecoration(
               color: colors.light.withValues(alpha: 0.25),
               shape: BoxShape.circle,
@@ -186,11 +190,11 @@ class _BadgeCard extends StatelessWidget {
             child: Center(
               child: Text(
                 achievement.iconAsset,
-                style: const TextStyle(fontSize: 36),
+                style: const TextStyle(fontSize: 32),
               ),
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           Text(
             'Achievement Unlocked!',
             style: theme.textTheme.labelLarge?.copyWith(
@@ -201,32 +205,36 @@ class _BadgeCard extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             achievement.title,
-            style: theme.textTheme.headlineSmall?.copyWith(
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.titleMedium?.copyWith(
               fontWeight: FontWeight.w800,
               color: Colors.white,
             ),
             textAlign: TextAlign.center,
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           Text(
             achievement.description,
-            style: theme.textTheme.bodyMedium?.copyWith(
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(
               color: colors.light.withValues(alpha: 0.9),
             ),
             textAlign: TextAlign.center,
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 14),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Image.asset(
                 AppShareInfo.appIconAsset,
-                width: 24,
-                height: 24,
+                width: 20,
+                height: 20,
                 errorBuilder: (_, __, ___) =>
-                    const Icon(Icons.church, color: Colors.white70, size: 24),
+                    Icon(Icons.church, color: Colors.white70, size: 20),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               Text(
                 AppShareInfo.appName,
                 style: theme.textTheme.labelMedium?.copyWith(

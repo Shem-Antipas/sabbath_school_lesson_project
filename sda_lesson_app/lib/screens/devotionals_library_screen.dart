@@ -12,7 +12,7 @@ import '../utils/global_devotional_search.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/connection_error_card.dart';
 import '../widgets/skeleton_loader.dart';
-import '../theme/app_theme.dart';
+import '../theme/app_colors.dart';
 
 // ✅ Local Model
 class DevotionalBook {
@@ -616,7 +616,7 @@ class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text("${book.title} offline download removed."),
-          backgroundColor: Colors.blueGrey,
+          backgroundColor: Theme.of(context).extension<AppColors>()?.textSecondary ?? Colors.blueGrey,
         ),
       );
     }
@@ -647,9 +647,9 @@ class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
     if (keysToDelete.isEmpty) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text("No devotional downloads to clear."),
-          backgroundColor: Colors.blueGrey,
+        SnackBar(
+          content: const Text("No devotional downloads to clear."),
+          backgroundColor: Theme.of(context).extension<AppColors>()?.textSecondary ?? Colors.blueGrey,
         ),
       );
       return;
@@ -695,7 +695,7 @@ class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text("Cleared ${keysToDelete.length} devotional cache items."),
-        backgroundColor: Colors.blueGrey,
+        backgroundColor: Theme.of(context).extension<AppColors>()?.textSecondary ?? Colors.blueGrey,
       ),
     );
   }
@@ -1143,7 +1143,7 @@ class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
                   : "${book.title}: downloaded $downloaded/$totalChapters, failed $failed, unresolved $unresolved.",
             ),
             backgroundColor: wasStopped
-                ? Colors.blueGrey
+                ? (Theme.of(context).extension<AppColors>()?.textSecondary ?? Colors.blueGrey)
                 : (isComplete ? Colors.green : Colors.orange),
           ),
         );
@@ -1172,9 +1172,9 @@ class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final appColors = Theme.of(context).extension<AppColors>();
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bgColor = isDark ? const Color(0xFF121212) : const Color(0xFFFBFBFD);
-    const appBlue = Color(0xFF06275C);
 
     return Scaffold(
       backgroundColor: bgColor,
@@ -1183,7 +1183,7 @@ class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
           "Devotionals",
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
         ),
-        backgroundColor: appBlue,
+        backgroundColor: appColors!.accent,
         foregroundColor: Colors.white,
         elevation: 0,
         centerTitle: true,
@@ -1239,7 +1239,7 @@ class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
               ),
               itemCount: _books.length,
               itemBuilder: (context, index) {
-                return _buildBookCard(context, _books[index], isDark);
+                return _buildBookCard(context, _books[index], isDark, appColors);
               },
             ),
     );
@@ -1249,6 +1249,7 @@ class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
     BuildContext context,
     DevotionalBook book,
     bool isDark,
+    AppColors? appColors,
   ) {
     final bool isDownloaded = _downloadedBooks.contains(book.id);
     final bool isDownloading = _downloadingBooks.contains(book.id);
@@ -1385,7 +1386,7 @@ class _DevotionalsLibraryScreenState extends State<DevotionalsLibraryScreen> {
                                 ? Colors.orange.withValues(alpha: 0.9)
                                 : (statusLabel == "Downloading"
                                       ? Colors.teal.withValues(alpha: 0.9)
-                                      : Colors.blueGrey.withValues(alpha: 0.9)),
+                                      : (appColors?.textSecondary ?? Colors.blueGrey).withValues(alpha: 0.9)),
                             borderRadius: BorderRadius.circular(10),
                           ),
                           child: Text(
@@ -1450,6 +1451,7 @@ class MonthSelectionScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final appColors = Theme.of(context).extension<AppColors>();
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bgColor = isDark ? const Color(0xFF121212) : Colors.white;
     final textColor = isDark ? Colors.white : Colors.black87;
@@ -1462,7 +1464,7 @@ class MonthSelectionScreen extends StatelessWidget {
           book.title,
           style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
         ),
-        backgroundColor: AppTokens.brandBlue,
+        backgroundColor: appColors!.accent,
         foregroundColor: Colors.white,
         centerTitle: true,
       ),

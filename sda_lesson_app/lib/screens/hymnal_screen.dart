@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/hymnal_provider.dart';
+import '../theme/app_colors.dart';
 import 'hymn_detail_screen.dart';
 import '../services/analytics_service.dart';
 
@@ -138,9 +139,10 @@ class HymnalScreen extends ConsumerWidget {
 
     // Theme Logic for Dialog
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final appColors = Theme.of(context).extension<AppColors>();
     final dialogBg = isDark ? const Color(0xFF1E1E1E) : Colors.white;
     final textColor = isDark ? Colors.white : Colors.black;
-    final displayColor = isDark ? Colors.white : const Color(0xFF082A5C);
+    final displayColor = isDark ? Colors.white : appColors?.accent;
     final btnBg = isDark ? Colors.grey[800] : Colors.grey[200];
 
     showDialog(
@@ -199,7 +201,7 @@ class HymnalScreen extends ConsumerWidget {
                             style: ElevatedButton.styleFrom(
                               padding: EdgeInsets.zero,
                               backgroundColor: isGoBtn
-                                  ? const Color(0xFF082A5C)
+                                  ? appColors?.accent
                                   : btnBg,
                               foregroundColor: isGoBtn
                                   ? Colors.white
@@ -294,18 +296,18 @@ class HymnalScreen extends ConsumerWidget {
     });
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final appColors = Theme.of(context).extension<AppColors>();
 
     // Theme Colors
     final backgroundColor = isDark
         ? const Color(0xFF121212)
         : const Color(0xFFF7F4F2);
-    const brandColor = Color(0xFF082A5C);
     const appBarTextColor = Colors.white;
 
     return Scaffold(
       backgroundColor: backgroundColor,
       appBar: AppBar(
-        backgroundColor: brandColor,
+        backgroundColor: appColors?.accent,
         elevation: 0,
         leading: const Icon(Icons.chevron_left, color: Colors.white),
         title: Column(
@@ -382,7 +384,7 @@ class HymnalScreen extends ConsumerWidget {
                               ? Icons.radio_button_checked
                               : Icons.radio_button_unchecked,
                           color: isSelected
-                              ? const Color(0xFF082A5C)
+                              ? appColors?.accent
                               : Colors.grey,
                           size: 22,
                         ),
@@ -412,7 +414,7 @@ class HymnalScreen extends ConsumerWidget {
             _buildHeader(context, ref, hymns, isDark),
             _buildCategoryTabs(ref, isDark),
             if (sortMode == 'Topics' && currentLanguage == HymnLanguage.english)
-              _buildEnglishTopicScroller(ref, isDark, hymns),
+              _buildEnglishTopicScroller(context, ref, isDark, hymns),
             Expanded(child: _buildMainList(context, ref, hymns, isDark)),
           ],
         ),
@@ -428,9 +430,10 @@ class HymnalScreen extends ConsumerWidget {
     List<Hymn> hymns,
     bool isDark,
   ) {
+    final appColors = Theme.of(context).extension<AppColors>();
     final currentLanguage = ref.watch(hymnLanguageProvider);
     return Container(
-      color: const Color(0xFF082A5C),
+      color: appColors?.accent,
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       child: Row(
         children: [
@@ -517,10 +520,12 @@ class HymnalScreen extends ConsumerWidget {
   }
 
   Widget _buildEnglishTopicScroller(
+    BuildContext context,
     WidgetRef ref,
     bool isDark,
     List<Hymn> hymns,
   ) {
+    final appColors = Theme.of(context).extension<AppColors>();
     final grouped = _groupEnglishHymnsByRange(hymns);
     final selected = ref.watch(hymnTopicFilterProvider);
     final topics = grouped.keys.toList();
@@ -537,12 +542,12 @@ class HymnalScreen extends ConsumerWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
           decoration: BoxDecoration(
             color: isSelected
-                ? const Color(0xFF082A5C)
+                ? (appColors?.accent ?? const Color(0xFF082A5C))
                 : (isDark ? const Color(0xFF252525) : Colors.white),
             borderRadius: BorderRadius.circular(999),
             border: Border.all(
               color: isSelected
-                  ? const Color(0xFF082A5C)
+                  ? (appColors?.accent ?? const Color(0xFF082A5C))
                   : (isDark ? Colors.white10 : Colors.black12),
             ),
           ),
@@ -657,10 +662,11 @@ class HymnalScreen extends ConsumerWidget {
     bool isDark,
     WidgetRef ref,
   ) {
+    final appColors = Theme.of(context).extension<AppColors>();
     final cardBg = isDark ? const Color(0xFF1E1E1E) : Colors.white;
     final textColor = isDark ? Colors.white : Colors.black;
     final avatarBg = isDark ? Colors.grey[800] : const Color(0xFFF7F4F2);
-    final numberColor = isDark ? Colors.white : const Color(0xFF082A5C);
+    final numberColor = isDark ? Colors.white : appColors?.accent;
     final currentLanguage = ref.watch(hymnLanguageProvider);
     final collections = ref.watch(hymnCollectionsProvider).valueOrNull;
     final isFavourite =
@@ -705,7 +711,7 @@ class HymnalScreen extends ConsumerWidget {
                   isFavourite
                       ? Icons.bookmark_rounded
                       : Icons.bookmark_border_rounded,
-                  color: isFavourite ? const Color(0xFF082A5C) : Colors.grey,
+                  color: isFavourite ? appColors?.accent : Colors.grey,
                 ),
                 onPressed: () async {
                   await toggleHymnInCollection(
@@ -777,6 +783,7 @@ class _StickyTopicHeaderDelegate extends SliverPersistentHeaderDelegate {
     double shrinkOffset,
     bool overlapsContent,
   ) {
+    final appColors = Theme.of(context).extension<AppColors>();
     return Container(
       height: 40,
       color: isDark ? const Color(0xFF121212) : const Color(0xFFF7F4F2),
@@ -787,7 +794,7 @@ class _StickyTopicHeaderDelegate extends SliverPersistentHeaderDelegate {
         style: TextStyle(
           fontSize: 13,
           fontWeight: FontWeight.w700,
-          color: isDark ? Colors.white70 : const Color(0xFF082A5C),
+          color: isDark ? Colors.white70 : appColors?.accent,
           letterSpacing: 1.1,
         ),
       ),

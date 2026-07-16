@@ -11,6 +11,7 @@ import '../services/highlight_sync_service.dart';
 import '../utils/egw_cover_resolver.dart';
 import '../utils/highlight_theme.dart';
 import '../widgets/app_ui.dart';
+import '../theme/app_colors.dart';
 import '../widgets/skeleton_loader.dart';
 import 'bible_reader_screen.dart';
 import 'devotional_reader_screen.dart';
@@ -596,6 +597,7 @@ class _AllHighlightsScreenState extends State<AllHighlightsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final appColors = Theme.of(context).extension<AppColors>();
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bg = isDark ? const Color(0xFF101216) : const Color(0xFFF7F8FC);
     final filters = widget.initialFilter == 'bible'
@@ -613,7 +615,7 @@ class _AllHighlightsScreenState extends State<AllHighlightsScreen> {
       appBar: buildStandardAppBar(
         context: context,
         title: const Text('My Highlights'),
-        backgroundColor: const Color(0xFF06275C),
+        backgroundColor: appColors!.accent,
         foregroundColor: Colors.white,
         actions: [
           IconButton(

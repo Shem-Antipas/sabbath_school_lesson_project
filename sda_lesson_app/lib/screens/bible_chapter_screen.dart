@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:sda_lesson_app/theme/app_colors.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../services/bible_api_service.dart';
 import '../providers/bible_provider.dart';
@@ -23,6 +24,7 @@ class BibleChapterScreen extends ConsumerWidget {
     final BibleApiService apiService = BibleApiService();
 
     // Theme Logic
+    final appColors = Theme.of(context).extension<AppColors>();
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final backgroundColor = isDark
         ? const Color(0xFF121212)
@@ -42,7 +44,7 @@ class BibleChapterScreen extends ConsumerWidget {
           ),
         ),
         centerTitle: true,
-        backgroundColor: const Color(0xFF06275C),
+        backgroundColor: appColors!.accent,
         elevation: 0,
         foregroundColor: Colors.white,
         actions: [
@@ -146,7 +148,7 @@ class BibleChapterScreen extends ConsumerWidget {
                       ),
                     ],
                     border: Border.all(
-                      color: isDark ? Colors.white10 : Colors.blue.shade100,
+                      color: isDark ? Colors.white10 : appColors!.surface,
                     ),
                   ),
                   alignment: Alignment.center,
@@ -155,7 +157,7 @@ class BibleChapterScreen extends ConsumerWidget {
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 16,
-                      color: isDark ? Colors.white : Colors.blue.shade800,
+                      color: isDark ? Colors.white : appColors!.accent,
                     ),
                   ),
                 ),

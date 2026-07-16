@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../services/bible_api_service.dart';
 import 'bible_reader_screen.dart';
 import '../widgets/app_ui.dart';
-import '../theme/app_theme.dart';
+import '../theme/app_colors.dart';
 import '../widgets/skeleton_loader.dart';
 
 class BibleVerseScreen extends ConsumerStatefulWidget {
@@ -37,6 +37,7 @@ class _BibleVerseScreenState extends ConsumerState<BibleVerseScreen> {
   @override
   Widget build(BuildContext context) {
     // 1. THEME DETECTION
+    final appColors = Theme.of(context).extension<AppColors>();
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     // 2. DYNAMIC COLORS
@@ -47,13 +48,13 @@ class _BibleVerseScreenState extends ConsumerState<BibleVerseScreen> {
     final textColor = isDark ? Colors.white : Colors.black87;
 
     // FIX: Use White for text in Dark Mode, Brand Red for Light Mode
-    final accentColor = isDark ? Colors.white : AppTokens.brandBlue;
+    final accentColor = appColors!.accent;
 
     return Scaffold(
       backgroundColor: backgroundColor,
       appBar: buildStandardAppBar(
         context: context,
-        backgroundColor: AppTokens.brandBlue,
+        backgroundColor: appColors.accent,
         foregroundColor: Colors.white,
         title: Text(
           "${widget.bookName} ${widget.chapterNumber}",

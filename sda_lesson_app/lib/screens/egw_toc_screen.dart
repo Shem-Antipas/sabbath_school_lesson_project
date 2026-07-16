@@ -7,7 +7,7 @@ import '../models/book_meta.dart';
 import '../services/egw_api_service.dart'; // ✅ Import API Service
 import 'egw_book_detail_screen.dart';
 import '../widgets/app_ui.dart';
-import '../theme/app_theme.dart';
+import '../theme/app_colors.dart';
 import '../widgets/skeleton_loader.dart';
 import '../utils/search_highlight_helper.dart';
 
@@ -140,12 +140,13 @@ class _EGWTableOfContentsScreenState extends State<EGWTableOfContentsScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final appColors = Theme.of(context).extension<AppColors>();
     final textColor = isDark ? Colors.white : Colors.black87;
     final iconColor = isDark ? Colors.white70 : Colors.grey;
     final avatarBgColor = isDark
         ? Colors.grey[800]
-        : const Color(0xFF06275C).withValues(alpha: 0.1);
-    final avatarTextColor = isDark ? Colors.white : AppTokens.brandBlue;
+        : appColors!.accent.withValues(alpha: 0.1);
+    final avatarTextColor = isDark ? Colors.white : appColors!.accent;
 
     final bool canSearch = !_isLoading && _chapters.isNotEmpty;
 

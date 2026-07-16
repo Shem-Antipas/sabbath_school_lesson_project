@@ -98,9 +98,11 @@ class NotificationHistoryService {
     required String body,
     String? payload,
     String? id,
+    DateTime? timestamp,
   }) async {
     final notifications = await load();
-    final dayKey = _dayKey(DateTime.now());
+    final ts = timestamp ?? DateTime.now();
+    final dayKey = _dayKey(ts);
     final dupKey = '$dayKey|${payload ?? ''}';
 
     // Remove any existing entry for the same day + payload (dedupe)
@@ -111,10 +113,10 @@ class NotificationHistoryService {
     notifications.insert(
       0,
       AppNotification(
-        id: id ?? DateTime.now().millisecondsSinceEpoch.toString(),
+        id: id ?? ts.millisecondsSinceEpoch.toString(),
         title: title,
         body: body,
-        timestamp: DateTime.now(),
+        timestamp: ts,
         payload: payload,
       ),
     );

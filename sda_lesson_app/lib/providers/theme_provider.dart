@@ -2,38 +2,44 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-// 1. The Provider Definition
+// Theme mode provider
 final themeProvider = StateNotifierProvider<ThemeController, ThemeMode>((ref) {
-  return ThemeController();
+  return ThemeController(ref);
 });
 
-// 2. The Controller Logic
+// Warm flag provider (separate so changing it triggers rebuild)
+final isWarmProvider = StateProvider<bool>((ref) => false);
+
 class ThemeController extends StateNotifier<ThemeMode> {
-  // Default to System settings initially
-  ThemeController() : super(ThemeMode.system) {
+  final Ref _ref;
+
+  ThemeController(this._ref) : super(ThemeMode.system) {
     _loadTheme();
   }
 
   static const _key = 'theme_mode';
 
-  // Load saved theme from phone storage
   Future<void> _loadTheme() async {
     final prefs = await SharedPreferences.getInstance();
     final String? savedTheme = prefs.getString(_key);
 
     if (savedTheme == 'light') {
       state = ThemeMode.light;
+      _ref.read(isWarmProvider.notifier).state = false;
     } else if (savedTheme == 'dark') {
       state = ThemeMode.dark;
+      _ref.read(isWarmProvider.notifier).state = false;
+    } else if (savedTheme == 'warm') {
+      state = ThemeMode.dark;
+      _ref.read(isWarmProvider.notifier).state = true;
     } else {
       state = ThemeMode.system;
+      _ref.read(isWarmProvider.notifier).state = false;
     }
   }
 
-  // Save user choice
   Future<void> setTheme(ThemeMode mode) async {
-    state = mode; // Update UI immediately
-
+    state = mode;
     final prefs = await SharedPreferences.getInstance();
     if (mode == ThemeMode.light) {
       await prefs.setString(_key, 'light');
@@ -42,5 +48,11 @@ class ThemeController extends StateNotifier<ThemeMode> {
     } else {
       await prefs.setString(_key, 'system');
     }
+  }
+
+  Future<void> setWarmTheme() async {
+    state = ThemeMode.dark;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_key, 'warm');
   }
 }

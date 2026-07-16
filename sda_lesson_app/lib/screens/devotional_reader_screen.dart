@@ -15,6 +15,7 @@ import '../services/reading_streak_service.dart';
 import '../services/resource_link_resolver.dart';
 import '../services/tts_voice_service.dart';
 import '../theme/app_theme.dart';
+import '../theme/app_colors.dart';
 import '../utils/bible_reference_parser.dart';
 import '../utils/highlight_theme.dart';
 import '../utils/search_highlight_helper.dart';
@@ -1134,6 +1135,7 @@ class _DevotionalReaderScreenState
     final bgColor = isDark ? const Color(0xFF121212) : Colors.white;
     final textColor = isDark ? Colors.grey[200] : Colors.grey[900];
     final verseColor = isDark ? Colors.grey[400] : Colors.grey[800];
+    final appColors = Theme.of(context).extension<AppColors>();
 
     return Scaffold(
       backgroundColor: bgColor,
@@ -1464,7 +1466,7 @@ class _DevotionalReaderScreenState
                                                       color: isDark
                                                           ? AppTokens
                                                                 .darkAccentBlue
-                                                          : Colors.blue[700],
+                                                          : appColors!.accent,
                                                     ),
                                                   ),
                                                 ),

@@ -524,6 +524,7 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     // Watch the smart theme provider
     final themeMode = ref.watch(themeProvider);
+    final isWarm = ref.watch(isWarmProvider);
     ref.watch(keepScreenOnProvider);
 
     return MaterialApp(
@@ -539,8 +540,8 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
       // LIGHT THEME
       theme: AppTheme.light(),
 
-      // DARK THEME
-      darkTheme: AppTheme.dark(),
+      // DARK THEME (or warm if selected)
+      darkTheme: isWarm ? AppTheme.warm() : AppTheme.dark(),
 
       themeMode: themeMode,
       home: const SplashScreen(),

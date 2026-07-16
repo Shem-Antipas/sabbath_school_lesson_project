@@ -584,6 +584,7 @@ class NotificationService {
         title: title,
         body: body,
         payload: payload,
+        timestamp: scheduledDate,
       );
     } catch (e) {
       debugPrint("Failed to record scheduled notification in history: $e");

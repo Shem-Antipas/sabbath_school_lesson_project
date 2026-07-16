@@ -16,7 +16,7 @@ import '../services/highlight_sync_service.dart';
 import '../services/reading_streak_service.dart';
 import '../services/resource_link_resolver.dart';
 import '../services/tts_voice_service.dart';
-import '../theme/app_theme.dart';
+import '../theme/app_colors.dart';
 import '../utils/bible_reference_parser.dart';
 import '../utils/highlight_theme.dart';
 import '../utils/search_highlight_helper.dart';
@@ -172,7 +172,6 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
 
   final ValueNotifier<bool> _playingNotifier = ValueNotifier(false);
   final ValueNotifier<double> _progressNotifier = ValueNotifier(0.0);
-  static const Color _appBlue = Color(0xFF06275C);
   bool _didInitialSearchJump = false;
   bool _searchPhraseMatchInCurrentView = false;
   List<_SearchHit> _searchHits = const <_SearchHit>[];
@@ -1526,11 +1525,12 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final appColors = Theme.of(context).extension<AppColors>();
 
     // ✅ FIX: NON-NULLABLE COLOR FALLBACK
     final Color appBarColor = isDark
         ? (Colors.grey[900] ?? Colors.black)
-        : const Color(0xFF06275C);
+        : appColors!.accent;
     final Color readerBg = isDark ? const Color(0xFF121212) : Colors.white;
 
     return Scaffold(
@@ -1586,7 +1586,7 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
                   itemBuilder: (context, index) {
                     final item = _currentViewItems[index];
                     if (item.type == ItemType.navigation) {
-                      return _buildNavigationFooter(isDark);
+                      return _buildNavigationFooter(context, isDark);
                     }
                     return _buildContentItem(context, index, item);
                   },
@@ -1740,7 +1740,8 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     );
   }
 
-  Widget _buildNavigationFooter(bool isDark) {
+  Widget _buildNavigationFooter(BuildContext context, bool isDark) {
+    final appColors = Theme.of(context).extension<AppColors>();
     bool hasNext = false;
     if (widget.bookMeta.filePath.isNotEmpty) {
       hasNext = _currentChapterIndex < _localChapters.length - 1;
@@ -1769,7 +1770,7 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
               style: ElevatedButton.styleFrom(
                 backgroundColor: isDark
                     ? Theme.of(context).colorScheme.primary
-                    : const Color(0xFF06275C),
+                    : appColors!.accent,
                 foregroundColor: Colors.white,
               ),
             ),
@@ -1946,11 +1947,12 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
   ) {
     final String text = item.text;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final appColors = Theme.of(context).extension<AppColors>();
     final isHeader = item.type == ItemType.header;
     final Color textColor = isHeader
-        ? (isDark ? Colors.white : _appBlue)
+        ? (isDark ? Colors.white : appColors!.accent)
         : (Theme.of(context).textTheme.bodyMedium?.color ?? Colors.black87);
-    final Color citationColor = isDark ? AppTokens.darkAccentBlue : _appBlue;
+    final Color citationColor = appColors!.accent;
     final TextStyle baseStyle = isHeader
         ? TextStyle(
             fontSize: _fontSize + 6,

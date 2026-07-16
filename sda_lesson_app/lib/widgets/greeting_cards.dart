@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../services/greeting_service.dart';
 import '../theme/app_theme.dart';
+import '../theme/app_colors.dart';
 
 // --- NEW YEAR CARD ---
 class NewYearCard extends StatefulWidget {
@@ -23,6 +24,7 @@ class _NewYearCardState extends State<NewYearCard> {
   @override
   Widget build(BuildContext context) {
     if (!_isVisible) return const SizedBox.shrink();
+    final appColors = Theme.of(context).extension<AppColors>();
 
     return Container(
       margin: const EdgeInsets.only(bottom: 24),
@@ -33,7 +35,7 @@ class _NewYearCardState extends State<NewYearCard> {
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
-            color: AppTokens.darkAccentBlueStrong.withValues(alpha: 0.2),
+            color: appColors!.accent.withValues(alpha: 0.2),
             blurRadius: 15,
             offset: const Offset(0, 5),
           ),

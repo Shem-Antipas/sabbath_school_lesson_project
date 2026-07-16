@@ -13,12 +13,22 @@ import '../services/notification_service.dart';
 import '../services/sync_service.dart';
 import '../services/cloud_backup_service.dart';
 import '../theme/app_theme.dart';
+import '../theme/app_colors.dart';
 
 Color _settingsAccentColor(BuildContext context) {
-  return AppTokens.interactiveBlue(Theme.of(context).brightness);
+  final appColors = Theme.of(context).extension<AppColors>();
+  final isDark = Theme.of(context).brightness == Brightness.dark;
+  if (isDark) {
+    return appColors?.textPrimary ?? Colors.white;
+  }
+  return appColors?.accent ?? AppTokens.interactiveBlue(Theme.of(context).brightness);
 }
 
-Color _settingsSelectedColor(BuildContext context) {
+Color _settingsSelectedColor(BuildContext context, WidgetRef ref) {
+  final isWarm = ref.watch(isWarmProvider);
+  if (isWarm) {
+    return AppColors.warm.accent;
+  }
   return AppTokens.interactiveBlueStrong(Theme.of(context).brightness);
 }
 
@@ -37,6 +47,8 @@ class SettingsScreen extends ConsumerWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final isDarkMode = theme.brightness == Brightness.dark;
+    final isWarm = ref.watch(isWarmProvider);
+    final appColors = Theme.of(context).extension<AppColors>();
 
     Future<void> setReminderEnabled(bool val) async {
       await ref.read(reminderEnabledProvider.notifier).setEnabled(val);
@@ -191,7 +203,7 @@ class SettingsScreen extends ConsumerWidget {
                     ? "Next reminder: ${reminderTime.format(context)}"
                     : "Receive a notification to study at a specific time",
                 value: reminderEnabled,
-                activeColor: AppTokens.brandBlue,
+                activeColor: appColors!.accent,
                 onChanged: setReminderEnabled,
               ),
               _SettingsActionRow(
@@ -211,9 +223,34 @@ class SettingsScreen extends ConsumerWidget {
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 6, 14, 16),
                 child: _ThemeSegmentedControl(
-                  currentTheme: currentTheme,
-                  onChanged: (value) =>
-                      ref.read(themeProvider.notifier).setTheme(value),
+                  selected: isWarm
+                      ? _ThemeOption.warm
+                      : currentTheme == ThemeMode.system
+                          ? _ThemeOption.system
+                          : currentTheme == ThemeMode.dark
+                              ? _ThemeOption.dark
+                              : _ThemeOption.light,
+                  onChanged: (option) {
+                    final notifier = ref.read(themeProvider.notifier);
+                    switch (option) {
+                      case _ThemeOption.system:
+                        ref.read(isWarmProvider.notifier).state = false;
+                        notifier.setTheme(ThemeMode.system);
+                        break;
+                      case _ThemeOption.light:
+                        ref.read(isWarmProvider.notifier).state = false;
+                        notifier.setTheme(ThemeMode.light);
+                        break;
+                      case _ThemeOption.dark:
+                        ref.read(isWarmProvider.notifier).state = false;
+                        notifier.setTheme(ThemeMode.dark);
+                        break;
+                      case _ThemeOption.warm:
+                        ref.read(isWarmProvider.notifier).state = true;
+                        notifier.setWarmTheme();
+                        break;
+                    }
+                  },
                 ),
               ),
             ],
@@ -227,7 +264,7 @@ class SettingsScreen extends ConsumerWidget {
                 title: "Keep Screen Awake",
                 subtitle: "Prevent the screen from sleeping while reading.",
                 value: keepScreenOn,
-                activeColor: AppTokens.accentCyan,
+                activeColor: appColors!.accent,
                 onChanged: (val) =>
                     ref.read(keepScreenOnProvider.notifier).setEnabled(val),
               ),
@@ -683,17 +720,18 @@ class _SettingsHero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final appColors = Theme.of(context).extension<AppColors>();
     return Container(
       padding: const EdgeInsets.all(22),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: isDarkMode
-              ? [
+              ?               [
                   const Color(0xFF07111F),
-                  AppTokens.darkAccentBlueSurface,
-                  AppTokens.darkAccentBlueStrong,
+                  appColors!.surface,
+                  appColors!.accent,
                 ]
-              : [AppTokens.brandBlue, AppTokens.accentCyan],
+              : [appColors!.accent, AppTokens.accentCyan],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
@@ -879,7 +917,7 @@ class _SettingsActionRow extends StatelessWidget {
   }
 }
 
-class _SettingsSwitchRow extends StatelessWidget {
+class _SettingsSwitchRow extends ConsumerWidget {
   final IconData icon;
   final String title;
   final String subtitle;
@@ -897,10 +935,10 @@ class _SettingsSwitchRow extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final colorScheme = Theme.of(context).colorScheme;
     final effectiveActiveColor = Theme.of(context).brightness == Brightness.dark
-        ? _settingsSelectedColor(context)
+        ? _settingsSelectedColor(context, ref)
         : activeColor;
     return Padding(
       padding: const EdgeInsets.all(14),
@@ -931,8 +969,16 @@ class _SettingsSwitchRow extends StatelessWidget {
           ),
           Switch(
             value: value,
-            activeThumbColor: effectiveActiveColor,
-            activeTrackColor: effectiveActiveColor.withValues(alpha: 0.36),
+            thumbColor: WidgetStateProperty.resolveWith((states) {
+              if (states.contains(WidgetState.selected)) return effectiveActiveColor;
+              return colorScheme.onSurface.withValues(alpha: 0.6);
+            }),
+            trackColor: WidgetStateProperty.resolveWith((states) {
+              if (states.contains(WidgetState.selected)) {
+                return effectiveActiveColor.withValues(alpha: 0.36);
+              }
+              return colorScheme.onSurface.withValues(alpha: 0.2);
+            }),
             onChanged: onChanged,
           ),
         ],
@@ -964,12 +1010,14 @@ class _SettingsIconTile extends StatelessWidget {
   }
 }
 
+enum _ThemeOption { system, light, dark, warm }
+
 class _ThemeSegmentedControl extends StatelessWidget {
-  final ThemeMode currentTheme;
-  final ValueChanged<ThemeMode> onChanged;
+  final _ThemeOption selected;
+  final ValueChanged<_ThemeOption> onChanged;
 
   const _ThemeSegmentedControl({
-    required this.currentTheme,
+    required this.selected,
     required this.onChanged,
   });
 
@@ -984,23 +1032,29 @@ class _ThemeSegmentedControl extends StatelessWidget {
       ),
       child: Row(
         children: [
-          _ThemeOption(
+          _ThemeOptionButton(
             label: "System",
             icon: Icons.devices_rounded,
-            selected: currentTheme == ThemeMode.system,
-            onTap: () => onChanged(ThemeMode.system),
+            selected: selected == _ThemeOption.system,
+            onTap: () => onChanged(_ThemeOption.system),
           ),
-          _ThemeOption(
+          _ThemeOptionButton(
             label: "Light",
             icon: Icons.light_mode_rounded,
-            selected: currentTheme == ThemeMode.light,
-            onTap: () => onChanged(ThemeMode.light),
+            selected: selected == _ThemeOption.light,
+            onTap: () => onChanged(_ThemeOption.light),
           ),
-          _ThemeOption(
+          _ThemeOptionButton(
             label: "Dark",
             icon: Icons.dark_mode_rounded,
-            selected: currentTheme == ThemeMode.dark,
-            onTap: () => onChanged(ThemeMode.dark),
+            selected: selected == _ThemeOption.dark,
+            onTap: () => onChanged(_ThemeOption.dark),
+          ),
+          _ThemeOptionButton(
+            label: "Warm",
+            icon: Icons.wb_sunny_rounded,
+            selected: selected == _ThemeOption.warm,
+            onTap: () => onChanged(_ThemeOption.warm),
           ),
         ],
       ),
@@ -1008,13 +1062,13 @@ class _ThemeSegmentedControl extends StatelessWidget {
   }
 }
 
-class _ThemeOption extends StatelessWidget {
+class _ThemeOptionButton extends ConsumerWidget {
   final String label;
   final IconData icon;
   final bool selected;
   final VoidCallback onTap;
 
-  const _ThemeOption({
+  const _ThemeOptionButton({
     required this.label,
     required this.icon,
     required this.selected,
@@ -1022,9 +1076,9 @@ class _ThemeOption extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final colorScheme = Theme.of(context).colorScheme;
-    final selectedColor = _settingsSelectedColor(context);
+    final selectedColor = _settingsSelectedColor(context, ref);
     return Expanded(
       child: InkWell(
         borderRadius: BorderRadius.circular(14),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sda_lesson_app/theme/app_colors.dart';
 import '../providers/hymnal_provider.dart';
 import '../theme/app_transitions.dart';
 import 'dashboard_screen.dart';
@@ -212,14 +213,13 @@ class _GlobalHymnMiniPlayer extends ConsumerWidget {
     final hymn = audioState.currentHymn;
     if (hymn == null) return const SizedBox.shrink();
     final isDark = theme.brightness == Brightness.dark;
-    const brandBlue = Color(0xFF06275C);
-    const lightBlue = Color(0xFF4F8CE8);
+    final appColors = Theme.of(context).extension<AppColors>();
     final playerColor = isDark ? const Color(0xFF07111F) : Colors.white;
     final borderColor = isDark
-        ? const Color(0xFF24466E).withValues(alpha: 0.72)
+        ? appColors!.border.withValues(alpha: 0.72)
         : const Color(0xFFD8E6FF);
-    final progressColor = isDark ? lightBlue : brandBlue;
-    final controlColor = isDark ? const Color(0xFF0C3D86) : brandBlue;
+    final progressColor = appColors!.accent;
+    final controlColor = appColors.accent;
 
     final hasDuration = audioState.duration.inMilliseconds > 0;
     final progress = hasDuration
@@ -258,7 +258,7 @@ class _GlobalHymnMiniPlayer extends ConsumerWidget {
                   color: progressColor,
                   backgroundColor: isDark
                       ? Colors.white.withValues(alpha: 0.12)
-                      : const Color(0xFFE8EEF8),
+                      : appColors.border,
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
@@ -269,8 +269,8 @@ class _GlobalHymnMiniPlayer extends ConsumerWidget {
                         height: 42,
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(14),
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFF082A5C), Color(0xFF1552A6)],
+                          gradient: LinearGradient(
+                            colors: [appColors.accent, appColors.accent.withValues(alpha: 0.7)],
                           ),
                         ),
                         child: const Icon(
@@ -290,7 +290,7 @@ class _GlobalHymnMiniPlayer extends ConsumerWidget {
                               overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.titleSmall?.copyWith(
                                 fontWeight: FontWeight.w800,
-                                color: isDark ? Colors.white : brandBlue,
+                                color: isDark ? Colors.white : appColors.accent,
                               ),
                             ),
                             Text(

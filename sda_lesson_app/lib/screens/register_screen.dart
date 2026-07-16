@@ -7,6 +7,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 
 import '../services/sync_service.dart';
 import '../theme/app_theme.dart';
+import '../theme/app_colors.dart';
 import '../widgets/connection_error_card.dart';
 
 class RegisterScreen extends StatefulWidget {
@@ -183,8 +184,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final appColors = Theme.of(context).extension<AppColors>();
     final isDark = theme.brightness == Brightness.dark;
-    final textColor = isDark ? Colors.white : AppTokens.brandBlue;
+    final textColor = isDark ? Colors.white : appColors!.accent;
     final bgGradient = isDark
         ? const [AppTokens.brandNavy, Color(0xFF0B1424), Color(0xFF101722)]
         : const [Color(0xFFF5F8FF), Colors.white, Color(0xFFEAF1FF)];
@@ -230,8 +232,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         height: 72,
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(26),
-                          gradient: const LinearGradient(
-                            colors: [AppTokens.brandBlue, AppTokens.accentCyan],
+                          gradient: LinearGradient(
+                            colors: [appColors!.accent, AppTokens.accentCyan],
                             begin: Alignment.topLeft,
                             end: Alignment.bottomRight,
                           ),

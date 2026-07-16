@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
 import '../theme/app_theme.dart';
+import '../theme/app_colors.dart';
 
 class AppGridSpecs {
   static const double contentCardAspectRatio = 0.68;
@@ -256,11 +257,12 @@ class AppMatchBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final appColors = Theme.of(context).extension<AppColors>();
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
         color: isDark
-            ? AppTokens.brandBlue.withValues(alpha: 0.95)
+            ? appColors!.accent.withValues(alpha: 0.95)
             : colorScheme.primary.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(12),
       ),

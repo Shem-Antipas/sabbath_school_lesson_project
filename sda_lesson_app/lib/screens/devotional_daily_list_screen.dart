@@ -5,7 +5,7 @@ import 'devotional_reader_screen.dart';
 import '../utils/local_devotional_search.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/skeleton_loader.dart';
-import '../theme/app_theme.dart';
+import '../theme/app_colors.dart';
 
 class DevotionalDailyListScreen extends ConsumerWidget {
   final String bookId;
@@ -28,6 +28,7 @@ class DevotionalDailyListScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final asyncData = ref.watch(devotionalContentProvider(bookId));
+    final appColors = Theme.of(context).extension<AppColors>();
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textColor = isDark ? Colors.white : Colors.black87;
     final bgColor = Theme.of(context).scaffoldBackgroundColor;
@@ -37,7 +38,7 @@ class DevotionalDailyListScreen extends ConsumerWidget {
       appBar: buildStandardAppBar(
         context: context,
         title: Text("$monthName - $bookTitle"),
-        backgroundColor: AppTokens.brandBlue,
+        backgroundColor: appColors!.accent,
         foregroundColor: Colors.white,
         actions: [
           asyncData.when(

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../theme/app_theme.dart';
+import '../theme/app_colors.dart';
 import '../widgets/app_ui.dart';
 
 class DonateScreen extends StatelessWidget {
@@ -100,6 +101,7 @@ class _DonateHero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final appColors = Theme.of(context).extension<AppColors>();
     final textTheme = Theme.of(context).textTheme;
     return ClipRRect(
       borderRadius: BorderRadius.circular(30),
@@ -108,8 +110,8 @@ class _DonateHero extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.all(24),
           decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [AppTokens.brandBlue, Color(0xFF42A6B8)],
+            gradient: LinearGradient(
+              colors: [appColors!.accent, Color(0xFF42A6B8)],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),

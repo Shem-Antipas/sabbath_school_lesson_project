@@ -40,6 +40,7 @@ import 'mission_quarterly_library_screen.dart';
 import 'downloads_screen.dart';
 import '../utils/egw_cover_resolver.dart';
 import '../utils/special_quarterly_selector.dart';
+import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_transitions.dart';
 import '../widgets/app_ui.dart';
@@ -569,7 +570,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     return nextStart.difference(now);
   }
 
-  Widget _buildSabbathCountdownCard(bool isDark) {
+  Widget _buildSabbathCountdownCard(BuildContext context, bool isDark) {
+    final appColors = Theme.of(context).extension<AppColors>();
     final bool isSabbathNow = GreetingService.isSabbathTime();
     final end = GreetingService.sabbathEnd(_now);
 
@@ -599,11 +601,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     }
 
     final surfaceColor = isDark
-        ? const Color(0xFF17181D)
+        ? appColors!.surface
         : const Color(0xFFF4F7FC);
     final borderColor = isDark
         ? Colors.white.withValues(alpha: 0.07)
-        : const Color(0xFFE1E7F3);
+        : appColors!.border;
 
     return Container(
       width: double.infinity,
@@ -635,7 +637,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               icon,
               size: 21,
               color: isDark
-                  ? AppTokens.darkAccentBlue
+                  ? appColors!.accent
                   : const Color(0xFF3453B8),
             ),
           ),
@@ -668,7 +670,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         ),
                         decoration: BoxDecoration(
                           color: isDark
-                              ? AppTokens.darkAccentBlue.withValues(alpha: 0.14)
+                              ? appColors!.accent.withValues(alpha: 0.14)
                               : const Color(0xFFDDE9FF),
                           borderRadius: BorderRadius.circular(999),
                         ),
@@ -679,7 +681,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                             fontWeight: FontWeight.w800,
                             letterSpacing: 0.3,
                             color: isDark
-                                ? AppTokens.darkAccentBlue
+                                ? appColors!.accent
                                 : const Color(0xFF3559C7),
                           ),
                         ),
@@ -723,6 +725,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }
 
   void _showSabbathDialog() {
+    final appColors = Theme.of(context).extension<AppColors>();
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -747,15 +750,15 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   ),
                 ],
               ),
-              child: const Column(
+              child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(Icons.wb_twilight, color: Color(0xFFDAA520), size: 50),
                   SizedBox(height: 15),
                   Text(
-                    "Happy Sabbath!",
-                    style: TextStyle(
-                      color: Color(0xFF06275C),
+                      "Happy Sabbath!",
+                      style: TextStyle(
+                        color: appColors?.accent ?? const Color(0xFF06275C),
                       fontSize: 24,
                       fontWeight: FontWeight.bold,
                       fontFamily: 'Serif',
@@ -855,10 +858,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         .valueOrNull;
     final audioState = ref.watch(audioProvider);
     final theme = Theme.of(context);
+    final appColors = theme.extension<AppColors>();
     final isDark = theme.brightness == Brightness.dark;
-    final backgroundColor = isDark
-        ? const Color(0xFF06101D)
-        : const Color(0xFFF3F7FC);
+    final backgroundColor = appColors!.background;
 
     return Scaffold(
       backgroundColor: backgroundColor,
@@ -868,17 +870,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             child: DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
-                  colors: isDark
-                      ? const [
-                          Color(0xFF06101D),
-                          Color(0xFF081A2B),
-                          Color(0xFF06101D),
-                        ]
-                      : const [
-                          Color(0xFFF3F7FC),
-                          Color(0xFFEAF4FF),
-                          Color(0xFFF9FBFF),
-                        ],
+                  colors: [
+                    appColors.background,
+                    appColors.surface,
+                    appColors.background,
+                  ],
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                 ),
@@ -1073,7 +1069,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         key: ValueKey('${_timeGreeting()}_$_now'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.playfairDisplay(
+                        style: GoogleFonts.poppins(
                           fontSize: 28,
                           height: 1.08,
                           fontWeight: FontWeight.w700,
@@ -1166,12 +1162,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   void _showNetworkRequiredSheet(BuildContext context, String resourceTitle) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final appColors = theme.extension<AppColors>();
 
     showModalBottomSheet(
       context: context,
       useSafeArea: true,
       showDragHandle: true,
-      backgroundColor: isDark ? const Color(0xFF101722) : Colors.white,
+      backgroundColor: isDark ? appColors!.background : Colors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
       ),
@@ -1186,13 +1183,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 width: 56,
                 height: 56,
                 decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFF0D3166), Color(0xFF46C7E8)],
+                  gradient: LinearGradient(
+                    colors: [appColors!.accent, appColors.accent],
                   ),
                   borderRadius: BorderRadius.circular(20),
                   boxShadow: [
                     BoxShadow(
-                      color: const Color(0xFF0D3166).withValues(alpha: 0.24),
+                      color: appColors.accent.withValues(alpha: 0.24),
                       blurRadius: 24,
                       offset: const Offset(0, 12),
                     ),
@@ -1245,7 +1242,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       icon: const Icon(Icons.refresh_rounded),
                       label: const Text('Try again'),
                       style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFF0D3166),
+                        backgroundColor: appColors!.accent,
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(vertical: 14),
                         shape: RoundedRectangleBorder(
@@ -1325,6 +1322,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     Quarterly? cornerstoneQuarterly,
     Quarterly? realtimeQuarterly,
   }) {
+    final appColors = Theme.of(context).extension<AppColors>();
     final adult =
         activeAdultQuarterly ?? _findStandardAdultQuarterly(adultQuarterlies);
     final combinedQuarterlies = <dynamic>[
@@ -1366,7 +1364,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         imageUrl: _quarterlyCover(adult),
         imageAsset: 'assets/Images/lesson.png',
         fallbackIcon: Icons.menu_book_rounded,
-        gradient: const [Color(0xFF12385C), Color(0xFF45A8B8)],
+        gradient: [Color(0xFF12385C), appColors!.accent],
         progress: progress,
         onTap: adult == null
             ? () => _showNetworkRequiredSheet(context, 'Adult Lesson')
@@ -1750,7 +1748,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     feature.title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.playfairDisplay(
+                    style: GoogleFonts.poppins(
                       color: Colors.white,
                       fontSize: 28,
                       height: 1.05,
@@ -1819,6 +1817,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }
 
   Widget _buildPremiumHeroLessonCard(BuildContext context, dynamic quarterly) {
+    final appColors = Theme.of(context).extension<AppColors>();
     final title =
         quarterly?.title?.toString() ?? 'Growing in a Relationship with God';
     final subtitle =
@@ -1851,7 +1850,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             borderRadius: BorderRadius.circular(34),
             boxShadow: [
               BoxShadow(
-                color: const Color(0xFF27B8E8).withValues(alpha: 0.2),
+                color: appColors!.accent.withValues(alpha: 0.2),
                 blurRadius: 40,
                 offset: const Offset(0, 24),
               ),
@@ -1869,10 +1868,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   alignment: Alignment.center,
                 )
               else
-                const DecoratedBox(
+                DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
-                      colors: [Color(0xFF163B59), Color(0xFF45A8B8)],
+                      colors: [appColors!.accent, appColors.accent],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                     ),
@@ -1951,10 +1950,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                                   backgroundColor: Colors.white.withValues(
                                     alpha: 0.18,
                                   ),
-                                  valueColor:
-                                      const AlwaysStoppedAnimation<Color>(
-                                        Color(0xFF7BDFF2),
-                                      ),
+                                  valueColor: AlwaysStoppedAnimation<Color>(
+                                    appColors!.accent,
+                                  ),
                                 );
                               },
                             ),
@@ -1992,10 +1990,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
   Widget _buildPremiumVerseCard(BuildContext context, DailyVerse verse) {
     final theme = Theme.of(context);
+    final appColors = theme.extension<AppColors>();
     final isDark = theme.brightness == Brightness.dark;
     return _PremiumSmallCard(
       minHeight: 166,
-      glowColor: const Color(0xFF44B8E8),
+      glowColor: appColors!.accent,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -2586,6 +2585,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     AudioState audioState,
   ) {
     final theme = Theme.of(context);
+    final appColors = theme.extension<AppColors>();
     final isDark = theme.brightness == Brightness.dark;
     final fallbackHymn = dailyHymnAsync.valueOrNull;
     final hymn = audioState.currentHymn ?? fallbackHymn;
@@ -2660,7 +2660,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           decoration: BoxDecoration(
             color: isDark
-                ? const Color(0xFF0E1A2C).withValues(alpha: 0.92)
+                ? appColors!.surface.withValues(alpha: 0.92)
                 : Colors.white.withValues(alpha: 0.92),
             borderRadius: BorderRadius.circular(26),
             border: Border.all(
@@ -2686,8 +2686,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   height: 42,
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(14),
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFF163B59), Color(0xFF47B4C5)],
+                    gradient: LinearGradient(
+                      colors: [appColors!.accent, appColors.accent],
                     ),
                   ),
                   child: const Icon(
@@ -3157,6 +3157,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     String imagePath,
     VoidCallback? onTap,
   ) {
+    final appColors = Theme.of(context).extension<AppColors>();
     return GestureDetector(
       onTap: onTap,
       child: ClipRRect(
@@ -3169,7 +3170,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 fit: BoxFit.cover,
                 errorBuilder: (context, error, stackTrace) {
                   return Container(
-                    color: Colors.blueGrey[700],
+                    color: appColors!.textSecondary,
                     alignment: Alignment.center,
                     child: const Icon(
                       Icons.broken_image_outlined,
@@ -3465,7 +3466,7 @@ class _PremiumSectionTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       title,
-      style: GoogleFonts.playfairDisplay(
+      style: GoogleFonts.poppins(
         fontSize: 19,
         fontWeight: FontWeight.w700,
         color: color ?? Theme.of(context).colorScheme.onSurface,
@@ -3979,6 +3980,7 @@ class _ProgressRing extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final appColors = Theme.of(context).extension<AppColors>();
     return SizedBox(
       width: 52,
       height: 52,
@@ -3993,8 +3995,8 @@ class _ProgressRing extends StatelessWidget {
               value: value,
               strokeWidth: 5,
               backgroundColor: Colors.white.withValues(alpha: 0.18),
-              valueColor: const AlwaysStoppedAnimation<Color>(
-                Color(0xFF7BDFF2),
+              valueColor: AlwaysStoppedAnimation<Color>(
+                appColors!.accent,
               ),
             ),
           ),

@@ -17,6 +17,7 @@ import '../widgets/vertical_reading_progress_bar.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/skeleton_loader.dart';
 import '../theme/app_theme.dart';
+import '../theme/app_colors.dart';
 import '../utils/highlight_theme.dart';
 import '../utils/search_highlight_helper.dart';
 
@@ -625,6 +626,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
       builder: (context) {
         return Consumer(
           builder: (context, ref, _) {
+            final appColors = Theme.of(context).extension<AppColors>();
             final currentVersion = ref.watch(bibleVersionProvider);
             return Container(
               padding: const EdgeInsets.symmetric(vertical: 20),
@@ -653,7 +655,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
                               fontWeight: isSelected
                                   ? FontWeight.bold
                                   : FontWeight.normal,
-                              color: isSelected ? AppTokens.brandBlue : null,
+                              color: isSelected ? appColors!.accent : null,
                             ),
                           ),
                           subtitle: Text(
@@ -663,9 +665,9 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
                             style: const TextStyle(fontSize: 12),
                           ),
                           trailing: isSelected
-                              ? const Icon(
+                              ? Icon(
                                   Icons.check_circle,
-                                  color: AppTokens.brandBlue,
+                                  color: appColors!.accent,
                                 )
                               : null,
                           onTap: () {
@@ -739,6 +741,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
   Widget _buildAudioControlPanel(bool isDark) {
     if (!_showAudioPlayer) return const SizedBox.shrink();
 
+    final appColors = Theme.of(context).extension<AppColors>();
     final bgColor = isDark ? Colors.grey[900] : Colors.white;
     final textColor = isDark ? Colors.white : Colors.black87;
 
@@ -795,8 +798,8 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
                 value: progress,
                 minHeight: 3,
                 backgroundColor: textColor.withValues(alpha: 0.12),
-                valueColor: const AlwaysStoppedAnimation<Color>(
-                  AppTokens.brandBlue,
+                valueColor: AlwaysStoppedAnimation<Color>(
+                  appColors!.accent,
                 ),
               ),
               Row(
@@ -830,7 +833,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
 
                   CircleAvatar(
                     radius: 24,
-                    backgroundColor: AppTokens.brandBlue,
+                    backgroundColor: appColors!.accent,
                     child: IconButton(
                       icon: Icon(
                         _isSpeaking && !_isPaused
@@ -879,6 +882,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
       }
     });
 
+    final appColors = Theme.of(context).extension<AppColors>();
     final currentVersion = ref.watch(bibleVersionProvider);
     final showTts = _isEnglishBibleVersion(currentVersion);
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -899,7 +903,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
       backgroundColor: backgroundColor,
       appBar: buildStandardAppBar(
         context: context,
-        backgroundColor: AppTokens.brandBlue,
+        backgroundColor: appColors!.accent,
         foregroundColor: Colors.white,
         centerTitle: true,
         title: hasSelection
@@ -1234,6 +1238,7 @@ class FullScreenBiblePlayer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final appColors = Theme.of(context).extension<AppColors>();
     final colorScheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final elapsed = Duration(
@@ -1276,15 +1281,13 @@ class FullScreenBiblePlayer extends StatelessWidget {
                   shape: BoxShape.circle,
                   gradient: LinearGradient(
                     colors: [
-                      AppTokens.brandBlue,
-                      isDark
-                          ? AppTokens.darkAccentBlueStrong
-                          : const Color(0xFF4F8FD9),
+                      appColors!.accent,
+                      appColors.accent,
                     ],
                   ),
                   boxShadow: [
                     BoxShadow(
-                      color: AppTokens.brandBlue.withValues(alpha: 0.28),
+                      color: appColors.accent.withValues(alpha: 0.28),
                       blurRadius: 28,
                       offset: const Offset(0, 12),
                     ),
@@ -1440,6 +1443,7 @@ class _QuickNavContentState extends State<_QuickNavContent> {
 
   @override
   Widget build(BuildContext context) {
+    final appColors = Theme.of(context).extension<AppColors>();
     final isDark = Theme.of(context).brightness == Brightness.dark;
     String title = "Select Book";
     if (_mode == 1) title = "${_selectedBook!['name']}";
@@ -1471,7 +1475,7 @@ class _QuickNavContentState extends State<_QuickNavContent> {
           ),
         ),
         if (_isLoadingVerses)
-          const LinearProgressIndicator(color: AppTokens.brandBlue),
+          LinearProgressIndicator(color: appColors!.accent),
         const Divider(height: 1),
         Expanded(child: _buildBody(isDark)),
       ],

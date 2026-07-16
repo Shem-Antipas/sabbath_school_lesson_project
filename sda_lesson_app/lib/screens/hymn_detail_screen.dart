@@ -7,7 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../services/app_share_info.dart';
 import 'package:flutter_widget_from_html/flutter_widget_from_html.dart';
 import '../providers/hymnal_provider.dart';
-import '../theme/app_theme.dart';
+import '../theme/app_colors.dart';
 
 class HymnDetailScreen extends ConsumerStatefulWidget {
   final Hymn initialHymn;
@@ -56,6 +56,7 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
         return StatefulBuilder(
           builder: (context, setDialogState) {
             final isDark = Theme.of(context).brightness == Brightness.dark;
+            final appColors = Theme.of(context).extension<AppColors>();
             final bgColor = isDark ? const Color(0xFF1E1E1E) : Colors.white;
             final textColor = isDark ? Colors.white : Colors.black;
 
@@ -106,7 +107,7 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
                           color: inputNumber.isNotEmpty
-                              ? const Color(0xFF082A5C)
+                              ? appColors!.accent
                               : Colors.transparent,
                           width: 2,
                         ),
@@ -114,10 +115,10 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                       child: Center(
                         child: Text(
                           inputNumber.isEmpty ? "- - -" : inputNumber,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 36,
                             fontWeight: FontWeight.bold,
-                            color: Color(0xFF082A5C),
+                            color: appColors!.accent,
                             letterSpacing: 4,
                           ),
                         ),
@@ -161,7 +162,7 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                               alignment: Alignment.center,
                               decoration: BoxDecoration(
                                 color: isGo
-                                    ? const Color(0xFF082A5C)
+                                    ? appColors!.accent
                                     : (isDark
                                           ? Colors.grey[800]!
                                           : Colors.white),
@@ -176,9 +177,8 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                                 boxShadow: isGo
                                     ? [
                                         BoxShadow(
-                                          color: const Color(
-                                            0xFF082A5C,
-                                          ).withValues(alpha: 0.4),
+                                          color: appColors!.accent
+                                              .withValues(alpha: 0.4),
                                           blurRadius: 8,
                                           offset: const Offset(0, 4),
                                         ),
@@ -292,9 +292,10 @@ ${AppShareInfo.playStoreUrl}
     final fontSize = ref.watch(hymnFontSizeProvider);
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final appColors = Theme.of(context).extension<AppColors>();
     final bgColor = isDark ? const Color(0xFF121212) : Colors.white;
     final textColor = isDark ? Colors.white : Colors.black;
-    final iconColor = isDark ? Colors.white : const Color(0xFF082A5C);
+    final iconColor = isDark ? Colors.white : appColors!.accent;
 
     final currentHymn = _hymns[_currentIndex];
     final audioState = ref.watch(audioProvider);
@@ -366,7 +367,7 @@ ${AppShareInfo.playStoreUrl}
         padding: const EdgeInsets.only(bottom: 90.0),
         child: FloatingActionButton(
           onPressed: _showHymnSearchDialog,
-          backgroundColor: const Color(0xFF082A5C),
+                        backgroundColor: appColors!.accent,
           elevation: 4,
           child: const Icon(Icons.search, color: Colors.white, size: 28),
         ),
@@ -409,7 +410,7 @@ ${AppShareInfo.playStoreUrl}
                     ),
                     IconButton.filled(
                       style: IconButton.styleFrom(
-                        backgroundColor: const Color(0xFF082A5C),
+          backgroundColor: appColors!.accent,
                         foregroundColor: Colors.white,
                       ),
                       icon: const Icon(Icons.play_arrow_rounded, size: 28),
@@ -437,6 +438,7 @@ ${AppShareInfo.playStoreUrl}
   }
 
   Widget _buildHymnContent(Hymn hymn, double fontSize, bool isDark) {
+    final appColors = Theme.of(context).extension<AppColors>();
     bool isHtml = hymn.htmlContent.contains("<");
     final sections = hymn.sections;
 
@@ -453,7 +455,7 @@ ${AppShareInfo.playStoreUrl}
             style: TextStyle(
               fontSize: 24,
               fontWeight: FontWeight.w700,
-              color: isDark ? Colors.white : const Color(0xFF082A5C),
+              color: isDark ? Colors.white : appColors!.accent,
               letterSpacing: 1.5,
             ),
           ),
@@ -563,13 +565,12 @@ ${AppShareInfo.playStoreUrl}
     double fontSize,
     bool isDark,
   ) {
-    final labelColor = isDark ? Colors.white70 : const Color(0xFF082A5C);
-    final chorusLabelColor = isDark
-        ? AppTokens.darkAccentBlue
-        : const Color(0xFF082A5C);
+    final appColors = Theme.of(context).extension<AppColors>();
+    final labelColor = isDark ? Colors.white70 : appColors!.accent;
+    final chorusLabelColor = isDark ? Colors.white : appColors!.accent;
     final chorusBackgroundColor = isDark
-        ? AppTokens.darkAccentBlueSurface.withValues(alpha: 0.72)
-        : const Color(0xFF082A5C).withValues(alpha: 0.12);
+        ? appColors!.surface.withValues(alpha: 0.72)
+        : appColors!.accent.withValues(alpha: 0.12);
     return Column(
       children: sections.map((section) {
         return Padding(
@@ -640,6 +641,7 @@ ${AppShareInfo.playStoreUrl}
       ),
       builder: (context) => Consumer(
         builder: (context, ref, _) {
+          final appColors = Theme.of(context).extension<AppColors>();
           final currentSize = ref.watch(hymnFontSizeProvider);
           final textColor = isDark ? Colors.white : Colors.black;
 
@@ -662,7 +664,7 @@ ${AppShareInfo.playStoreUrl}
                     Icon(Icons.format_size, size: 16, color: Colors.grey[400]),
                     Expanded(
                       child: Slider(
-                        activeColor: const Color(0xFF082A5C),
+                        activeColor: appColors!.accent,
                         inactiveColor: isDark
                             ? Colors.grey[700]
                             : Colors.grey[300],
@@ -673,10 +675,10 @@ ${AppShareInfo.playStoreUrl}
                             ref.read(hymnFontSizeProvider.notifier).state = val,
                       ),
                     ),
-                    const Icon(
+                    Icon(
                       Icons.format_size,
                       size: 32,
-                      color: Color(0xFF082A5C),
+                      color: appColors!.accent,
                     ),
                   ],
                 ),
@@ -764,6 +766,7 @@ class _HymnCollectionsSheetState extends State<_HymnCollectionsSheet> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final appColors = Theme.of(context).extension<AppColors>();
     final names = _collections.keys.toList()..sort();
 
     return SafeArea(
@@ -799,7 +802,7 @@ class _HymnCollectionsSheetState extends State<_HymnCollectionsSheet> {
                     final selected = ids.contains(widget.hymn.id);
                     return CheckboxListTile(
                       value: selected,
-                      activeColor: const Color(0xFF082A5C),
+                      activeColor: appColors!.accent,
                       title: Text(name),
                       subtitle: Text('${ids.length} hymns'),
                       onChanged: _saving

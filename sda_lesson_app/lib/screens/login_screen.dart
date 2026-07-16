@@ -7,6 +7,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 
 import '../services/sync_service.dart';
 import '../theme/app_theme.dart';
+import '../theme/app_colors.dart';
 import '../widgets/connection_error_card.dart';
 import 'register_screen.dart';
 
@@ -217,11 +218,10 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final appColors = Theme.of(context).extension<AppColors>();
     final isDark = theme.brightness == Brightness.dark;
-    final textColor = isDark ? Colors.white : AppTokens.brandBlue;
-    final bgGradient = isDark
-        ? const [AppTokens.brandNavy, Color(0xFF0B1424), Color(0xFF101722)]
-        : const [Color(0xFFF5F8FF), Colors.white, Color(0xFFEAF1FF)];
+    final textColor = isDark ? Colors.white : appColors!.accent;
+    final bgGradient = [appColors!.background, appColors.surface, appColors.background];
 
     return Scaffold(
       body: Container(
@@ -445,6 +445,7 @@ class _LoginScreenState extends State<LoginScreen> {
     required VoidCallback onTap,
   }) {
     final theme = Theme.of(context);
+    final appColors = Theme.of(context).extension<AppColors>();
     final isDark = theme.brightness == Brightness.dark;
     return Material(
       color: Colors.transparent,
@@ -454,7 +455,7 @@ class _LoginScreenState extends State<LoginScreen> {
         child: Ink(
           padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 16),
           decoration: BoxDecoration(
-            color: isDark ? Colors.white.withValues(alpha: 0.06) : Colors.white,
+            color: isDark ? appColors!.surface : Colors.white,
             border: Border.all(
               color: theme.colorScheme.primary.withValues(
                 alpha: isDark ? 0.18 : 0.10,
@@ -555,6 +556,7 @@ class _ResetPasswordSheetState extends State<_ResetPasswordSheet> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final appColors = Theme.of(context).extension<AppColors>();
     final isDark = theme.brightness == Brightness.dark;
     final bottom = MediaQuery.of(context).viewInsets.bottom;
 
@@ -564,7 +566,7 @@ class _ResetPasswordSheetState extends State<_ResetPasswordSheet> {
         margin: const EdgeInsets.all(10),
         padding: EdgeInsets.fromLTRB(22, 12, 22, bottom + 22),
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF151922) : Colors.white,
+          color: appColors!.surface,
           borderRadius: BorderRadius.circular(30),
           border: Border.all(
             color: theme.colorScheme.primary.withValues(alpha: 0.14),
@@ -690,19 +692,20 @@ class _AuthBrandMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final appColors = Theme.of(context).extension<AppColors>();
     return Container(
       width: 72,
       height: 72,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(26),
-        gradient: const LinearGradient(
-          colors: [AppTokens.brandBlue, AppTokens.accentCyan],
+        gradient: LinearGradient(
+          colors: [appColors!.accent, appColors.accent],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         boxShadow: [
           BoxShadow(
-            color: AppTokens.accentCyan.withValues(alpha: 0.22),
+            color: appColors.accent.withValues(alpha: 0.22),
             blurRadius: 26,
             offset: const Offset(0, 14),
           ),

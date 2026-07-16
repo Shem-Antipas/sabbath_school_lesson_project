@@ -12,6 +12,7 @@ import '../services/bible_api_service.dart';
 import '../services/bible_notes_service.dart';
 import '../services/resource_link_resolver.dart';
 import '../theme/app_theme.dart';
+import '../theme/app_colors.dart';
 import '../utils/bible_reference_parser.dart';
 import 'skeleton_loader.dart';
 
@@ -951,6 +952,7 @@ class _BibleReferencePreviewSheetState
 
   @override
   Widget build(BuildContext context) {
+    final appColors = Theme.of(context).extension<AppColors>();
     return Container(
       height: MediaQuery.of(context).size.height * 0.65,
       decoration: BoxDecoration(
@@ -1016,11 +1018,11 @@ class _BibleReferencePreviewSheetState
                               Expanded(child: Text(version.label)),
                               if (_selectedVersion == version)
                                 Icon(
-                                  Icons.check_circle,
-                                  size: 18,
-                                  color: widget.isDark
-                                      ? AppTokens.darkAccentBlue
-                                      : const Color(0xFF7D2D3B),
+                                   Icons.check_circle,
+                                   size: 18,
+                                   color: widget.isDark
+                                       ? appColors!.accent
+                                       : const Color(0xFF7D2D3B),
                                 ),
                             ],
                           ),
@@ -1110,7 +1112,7 @@ class _BibleReferencePreviewSheetState
                           label: const Text("READ FULL CHAPTER"),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: widget.isDark
-                                ? AppTokens.darkAccentBlueSurface
+                                ? appColors!.surface
                                 : const Color(0xFFF5F5F5),
                             foregroundColor: widget.isDark
                                 ? Colors.white

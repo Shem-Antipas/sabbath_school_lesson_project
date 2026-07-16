@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:hive/hive.dart';
 
 import '../models/book_meta.dart';
+import '../theme/app_colors.dart';
 import '../providers/app_refresh_providers.dart';
 import '../utils/egw_cover_resolver.dart';
 import 'donate_screen.dart';
@@ -323,11 +324,9 @@ class DownloadsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final appColors = Theme.of(context).extension<AppColors>();
     final summaryAsync = ref.watch(downloadsSummaryProvider);
-    final background = isDark
-        ? const Color(0xFF07111F)
-        : const Color(0xFFF5F7FC);
+    final background = appColors!.background;
     final foreground = theme.colorScheme.onSurface;
 
     return Scaffold(
@@ -353,9 +352,7 @@ class DownloadsScreen extends ConsumerWidget {
               background: DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
-                    colors: isDark
-                        ? const [Color(0xFF07111F), Color(0xFF102A42)]
-                        : const [Color(0xFFF5F7FC), Color(0xFFE8F2FF)],
+                    colors: [appColors!.background, appColors!.surface],
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
                   ),
@@ -436,6 +433,7 @@ class _SupportMinistryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final appColors = Theme.of(context).extension<AppColors>();
     final isDark = theme.brightness == Brightness.dark;
     return Material(
       color: Colors.transparent,
@@ -450,7 +448,7 @@ class _SupportMinistryCard extends StatelessWidget {
         child: Ink(
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF151B2A) : const Color(0xFFFFFBF5),
+            color: isDark ? appColors!.surface : appColors!.background,
             borderRadius: BorderRadius.circular(24),
             border: Border.all(
               color: const Color(0xFFD99045).withValues(alpha: 0.28),

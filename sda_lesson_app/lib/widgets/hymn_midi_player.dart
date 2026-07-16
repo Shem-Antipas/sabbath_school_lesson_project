@@ -3,6 +3,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 
 import '../theme/app_theme.dart';
+import '../theme/app_colors.dart';
 
 class HymnMidiPlayer extends StatefulWidget {
   final String midiUrl; // Path to asset (e.g., 'assets/audio/hymns/100.mid')
@@ -64,6 +65,8 @@ class _HymnMidiPlayerState extends State<HymnMidiPlayer> {
     // If MIDI isn't ready or doesn't exist, hide the player
     if (!_isPlayerReady) return const SizedBox.shrink();
 
+    final appColors = Theme.of(context).extension<AppColors>();
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -98,8 +101,8 @@ class _HymnMidiPlayerState extends State<HymnMidiPlayer> {
                     onChanged: (value) {
                       _player.seek(Duration(seconds: value.toInt()));
                     },
-                    activeColor: AppTokens.brandBlue,
-                    inactiveColor: AppTokens.brandBlue.withValues(alpha: 0.2),
+                    activeColor: appColors!.accent,
+                    inactiveColor: appColors.accent.withValues(alpha: 0.2),
                   ),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -134,7 +137,7 @@ class _HymnMidiPlayerState extends State<HymnMidiPlayer> {
               if (processingState == ProcessingState.completed) {
                 return IconButton.filled(
                   style: IconButton.styleFrom(
-                    backgroundColor: AppTokens.brandBlue,
+                    backgroundColor: appColors!.accent,
                     foregroundColor: Colors.white,
                   ),
                   icon: const Icon(Icons.replay, size: 32),
@@ -148,15 +151,15 @@ class _HymnMidiPlayerState extends State<HymnMidiPlayer> {
               // Loading State
               if (processingState == ProcessingState.loading ||
                   processingState == ProcessingState.buffering) {
-                return const CircularProgressIndicator(
-                  color: AppTokens.brandBlue,
+                return CircularProgressIndicator(
+                  color: appColors!.accent,
                 );
               }
 
               // Play/Pause State
               return IconButton.filled(
                 style: IconButton.styleFrom(
-                  backgroundColor: AppTokens.brandBlue,
+                  backgroundColor: appColors!.accent,
                   foregroundColor: Colors.white,
                 ),
                 icon: Icon(

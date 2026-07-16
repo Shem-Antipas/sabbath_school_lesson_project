@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import 'donate_screen.dart';
 import 'login_screen.dart';
@@ -23,12 +24,11 @@ class ProfileTabScreen extends StatelessWidget {
           );
         }
 
+        final appColors = Theme.of(context).extension<AppColors>();
         final theme = Theme.of(context);
         final isDark = theme.brightness == Brightness.dark;
-        final background = isDark
-            ? AppTokens.brandNavy
-            : const Color(0xFFF5F8FE);
-        final surface = isDark ? AppTokens.brandSurfaceDark : Colors.white;
+        final background = appColors!.background;
+        final surface = appColors!.surface;
 
         return Scaffold(
           backgroundColor: background,
@@ -43,7 +43,7 @@ class ProfileTabScreen extends StatelessWidget {
                     height: 220,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: AppTokens.brandBlue.withValues(alpha: 0.12),
+                      color: appColors!.accent.withValues(alpha: 0.12),
                     ),
                   ),
                 ),
@@ -90,7 +90,7 @@ class ProfileTabScreen extends StatelessWidget {
                             );
                           },
                           style: FilledButton.styleFrom(
-                            backgroundColor: AppTokens.brandBlue,
+                            backgroundColor: appColors!.accent,
                             foregroundColor: Colors.white,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(20),
@@ -120,13 +120,14 @@ class _StudySpaceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final appColors = Theme.of(context).extension<AppColors>();
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(30),
-        gradient: const LinearGradient(
-          colors: [AppTokens.brandBlue, AppTokens.accentCyan],
+        gradient: LinearGradient(
+          colors: [appColors!.accent, AppTokens.accentCyan],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),

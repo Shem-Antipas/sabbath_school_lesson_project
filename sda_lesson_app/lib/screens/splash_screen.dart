@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/app_colors.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import '../services/app_resume_state_service.dart';
 import 'main_navigation.dart';
@@ -93,6 +94,7 @@ class _SplashScreenState extends State<SplashScreen>
 
   @override
   Widget build(BuildContext context) {
+    final appColors = Theme.of(context).extension<AppColors>();
     final brandWidth = (MediaQuery.of(context).size.width * 0.24)
         .clamp(88.0, 112.0)
         .toDouble();

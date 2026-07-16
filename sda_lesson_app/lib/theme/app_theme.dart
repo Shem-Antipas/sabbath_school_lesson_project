@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'app_colors.dart';
 
 class AppTokens {
   static const double spaceXs = 6;
@@ -66,7 +67,7 @@ class AppTheme {
     final poppinsText = GoogleFonts.poppinsTextTheme(
       ThemeData.light().textTheme,
     );
-    final displayText = GoogleFonts.playfairDisplayTextTheme(
+    final displayText = GoogleFonts.poppinsTextTheme(
       ThemeData.light().textTheme,
     );
 
@@ -183,6 +184,7 @@ class AppTheme {
           ),
         ),
       ),
+      extensions: [AppColors.light],
     );
   }
 
@@ -204,7 +206,7 @@ class AppTheme {
     final poppinsText = GoogleFonts.poppinsTextTheme(
       ThemeData.dark().textTheme,
     );
-    final displayText = GoogleFonts.playfairDisplayTextTheme(
+    final displayText = GoogleFonts.poppinsTextTheme(
       ThemeData.dark().textTheme,
     );
 
@@ -235,7 +237,7 @@ class AppTheme {
       ),
       scaffoldBackgroundColor: AppTokens.brandNavy,
       appBarTheme: AppBarTheme(
-        backgroundColor: AppTokens.brandSurfaceDark,
+        backgroundColor: AppTokens.brandBlue,
         foregroundColor: Colors.white,
         centerTitle: true,
         elevation: 0,
@@ -321,6 +323,137 @@ class AppTheme {
           ),
         ),
       ),
+      extensions: [AppColors.dark],
+    );
+  }
+
+  static ThemeData warm() {
+    final c = AppColors.warm;
+    final scheme = ColorScheme.fromSeed(
+      seedColor: c.accent,
+      brightness: Brightness.dark,
+    ).copyWith(
+      surface: c.surface,
+      onSurface: c.textPrimary,
+      onSurfaceVariant: c.textSecondary,
+      primary: c.accent,
+      onPrimary: c.onAccent,
+      secondary: c.accent,
+      onSecondary: c.onAccent,
+      outline: c.border,
+      outlineVariant: c.border,
+    );
+
+    final poppinsText = GoogleFonts.poppinsTextTheme(ThemeData.dark().textTheme);
+    final displayText = GoogleFonts.poppinsTextTheme(ThemeData.dark().textTheme);
+
+    final baseTextTheme = poppinsText.copyWith(
+      displayLarge: displayText.displayLarge?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
+      displayMedium: displayText.displayMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
+      displaySmall: displayText.displaySmall?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
+      headlineLarge: displayText.headlineLarge?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
+      headlineMedium: displayText.headlineMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
+    );
+
+    return ThemeData(
+      useMaterial3: true,
+      colorScheme: scheme,
+      textTheme: baseTextTheme,
+      primaryTextTheme: GoogleFonts.poppinsTextTheme(
+        ThemeData.dark().primaryTextTheme,
+      ).copyWith(
+        titleLarge: GoogleFonts.poppins(color: c.textPrimary, fontWeight: FontWeight.w700),
+        titleMedium: GoogleFonts.poppins(color: c.textPrimary, fontWeight: FontWeight.w600),
+        bodyLarge: GoogleFonts.poppins(color: c.textPrimary),
+        bodyMedium: GoogleFonts.poppins(color: c.textPrimary),
+      ),
+      scaffoldBackgroundColor: c.background,
+      appBarTheme: AppBarTheme(
+        backgroundColor: c.surface,
+        foregroundColor: c.textPrimary,
+        centerTitle: true,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        titleTextStyle: GoogleFonts.poppins(
+          color: c.textPrimary,
+          fontWeight: FontWeight.w700,
+          fontSize: 20,
+        ),
+      ),
+      cardTheme: CardThemeData(
+        elevation: AppTokens.cardElevation,
+        shadowColor: Colors.black.withValues(alpha: 0.35),
+        color: c.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTokens.radiusLg),
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: c.surface,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: AppTokens.spaceMd,
+          vertical: AppTokens.spaceSm,
+        ),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+          borderSide: BorderSide.none,
+        ),
+      ),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: c.surface,
+        indicatorColor: c.surfaceTint,
+        labelTextStyle: WidgetStateProperty.resolveWith((states) {
+          final bool selected = states.contains(WidgetState.selected);
+          return TextStyle(
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            color: selected ? c.accent : c.textSecondary,
+          );
+        }),
+      ),
+      iconButtonTheme: IconButtonThemeData(
+        style: IconButton.styleFrom(foregroundColor: c.accent),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: c.surface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTokens.radiusLg),
+        ),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: c.textPrimary,
+        contentTextStyle: TextStyle(
+          color: c.background,
+          fontWeight: FontWeight.w700,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(48, 46),
+          backgroundColor: c.accent,
+          foregroundColor: c.onAccent,
+          textStyle: GoogleFonts.poppins(fontWeight: FontWeight.w700),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+          ),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(48, 46),
+          foregroundColor: c.accent,
+          textStyle: GoogleFonts.poppins(fontWeight: FontWeight.w700),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+          ),
+        ),
+      ),
+      extensions: [c],
     );
   }
 }

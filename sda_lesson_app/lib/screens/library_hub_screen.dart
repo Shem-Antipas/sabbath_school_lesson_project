@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../theme/app_colors.dart';
 import '../theme/app_transitions.dart';
 import 'alive_in_jesus_screen.dart';
 import 'all_highlights_screen.dart';
@@ -17,10 +18,9 @@ class LibraryHubScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final appColors = theme.extension<AppColors>();
     final isDark = theme.brightness == Brightness.dark;
-    final background = isDark
-        ? const Color(0xFF08111E)
-        : const Color(0xFFF6F8FC);
+    final background = appColors!.background;
     final foreground = theme.colorScheme.onSurface;
 
     final cards = [
@@ -37,7 +37,7 @@ class LibraryHubScreen extends StatelessWidget {
         subtitle: 'Translations, chapters, and highlights',
         icon: Icons.auto_stories_rounded,
         imageAsset: 'assets/Images/bible.png',
-        gradient: const [Color(0xFF102A52), Color(0xFF2F80ED)],
+        gradient: [appColors.surface, appColors.accent],
         destination: const BibleScreen(),
       ),
       _LibraryCardData(
@@ -45,7 +45,7 @@ class LibraryHubScreen extends StatelessWidget {
         subtitle: 'Adult, easy reading, and study materials',
         icon: Icons.menu_book_rounded,
         imageAsset: 'assets/Images/lesson.png',
-        gradient: const [Color(0xFF153A5B), Color(0xFF47B4C5)],
+        gradient: [appColors.accent.withValues(alpha: 0.35), appColors.accent],
         destination: const HomeScreen(),
       ),
       _LibraryCardData(
@@ -85,7 +85,7 @@ class LibraryHubScreen extends StatelessWidget {
         subtitle: 'Saved notes from every resource',
         icon: Icons.highlight_alt_rounded,
         imageAsset: 'assets/Images/sc_cover.png',
-        gradient: const [Color(0xFF243B55), Color(0xFF6E8EF5)],
+        gradient: [appColors.surface, appColors.accent],
         destination: const AllHighlightsScreen(),
       ),
     ];
@@ -108,7 +108,7 @@ class LibraryHubScreen extends StatelessWidget {
               ),
               title: Text(
                 'Library',
-                style: GoogleFonts.playfairDisplay(fontWeight: FontWeight.w700),
+                style: GoogleFonts.poppins(fontWeight: FontWeight.w700),
               ),
               background: _LibraryHeader(isDark: isDark),
             ),
@@ -248,7 +248,7 @@ class _LibraryTile extends StatelessWidget {
                         const Spacer(),
                         Text(
                           data.title,
-                          style: GoogleFonts.playfairDisplay(
+                          style: GoogleFonts.poppins(
                             color: Colors.white,
                             fontSize: 17,
                             fontWeight: FontWeight.w700,
@@ -285,11 +285,12 @@ class _LibraryHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final appColors = Theme.of(context).extension<AppColors>();
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: isDark
-              ? const [Color(0xFF08111E), Color(0xFF13233B)]
+              ? [appColors!.background, appColors.surface]
               : const [Color(0xFFF6F8FC), Color(0xFFE9EFFB)],
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,

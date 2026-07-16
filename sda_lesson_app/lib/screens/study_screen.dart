@@ -11,6 +11,7 @@ import '../models/book_meta.dart';
 import '../models/lesson.dart';
 import '../models/quarterly.dart';
 import '../providers/data_providers.dart';
+import '../theme/app_colors.dart';
 import '../theme/app_transitions.dart';
 import '../theme/app_theme.dart';
 import '../utils/egw_cover_resolver.dart';
@@ -486,9 +487,8 @@ class _StudyScreenState extends ConsumerState<StudyScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final background = isDark
-        ? const Color(0xFF07111F)
-        : const Color(0xFFF5F7FC);
+    final appColors = Theme.of(context).extension<AppColors>();
+    final background = appColors!.background;
     final foreground = isDark ? Colors.white : const Color(0xFF111827);
     final adultQuarterlies = ref.watch(quarterlyListProvider).valueOrNull ?? [];
     final standardAdultQuarterlies = adultQuarterlies
@@ -553,17 +553,17 @@ class _StudyScreenState extends ConsumerState<StudyScreen> {
         icon: Icons.menu_book_rounded,
         imageAsset: 'assets/Images/lesson.png',
         imageUrl: activeAdult?.fullCoverUrl ?? '',
-        gradient: const [Color(0xFF123D64), Color(0xFF42A6B8)],
+        gradient: [appColors.accent.withValues(alpha: 0.5), appColors.accent],
         destination: activeAdultDestination,
       ),
-      const _StudyExperience(
+      _StudyExperience(
         label: 'Guided Bible Study',
         title: 'Follow Scripture references',
         subtitle: 'Search chapters, compare versions, and study deeply.',
         icon: Icons.auto_stories_rounded,
         imageAsset: 'assets/Images/bible.png',
-        gradient: [Color(0xFF102A52), Color(0xFF2A66C7)],
-        destination: BibleScreen(),
+        gradient: [appColors.surface, appColors.accent],
+        destination: const BibleScreen(),
       ),
       _StudyExperience(
         label: 'InVerse',
@@ -575,7 +575,7 @@ class _StudyScreenState extends ConsumerState<StudyScreen> {
         icon: Icons.menu_book_rounded,
         imageAsset: 'assets/Images/lesson.png',
         imageUrl: activeInverse?.fullCoverUrl ?? '',
-        gradient: const [Color(0xFF4D2A7A), Color(0xFF4F8BFF)],
+        gradient: [appColors.surface, appColors.accent],
         destination: activeInverseDestination,
       ),
       const _StudyExperience(
@@ -905,15 +905,14 @@ class _AmbientHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final appColors = Theme.of(context).extension<AppColors>();
     return Stack(
       fit: StackFit.expand,
       children: [
         DecoratedBox(
           decoration: BoxDecoration(
             gradient: LinearGradient(
-              colors: isDark
-                  ? const [Color(0xFF07111F), Color(0xFF102A52)]
-                  : const [Color(0xFFF5F7FC), Color(0xFFE7F0FF)],
+              colors: [appColors!.background, appColors.surface],
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
             ),
@@ -927,10 +926,10 @@ class _AmbientHeader extends StatelessWidget {
             height: 178,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: const Color(0xFF46C7E8).withValues(alpha: 0.16),
+              color: appColors.accent.withValues(alpha: 0.16),
               boxShadow: [
                 BoxShadow(
-                  color: const Color(0xFF46C7E8).withValues(alpha: 0.22),
+                  color: appColors.accent.withValues(alpha: 0.22),
                   blurRadius: 80,
                 ),
               ],
@@ -972,7 +971,7 @@ class _SectionTitle extends StatelessWidget {
       children: [
         Text(
           title,
-          style: GoogleFonts.playfairDisplay(
+          style: GoogleFonts.poppins(
             fontSize: 19,
             fontWeight: FontWeight.w700,
             color: theme.colorScheme.onSurface,
@@ -1058,7 +1057,7 @@ class _ExperienceHero extends StatelessWidget {
                       data.title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.playfairDisplay(
+                      style: GoogleFonts.poppins(
                         color: Colors.white,
                         fontSize: 24,
                         height: 1.08,
@@ -1272,7 +1271,7 @@ class _HorizontalExperienceCard extends StatelessWidget {
                       data.title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.playfairDisplay(
+                      style: GoogleFonts.poppins(
                         color: Colors.white,
                         fontSize: 18,
                         height: 1.14,
@@ -1361,7 +1360,7 @@ class _RecommendationTile extends StatelessWidget {
                   const SizedBox(height: 3),
                   Text(
                     data.title,
-                    style: GoogleFonts.playfairDisplay(
+                    style: GoogleFonts.poppins(
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
                     ),
@@ -1467,6 +1466,7 @@ class _EmptyMonthlyPathCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final appColors = Theme.of(context).extension<AppColors>();
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -1484,8 +1484,8 @@ class _EmptyMonthlyPathCard extends StatelessWidget {
             width: 54,
             height: 54,
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFF102A52), Color(0xFF46C7E8)],
+              gradient: LinearGradient(
+                colors: [appColors!.surface, appColors.accent],
               ),
               borderRadius: BorderRadius.circular(18),
             ),

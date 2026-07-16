@@ -29,6 +29,7 @@ import '../widgets/vertical_reading_progress_bar.dart';
 import '../services/tts_voice_service.dart';
 import '../widgets/app_ui.dart';
 import '../theme/app_theme.dart';
+import '../theme/app_colors.dart';
 import '../theme/app_transitions.dart';
 import '../services/highlight_sync_service.dart';
 import '../services/reading_streak_service.dart';
@@ -724,8 +725,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     int activeIndex,
   ) async {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final appColors = Theme.of(context).extension<AppColors>();
     final selectedColor = isDark
-        ? AppTokens.darkAccentBlue.withValues(alpha: 0.14)
+        ? appColors!.accent.withValues(alpha: 0.14)
         : Colors.lightBlue.withValues(alpha: 0.14);
     final highlighted = _highlightedDayIndex ?? await _getHighlightedDay();
     if (!mounted) return;
@@ -1599,6 +1601,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final backgroundColor = isDark ? const Color(0xFF121212) : Colors.white;
     final bool isEnglishLesson = ref.watch(languageProvider) == 'en';
+    final appColors = Theme.of(context).extension<AppColors>();
 
     final List<String> pathSegments = widget.lessonIndex.split('/');
     final String parentIndex = pathSegments.length > 3
@@ -1760,8 +1763,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
           floatingActionButton: FloatingActionButton(
             mini: true,
             backgroundColor: isDark
-                ? AppTokens.darkAccentBlueSurface
-                : Colors.blue,
+                ? appColors!.surface
+                : appColors!.accent,
             child: const Icon(Icons.arrow_upward, color: Colors.white),
             onPressed: () {
               if (_scrollController.hasClients) {
@@ -2919,7 +2922,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         child: Text(
           title,
           textAlign: TextAlign.center,
-          style: GoogleFonts.playfairDisplay(
+          style: GoogleFonts.poppins(
             color: Colors.white,
             fontSize: 26,
             fontWeight: FontWeight.w700,
@@ -2950,10 +2953,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         ? (isDark ? const Color(0xFF1E1E1E) : Colors.white)
         : (isDark ? const Color(0xFF121212) : Colors.grey[5]);
     final textColor = isDark ? Colors.white : Colors.black87;
+    final appColors = Theme.of(context).extension<AppColors>();
 
     final selectedColor = isDark
-        ? AppTokens.darkAccentBlue.withValues(alpha: 0.14)
-        : Colors.blue.withValues(alpha: 0.1);
+        ? appColors!.accent.withValues(alpha: 0.14)
+        : appColors!.accent.withValues(alpha: 0.1);
 
     final highlightedIndex = _highlightedDayIndex;
     return Container(
@@ -3985,6 +3989,7 @@ class _BibleVerseSheetState extends State<BibleVerseSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final appColors = Theme.of(context).extension<AppColors>();
     return Container(
       height: MediaQuery.of(context).size.height * 0.65,
       decoration: BoxDecoration(
@@ -4055,7 +4060,7 @@ class _BibleVerseSheetState extends State<BibleVerseSheet> {
                                   Icons.check_circle,
                                   size: 18,
                                   color: widget.isDark
-                                      ? AppTokens.darkAccentBlue
+                                      ? appColors!.accent
                                       : const Color(0xFF7D2D3B),
                                 ),
                             ],
@@ -4161,7 +4166,7 @@ class _BibleVerseSheetState extends State<BibleVerseSheet> {
                           ),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: widget.isDark
-                                ? AppTokens.darkAccentBlueSurface
+                                ? appColors!.surface
                                 : const Color(0xFFF5F5F5),
                             foregroundColor: widget.isDark
                                 ? Colors.white

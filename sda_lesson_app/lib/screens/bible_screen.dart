@@ -9,7 +9,7 @@ import 'all_highlights_screen.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/skeleton_loader.dart';
 import '../widgets/bible_notes_sheet.dart';
-import '../theme/app_theme.dart';
+import '../theme/app_colors.dart';
 import '../utils/search_highlight_helper.dart';
 
 class BibleScreen extends ConsumerStatefulWidget {
@@ -146,11 +146,12 @@ class _BibleScreenState extends ConsumerState<BibleScreen> {
       });
     });
 
+    final appColors = Theme.of(context).extension<AppColors>();
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final backgroundColor = isDark
         ? const Color(0xFF121212)
         : const Color(0xFFF7F4F2);
-    const activeColor = AppTokens.brandBlue;
+    final activeColor = appColors!.accent;
     final Color inactiveColor = isDark
         ? (Colors.grey[800] ?? Colors.grey)
         : (Colors.grey[300] ?? Colors.grey);
@@ -160,7 +161,7 @@ class _BibleScreenState extends ConsumerState<BibleScreen> {
       backgroundColor: backgroundColor,
       appBar: buildStandardAppBar(
         context: context,
-        backgroundColor: AppTokens.brandBlue,
+        backgroundColor: appColors.accent,
         foregroundColor: Colors.white,
         title: Column(
           mainAxisSize: MainAxisSize.min,
@@ -392,6 +393,7 @@ class _BibleScreenState extends ConsumerState<BibleScreen> {
       builder: (context) {
         return Consumer(
           builder: (context, ref, child) {
+            final appColors = Theme.of(context).extension<AppColors>();
             final current = ref.watch(bibleVersionProvider);
             return Container(
               padding: const EdgeInsets.symmetric(vertical: 20),
@@ -419,9 +421,9 @@ class _BibleScreenState extends ConsumerState<BibleScreen> {
                                 : "Offline Translation",
                           ),
                           trailing: isSelected
-                              ? const Icon(
+                              ? Icon(
                                   Icons.check_circle,
-                                  color: AppTokens.brandBlue,
+                                  color: appColors!.accent,
                                 )
                               : null,
                           onTap: () {
@@ -523,8 +525,9 @@ class _SearchResultsViewState extends State<_SearchResultsView> {
 
   @override
   Widget build(BuildContext context) {
+    final appColors = Theme.of(context).extension<AppColors>();
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    const activeColor = AppTokens.brandBlue;
+    final activeColor = appColors!.accent;
     final inactiveColor = isDark
         ? const Color(0xFF1F2937)
         : (Colors.grey[200] ?? const Color(0xFFE5E7EB));
@@ -604,7 +607,7 @@ class _SearchResultsViewState extends State<_SearchResultsView> {
                   final item = sortedResults[index];
                   final referenceColor = isDark
                       ? Colors.white
-                      : AppTokens.brandBlue;
+                      : appColors.accent;
                   final verseText = (item['text'] ?? '').toString();
                   final matchCount = SearchHighlightHelper.countMatches(
                     verseText,

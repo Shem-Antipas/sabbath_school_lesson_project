@@ -17,6 +17,7 @@ import 'egw_toc_screen.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/connection_error_card.dart';
 import '../widgets/skeleton_loader.dart';
+import '../theme/app_colors.dart';
 
 // --- PROVIDER FOR FILTERING ---
 final showFavoritesOnlyProvider = StateProvider<bool>((ref) => false);
@@ -823,6 +824,7 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final appColors = Theme.of(context).extension<AppColors>();
 
     final favorites = ref.watch(favoritesProvider);
     final showOnlyFavorites = ref.watch(showFavoritesOnlyProvider);
@@ -851,8 +853,8 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
             showOnlyFavorites ? "Favorite Books" : "Spirit of Prophecy",
           ),
           centerTitle: true,
-          backgroundColor: isDark ? null : const Color(0xFF06275C),
-          foregroundColor: isDark ? null : Colors.white,
+          backgroundColor: appColors?.accent,
+          foregroundColor: appColors?.onAccent,
 
           leading: showOnlyFavorites
               ? IconButton(
@@ -956,6 +958,7 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
     BookMeta book,
     bool isDark,
   ) {
+    final appColors = Theme.of(context).extension<AppColors>();
     final favorites = ref.watch(favoritesProvider);
     final isFavorited = favorites.contains(book.id);
     final bool isDownloaded = _downloadedBooks.contains(book.id);
@@ -1007,7 +1010,7 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
                       fit: BoxFit.cover,
                       errorBuilder: (context, error, stackTrace) {
                         return Container(
-                          color: const Color(0xFF06275C),
+                          color: appColors?.accent,
                           child: Center(
                             child: Padding(
                               padding: const EdgeInsets.all(8.0),
@@ -1036,7 +1039,7 @@ class _EGWLibraryScreenState extends ConsumerState<EGWLibraryScreen> {
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 12,
-                      color: isDark ? Colors.white : const Color(0xFF06275C),
+                      color: isDark ? Colors.white : appColors?.accent,
                     ),
                   ),
                 ),

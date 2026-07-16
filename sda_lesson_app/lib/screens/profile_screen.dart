@@ -10,6 +10,7 @@ import 'all_highlights_screen.dart';
 import 'donate_screen.dart';
 import '../services/sync_service.dart';
 import '../theme/app_theme.dart';
+import '../theme/app_colors.dart';
 import '../widgets/connection_error_card.dart';
 import '../widgets/reading_streak_card.dart';
 
@@ -316,18 +317,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget build(BuildContext context) {
     final user = _currentUser;
     final theme = Theme.of(context);
+    final appColors = Theme.of(context).extension<AppColors>();
     final colorScheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
     final muted = theme.textTheme.bodyMedium?.color?.withValues(alpha: 0.68);
 
     return Scaffold(
-      backgroundColor: isDark ? AppTokens.brandNavy : const Color(0xFFF7F8FC),
+      backgroundColor: appColors!.background,
       appBar: AppBar(
         centerTitle: false,
         title: const Text('My Profile'),
         backgroundColor: isDark
-            ? AppTokens.brandSurfaceDark
-            : AppTokens.brandBlue,
+            ? appColors!.surface
+            : appColors!.accent,
         foregroundColor: Colors.white,
         elevation: 0,
         surfaceTintColor: Colors.transparent,
@@ -350,26 +352,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(32),
                         gradient: LinearGradient(
-                          colors: isDark
-                              ? [
-                                  const Color(0xFF142033),
-                                  const Color(0xFF0B2F66),
-                                ]
-                              : [
-                                  const Color(0xFFFFFFFF),
-                                  const Color(0xFFEAF1FF),
-                                ],
+                          colors: [
+                            appColors!.surface,
+                            appColors.surface,
+                          ],
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
                         ),
                         border: Border.all(
-                          color: colorScheme.primary.withValues(alpha: 0.14),
+                          color: appColors!.border,
                         ),
                         boxShadow: [
                           BoxShadow(
-                            color: colorScheme.primary.withValues(
-                              alpha: isDark ? 0.22 : 0.10,
-                            ),
+                            color: Colors.black.withValues(alpha: 0.2),
                             blurRadius: 34,
                             offset: const Offset(0, 18),
                           ),
@@ -393,9 +388,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                         style: TextStyle(
                                           fontSize: 34,
                                           fontWeight: FontWeight.w700,
-                                          color: isDark
-                                              ? Colors.white
-                                              : colorScheme.primary,
+                                          color: appColors!.textPrimary,
                                         ),
                                       )
                                     : null,
@@ -404,16 +397,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 right: -4,
                                 bottom: -4,
                                 child: Material(
-                                  color: colorScheme.primary,
+                                  color: appColors!.accent,
                                   shape: const CircleBorder(),
                                   child: InkWell(
                                     customBorder: const CircleBorder(),
                                     onTap: _pickAndSaveImage,
-                                    child: const Padding(
-                                      padding: EdgeInsets.all(10),
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(10),
                                       child: Icon(
                                         Icons.camera_alt_rounded,
-                                        color: Colors.white,
+                                        color: appColors.onAccent,
                                         size: 20,
                                       ),
                                     ),
@@ -432,7 +425,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: theme.textTheme.headlineSmall
-                                      ?.copyWith(fontWeight: FontWeight.w700),
+                                      ?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: appColors!.textPrimary,
+                                  ),
                                 ),
                               ),
                               const SizedBox(width: 8),
@@ -441,22 +437,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     ? Icons.verified_rounded
                                     : Icons.error_outline_rounded,
                                 color: user.emailVerified
-                                    ? AppTokens.interactiveBlue(
-                                        Theme.of(context).brightness,
-                                      )
+                                    ? appColors!.accent
                                     : Colors.orange,
                               ),
                               IconButton(
                                 tooltip: 'Edit name',
                                 onPressed: _showEditNameSheet,
-                                icon: const Icon(Icons.edit_rounded),
+                                icon: Icon(
+                                  Icons.edit_rounded,
+                                  color: appColors!.textPrimary,
+                                ),
                               ),
                             ],
                           ),
                           Text(
                             user.email ?? 'No email address',
                             style: theme.textTheme.bodyLarge?.copyWith(
-                              color: muted,
+                              color: appColors!.textSecondary,
                             ),
                           ),
                           const SizedBox(height: 18),
@@ -466,9 +463,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               vertical: 10,
                             ),
                             decoration: BoxDecoration(
-                              color: isDark
-                                  ? Colors.white.withValues(alpha: 0.08)
-                                  : colorScheme.primary.withValues(alpha: 0.08),
+                              color: appColors!.accent.withValues(alpha: 0.12),
                               borderRadius: BorderRadius.circular(18),
                             ),
                             child: Row(
@@ -480,9 +475,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     textAlign: TextAlign.center,
                                     style: theme.textTheme.labelLarge?.copyWith(
                                       fontWeight: FontWeight.w800,
-                                      color: isDark
-                                          ? const Color(0xFFDBEAFE)
-                                          : colorScheme.primary,
+                                      color: appColors.textPrimary,
                                     ),
                                   ),
                                 ),
