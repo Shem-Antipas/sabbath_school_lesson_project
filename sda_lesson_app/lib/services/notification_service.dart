@@ -736,6 +736,17 @@ class NotificationService {
         androidScheduleMode: fln.AndroidScheduleMode.inexactAllowWhileIdle,
       );
     }
+
+    try {
+      await NotificationHistoryService.addNotification(
+        title: title,
+        body: body,
+        payload: payload,
+        timestamp: scheduledDate,
+      );
+    } catch (e) {
+      debugPrint("Failed to record lesson reminder in history: $e");
+    }
   }
 
   Future<_DailyLessonReminderCopy> _resolveDailyLessonReminderForDate({
@@ -807,16 +818,10 @@ class NotificationService {
     final title = dayTitle.isNotEmpty ? dayTitle : matchedLesson.title;
     final body =
         '${matchedLesson.title} • ${DateFormat('EEE, d MMM').format(targetDate)}';
-
-    final payload = buildLessonPayload(
-      lessonIndex: targetReadId,
-      lessonTitle: title,
-    );
-
     return _DailyLessonReminderCopy(
       title: title,
       body: body,
-      payload: payload,
+      payload: 'open_today_lesson',
     );
   }
 
