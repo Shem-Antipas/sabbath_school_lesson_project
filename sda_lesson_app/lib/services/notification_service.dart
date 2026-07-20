@@ -736,17 +736,6 @@ class NotificationService {
         androidScheduleMode: fln.AndroidScheduleMode.inexactAllowWhileIdle,
       );
     }
-
-    try {
-      await NotificationHistoryService.addNotification(
-        title: title,
-        body: body,
-        payload: payload,
-        timestamp: scheduledDate,
-      );
-    } catch (e) {
-      debugPrint("Failed to record lesson reminder in history: $e");
-    }
   }
 
   Future<_DailyLessonReminderCopy> _resolveDailyLessonReminderForDate({
