@@ -807,10 +807,16 @@ class NotificationService {
     final title = dayTitle.isNotEmpty ? dayTitle : matchedLesson.title;
     final body =
         '${matchedLesson.title} • ${DateFormat('EEE, d MMM').format(targetDate)}';
+
+    final payload = buildLessonPayload(
+      lessonIndex: targetReadId,
+      lessonTitle: title,
+    );
+
     return _DailyLessonReminderCopy(
       title: title,
       body: body,
-      payload: 'open_today_lesson',
+      payload: payload,
     );
   }
 
