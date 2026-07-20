@@ -13,7 +13,6 @@ import 'package:flutter_timezone/flutter_timezone.dart';
 import '../models/lesson.dart';
 import '../models/quarterly.dart';
 import 'api_service.dart';
-import 'notification_history_service.dart';
 import 'reading_streak_service.dart';
 
 @pragma('vm:entry-point')
@@ -485,13 +484,8 @@ class NotificationService {
     await resyncSabbathReminderFromStorage();
     await resyncReminderFromStorage();
 
-    if (isSabbathHoursNow()) {
-      await cancelNotification(streakNudgeId);
-      await cancelNotification(lapseNudgeId);
-    } else {
-      await scheduleStreakNudge();
-      await scheduleLapseNotification();
-    }
+    await scheduleStreakNudge();
+    await scheduleLapseNotification();
 
     await debugDumpPendingReminders();
   }
@@ -503,11 +497,14 @@ class NotificationService {
     required TimeOfDay time,
     String payload = 'open_today_lesson',
     bool allowNearPastTrigger = false,
+    tz.TZDateTime? explicitScheduledDate,
+    fln.DateTimeComponents? matchComponents,
   }) async {
-    final scheduledDate = _nextInstanceOfTime(
-      time,
-      allowNearPastTrigger: allowNearPastTrigger,
-    );
+    final scheduledDate = explicitScheduledDate ??
+        _nextInstanceOfTime(
+          time,
+          allowNearPastTrigger: allowNearPastTrigger,
+        );
     const notificationDetails = fln.NotificationDetails(
       android: fln.AndroidNotificationDetails(
         _dailyReminderChannelId,
@@ -561,7 +558,7 @@ class NotificationService {
         notificationDetails: notificationDetails,
         payload: payload,
         androidScheduleMode: primaryScheduleMode,
-        matchDateTimeComponents: fln.DateTimeComponents.time,
+        matchDateTimeComponents: matchComponents,
       );
     } catch (e) {
       debugPrint('Primary reminder scheduling failed, retrying inexact: $e');
@@ -573,22 +570,11 @@ class NotificationService {
         notificationDetails: notificationDetails,
         payload: payload,
         androidScheduleMode: fln.AndroidScheduleMode.inexactAllowWhileIdle,
-        matchDateTimeComponents: fln.DateTimeComponents.time,
+        matchDateTimeComponents: matchComponents,
       );
     }
 
     await debugDumpPendingReminders();
-
-    try {
-      await NotificationHistoryService.addNotification(
-        title: title,
-        body: body,
-        payload: payload,
-        timestamp: scheduledDate,
-      );
-    } catch (e) {
-      debugPrint("Failed to record scheduled notification in history: $e");
-    }
 
     debugPrint(
       "Scheduled daily notification for ${time.hour}:${time.minute}. "
@@ -620,35 +606,44 @@ class NotificationService {
     String language = 'en',
   }) async {
     await cancelDailyLessonReminderQueue();
-    final reminder = await _resolveDailyLessonReminder(
-      time: time,
-      allowNearPastTrigger: allowNearPastTrigger,
-      language: language,
-    );
-    await scheduleDailyNotification(
-      id: dailyReminderId,
-      title: reminder.title,
-      body: reminder.body,
-      time: time,
-      payload: reminder.payload,
-      allowNearPastTrigger: allowNearPastTrigger,
+
+    final now = DateTime.now();
+    final lang = language.trim() == 'sw' ? 'sw' : 'en';
+
+    for (int i = 0; i < dailyReminderWindowDays; i++) {
+      final targetDate = DateTime(now.year, now.month, now.day + i);
+      final scheduledDate = _tzDateTimeFromDate(targetDate, time);
+
+      final copy = await _resolveDailyLessonReminderCopy(
+        language: lang,
+        targetDate: targetDate,
+      );
+
+      final id = dailyReminderBaseId + i;
+      final isCurrentDay = i == 0;
+
+      await scheduleDailyNotification(
+        id: id,
+        title: copy.title,
+        body: copy.body,
+        time: time,
+        payload: copy.payload,
+        allowNearPastTrigger: isCurrentDay && allowNearPastTrigger,
+        explicitScheduledDate: scheduledDate,
+        matchComponents: null,
+      );
+    }
+
+    debugPrint(
+      'Scheduled $dailyReminderWindowDays daily lesson reminders '
+      '(ids $dailyReminderBaseId..${dailyReminderBaseId + dailyReminderWindowDays - 1})',
     );
   }
 
-  Future<_DailyLessonReminderCopy> _resolveDailyLessonReminder({
-    required TimeOfDay time,
-    required bool allowNearPastTrigger,
+  Future<_DailyLessonReminderCopy> _resolveDailyLessonReminderCopy({
     required String language,
+    required DateTime targetDate,
   }) async {
-    final scheduledDate = _nextInstanceOfTime(
-      time,
-      allowNearPastTrigger: allowNearPastTrigger,
-    );
-    final targetDate = DateTime(
-      scheduledDate.year,
-      scheduledDate.month,
-      scheduledDate.day,
-    );
     final lang = language.trim() == 'sw' ? 'sw' : 'en';
 
     final cached = await _readCachedDailyLessonReminder(lang, targetDate);
@@ -783,7 +778,9 @@ class NotificationService {
             (date.isAtSameMomentAs(end) || date.isBefore(end))) {
           return lesson;
         }
-      } catch (_) {}
+      } catch (e) {
+        debugPrint("Lesson date parse failed for '${lesson.startDate}'/'${lesson.endDate}': $e");
+      }
     }
     return null;
   }
@@ -810,7 +807,9 @@ class NotificationService {
     try {
       final start = dateFormat.parse(lesson.startDate);
       dayIndex = targetDate.difference(start).inDays + 1;
-    } catch (_) {}
+    } catch (e) {
+      debugPrint("Lesson start date parse failed in _buildLessonReadId for '${lesson.startDate}': $e");
+    }
     dayIndex = dayIndex.clamp(1, 7);
     final dayString = dayIndex.toString().padLeft(2, '0');
 
@@ -869,6 +868,7 @@ class NotificationService {
   }
 
   Future<void> scheduleStreakNudge() async {
+    await cancelNotification(streakNudgeId);
     if (isSabbathHoursNow()) return;
     final box = await Hive.openBox('reading_streaks');
     final lastReadAt = box.get('last_read_at') as String?;
@@ -890,6 +890,7 @@ class NotificationService {
   }
 
   Future<void> scheduleLapseNotification() async {
+    await cancelNotification(lapseNudgeId);
     if (isSabbathHoursNow()) return;
     final prefs = await SharedPreferences.getInstance();
     final lastNotified = prefs.getString('last_lapse_notified_at');
@@ -1149,6 +1150,17 @@ class NotificationService {
         .map((e) => '${e.id}:${e.title ?? ''} payload=${e.payload ?? ''}')
         .join(' | ');
     debugPrint('Pending notifications count=${pending.length} => $summary');
+  }
+
+  tz.TZDateTime _tzDateTimeFromDate(DateTime date, TimeOfDay time) {
+    return tz.TZDateTime(
+      tz.local,
+      date.year,
+      date.month,
+      date.day,
+      time.hour,
+      time.minute,
+    );
   }
 
   tz.TZDateTime _nextInstanceOfTime(

@@ -379,7 +379,9 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
             (targetDate.isAtSameMomentAs(end) || targetDate.isBefore(end))) {
           return lesson;
         }
-      } catch (_) {}
+      } catch (e) {
+        debugPrint("Reminder lesson date parse failed for '${lesson.startDate}'/'${lesson.endDate}': $e");
+      }
     }
     return null;
   }
