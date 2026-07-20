@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:hive/hive.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
-// ✅ FIX 1: Add 'as fln' to alias the package. This prevents namespace collisions.
 import 'package:flutter_local_notifications/flutter_local_notifications.dart'
     as fln;
 import 'package:intl/intl.dart';
@@ -13,6 +12,7 @@ import 'package:flutter_timezone/flutter_timezone.dart';
 import '../models/lesson.dart';
 import '../models/quarterly.dart';
 import 'api_service.dart';
+import 'notification_history_service.dart';
 import 'reading_streak_service.dart';
 
 @pragma('vm:entry-point')
@@ -28,7 +28,6 @@ class NotificationService {
   factory NotificationService() => _instance;
   NotificationService._internal();
 
-  // ✅ FIX 2: Use the alias 'fln' for the plugin instance
   final fln.FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin =
       fln.FlutterLocalNotificationsPlugin();
   final StreamController<String?> _notificationTapController =
@@ -44,8 +43,6 @@ class NotificationService {
   static const String _openBiblePayloadPrefix = 'open_bible_verse|';
   static const String _notificationSmallIcon = 'ic_notification';
   static const Duration _dailyLessonLookupTimeout = Duration(seconds: 8);
-  // v3 intentionally creates fresh Android channels so devices do not keep
-  // stale low-importance channel settings from older installs.
   static const String _dailyReminderChannelId = 'daily_study_reminders_v3';
   static const String _sabbathReminderChannelId = 'sabbath_start_reminders_v3';
   static const String _inAppChannelId = 'in_app_notifications_v1';
@@ -146,7 +143,6 @@ class NotificationService {
         );
 
     await flutterLocalNotificationsPlugin.initialize(
-      // ✅ FIX 3: Use 'settings' (Required for v20.1.0)
       settings: initializationSettings,
       onDidReceiveNotificationResponse: (fln.NotificationResponse response) {
         final resolvedPayload = _payloadFromResponse(response);
@@ -332,7 +328,6 @@ class NotificationService {
       candidates.add('Etc/UTC');
       candidates.add('UTC');
     } else {
-      // Note: Etc/GMT sign is inverted by IANA convention.
       final sign = offsetHours >= 0 ? '-' : '+';
       candidates.add('Etc/GMT$sign${offsetHours.abs()}');
     }
@@ -377,7 +372,6 @@ class NotificationService {
         androidGranted = requested ?? false;
       }
 
-      // Request exact alarm capability when needed (Android 12+).
       try {
         final canExact =
             await androidImplementation.canScheduleExactNotifications() ?? true;
@@ -467,8 +461,6 @@ class NotificationService {
       }
     }
 
-    // iOS permission state is not exposed the same way here. Treat as allowed
-    // after init so scheduling can proceed and iOS decides presentation.
     return true;
   }
 
@@ -484,8 +476,13 @@ class NotificationService {
     await resyncSabbathReminderFromStorage();
     await resyncReminderFromStorage();
 
-    await scheduleStreakNudge();
-    await scheduleLapseNotification();
+    if (isSabbathHoursNow()) {
+      await cancelNotification(streakNudgeId);
+      await cancelNotification(lapseNudgeId);
+    } else {
+      await scheduleStreakNudge();
+      await scheduleLapseNotification();
+    }
 
     await debugDumpPendingReminders();
   }
@@ -497,14 +494,14 @@ class NotificationService {
     required TimeOfDay time,
     String payload = 'open_today_lesson',
     bool allowNearPastTrigger = false,
-    tz.TZDateTime? explicitScheduledDate,
-    fln.DateTimeComponents? matchComponents,
+    bool repeatDaily = false,
   }) async {
-    final scheduledDate = explicitScheduledDate ??
-        _nextInstanceOfTime(
-          time,
-          allowNearPastTrigger: allowNearPastTrigger,
-        );
+    final scheduledDate = _nextInstanceOfTime(
+      time,
+      allowNearPastTrigger: allowNearPastTrigger,
+    );
+    final fln.DateTimeComponents? matchComponents =
+        repeatDaily ? fln.DateTimeComponents.time : null;
     const notificationDetails = fln.NotificationDetails(
       android: fln.AndroidNotificationDetails(
         _dailyReminderChannelId,
@@ -542,7 +539,6 @@ class NotificationService {
       }
     }
 
-    // Replace any previous reminder with same id.
     await flutterLocalNotificationsPlugin.cancel(id: id);
 
     final fln.AndroidScheduleMode primaryScheduleMode = useExact
@@ -576,6 +572,17 @@ class NotificationService {
 
     await debugDumpPendingReminders();
 
+    try {
+      await NotificationHistoryService.addNotification(
+        title: title,
+        body: body,
+        payload: payload,
+        timestamp: scheduledDate,
+      );
+    } catch (e) {
+      debugPrint("Failed to record scheduled notification in history: $e");
+    }
+
     debugPrint(
       "Scheduled daily notification for ${time.hour}:${time.minute}. "
       "Next: $scheduledDate (exact=$useExact, mode=$primaryScheduleMode, tz=$_resolvedTzName)",
@@ -607,42 +614,133 @@ class NotificationService {
   }) async {
     await cancelDailyLessonReminderQueue();
 
-    final now = DateTime.now();
-    final lang = language.trim() == 'sw' ? 'sw' : 'en';
+    final now = tz.TZDateTime.now(tz.local);
+    final today = DateTime(now.year, now.month, now.day);
+    var scheduledCount = 0;
 
-    for (int i = 0; i < dailyReminderWindowDays; i++) {
-      final targetDate = DateTime(now.year, now.month, now.day + i);
-      final scheduledDate = _tzDateTimeFromDate(targetDate, time);
+    for (var i = 0; i < dailyReminderWindowDays; i++) {
+      final targetDate = today.add(Duration(days: i));
+      var scheduledAt = tz.TZDateTime(
+        tz.local,
+        targetDate.year,
+        targetDate.month,
+        targetDate.day,
+        time.hour,
+        time.minute,
+      );
 
-      final copy = await _resolveDailyLessonReminderCopy(
-        language: lang,
+      if (scheduledAt.isBefore(now)) {
+        if (i == 0 &&
+            allowNearPastTrigger &&
+            now.difference(scheduledAt).inMinutes < 10) {
+          scheduledAt = now.add(const Duration(seconds: 20));
+        } else {
+          continue;
+        }
+      }
+
+      final reminder = await _resolveDailyLessonReminderForDate(
         targetDate: targetDate,
+        language: language,
       );
 
-      final id = dailyReminderBaseId + i;
-      final isCurrentDay = i == 0;
-
-      await scheduleDailyNotification(
-        id: id,
-        title: copy.title,
-        body: copy.body,
-        time: time,
-        payload: copy.payload,
-        allowNearPastTrigger: isCurrentDay && allowNearPastTrigger,
-        explicitScheduledDate: scheduledDate,
-        matchComponents: null,
+      await _scheduleOneShotLessonReminder(
+        id: dailyReminderBaseId + i,
+        title: reminder.title,
+        body: reminder.body,
+        payload: reminder.payload,
+        scheduledDate: scheduledAt,
       );
+      scheduledCount++;
     }
 
     debugPrint(
-      'Scheduled $dailyReminderWindowDays daily lesson reminders '
-      '(ids $dailyReminderBaseId..${dailyReminderBaseId + dailyReminderWindowDays - 1})',
+      'Scheduled $scheduledCount day-specific lesson reminders '
+      '(window=$dailyReminderWindowDays days).',
     );
+    await debugDumpPendingReminders();
   }
 
-  Future<_DailyLessonReminderCopy> _resolveDailyLessonReminderCopy({
-    required String language,
+  Future<void> _scheduleOneShotLessonReminder({
+    required int id,
+    required String title,
+    required String body,
+    required String payload,
+    required tz.TZDateTime scheduledDate,
+  }) async {
+    const notificationDetails = fln.NotificationDetails(
+      android: fln.AndroidNotificationDetails(
+        _dailyReminderChannelId,
+        'Daily Study Reminders',
+        channelDescription: 'Reminds you to study the lesson daily',
+        importance: fln.Importance.max,
+        priority: fln.Priority.high,
+        playSound: true,
+        enableVibration: true,
+        visibility: fln.NotificationVisibility.public,
+        category: fln.AndroidNotificationCategory.reminder,
+        icon: _notificationSmallIcon,
+        color: _notificationAccentColor,
+        colorized: true,
+        actions: _androidActions,
+      ),
+      iOS: fln.DarwinNotificationDetails(
+        presentAlert: true,
+        presentBadge: true,
+        presentSound: true,
+      ),
+    );
+
+    final androidImplementation = flutterLocalNotificationsPlugin
+        .resolvePlatformSpecificImplementation<
+          fln.AndroidFlutterLocalNotificationsPlugin
+        >();
+    bool useExact = true;
+    if (androidImplementation != null) {
+      try {
+        useExact =
+            await androidImplementation.canScheduleExactNotifications() ??
+                true;
+      } catch (e) {
+        debugPrint("Exact alarm capability check failed: $e");
+      }
+    }
+
+    await flutterLocalNotificationsPlugin.cancel(id: id);
+
+    final scheduleMode = useExact
+        ? fln.AndroidScheduleMode.exactAllowWhileIdle
+        : fln.AndroidScheduleMode.inexactAllowWhileIdle;
+
+    try {
+      await flutterLocalNotificationsPlugin.zonedSchedule(
+        id: id,
+        title: title,
+        body: body,
+        scheduledDate: scheduledDate,
+        notificationDetails: notificationDetails,
+        payload: payload,
+        androidScheduleMode: scheduleMode,
+      );
+    } catch (e) {
+      debugPrint(
+        'Lesson reminder scheduling failed for id=$id, retrying inexact: $e',
+      );
+      await flutterLocalNotificationsPlugin.zonedSchedule(
+        id: id,
+        title: title,
+        body: body,
+        scheduledDate: scheduledDate,
+        notificationDetails: notificationDetails,
+        payload: payload,
+        androidScheduleMode: fln.AndroidScheduleMode.inexactAllowWhileIdle,
+      );
+    }
+  }
+
+  Future<_DailyLessonReminderCopy> _resolveDailyLessonReminderForDate({
     required DateTime targetDate,
+    required String language,
   }) async {
     final lang = language.trim() == 'sw' ? 'sw' : 'en';
 
@@ -778,9 +876,7 @@ class NotificationService {
             (date.isAtSameMomentAs(end) || date.isBefore(end))) {
           return lesson;
         }
-      } catch (e) {
-        debugPrint("Lesson date parse failed for '${lesson.startDate}'/'${lesson.endDate}': $e");
-      }
+      } catch (_) {}
     }
     return null;
   }
@@ -807,9 +903,7 @@ class NotificationService {
     try {
       final start = dateFormat.parse(lesson.startDate);
       dayIndex = targetDate.difference(start).inDays + 1;
-    } catch (e) {
-      debugPrint("Lesson start date parse failed in _buildLessonReadId for '${lesson.startDate}': $e");
-    }
+    } catch (_) {}
     dayIndex = dayIndex.clamp(1, 7);
     final dayString = dayIndex.toString().padLeft(2, '0');
 
@@ -854,12 +948,10 @@ class NotificationService {
 
   static bool isSabbathHoursNow({int sabbathStartHour = 18, int sabbathStartMinute = 0}) {
     final now = DateTime.now();
-    // Friday after sunset → Sabbath begins
     if (now.weekday == DateTime.friday) {
       if (now.hour > sabbathStartHour) return true;
       if (now.hour == sabbathStartHour && now.minute >= sabbathStartMinute) return true;
     }
-    // Saturday before sunset → still Sabbath
     if (now.weekday == DateTime.saturday) {
       if (now.hour < sabbathStartHour) return true;
       if (now.hour == sabbathStartHour && now.minute < sabbathStartMinute) return true;
@@ -1135,8 +1227,6 @@ class NotificationService {
   }
 
   Future<void> resyncSabbathReminderFromStorage() async {
-    // Always keep Sabbath reminder active by default.
-    // Delivery still depends on OS notification permission.
     await scheduleWeeklySabbathNotification(
       sabbathHour: 18,
       sabbathMinute: 30,
@@ -1150,17 +1240,6 @@ class NotificationService {
         .map((e) => '${e.id}:${e.title ?? ''} payload=${e.payload ?? ''}')
         .join(' | ');
     debugPrint('Pending notifications count=${pending.length} => $summary');
-  }
-
-  tz.TZDateTime _tzDateTimeFromDate(DateTime date, TimeOfDay time) {
-    return tz.TZDateTime(
-      tz.local,
-      date.year,
-      date.month,
-      date.day,
-      time.hour,
-      time.minute,
-    );
   }
 
   tz.TZDateTime _nextInstanceOfTime(
@@ -1181,8 +1260,6 @@ class NotificationService {
     if (scheduledDate.isBefore(now)) {
       final difference = now.difference(scheduledDate);
       if (allowNearPastTrigger && difference.inMinutes < 10) {
-        // For testing from Settings: if user picks a very recent past time,
-        // trigger shortly instead of waiting until tomorrow.
         scheduledDate = now.add(const Duration(seconds: 20));
       } else {
         nextLocal = nextLocal.add(const Duration(days: 1));
@@ -1211,12 +1288,12 @@ class NotificationService {
 
   String _sabbathVerseOfWeek() {
     const verses = <String>[
-      '“Remember the sabbath day, to keep it holy.” — Exodus 20:8',
-      '“If thou turn away thy foot from the sabbath... then shalt thou delight thyself in the Lord.” — Isaiah 58:13-14',
-      '“The sabbath was made for man...” — Mark 2:27',
-      '“There remaineth therefore a rest to the people of God.” — Hebrews 4:9',
-      '“Pray for one another.” — James 5:16',
-      '“The joy of the Lord is your strength.” — Nehemiah 8:10',
+      '\u201cRemember the sabbath day, to keep it holy.\u201d \u2014 Exodus 20:8',
+      '\u201cIf thou turn away thy foot from the sabbath... then shalt thou delight thyself in the Lord.\u201d \u2014 Isaiah 58:13-14',
+      '\u201cThe sabbath was made for man...\u201d \u2014 Mark 2:27',
+      '\u201cThere remaineth therefore a rest to the people of God.\u201d \u2014 Hebrews 4:9',
+      '\u201cPray for one another.\u201d \u2014 James 5:16',
+      '\u201cThe joy of the Lord is your strength.\u201d \u2014 Nehemiah 8:10',
     ];
     final week =
         DateTime.now().millisecondsSinceEpoch ~/
@@ -1225,9 +1302,9 @@ class NotificationService {
   }
 
   String _extractReferenceFromSabbathVerse(String verse) {
-    final cleaned = verse.replaceAll('“', '').replaceAll('”', '').trim();
-    if (cleaned.contains('—')) {
-      final reference = cleaned.split('—').last.trim();
+    final cleaned = verse.replaceAll('\u201c', '').replaceAll('\u201d', '').trim();
+    if (cleaned.contains('\u2014')) {
+      final reference = cleaned.split('\u2014').last.trim();
       if (reference.isNotEmpty) return reference;
     }
     final match = RegExp(
@@ -1259,7 +1336,7 @@ class _DailyLessonReminderCopy {
     return _DailyLessonReminderCopy(
       title: "Sabbath School",
       body:
-          "It's time for your daily lesson study • ${DateFormat('EEE, d MMM').format(date)}",
+          "It's time for your daily lesson study \u2022 ${DateFormat('EEE, d MMM').format(date)}",
       payload: 'open_today_lesson',
     );
   }
