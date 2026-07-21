@@ -502,7 +502,12 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
       _openAppHome();
       return;
     }
-    if (NotificationService.isTodayLessonPayload(payload)) {
+    if (payload == null || payload.isEmpty || payload == 'open_today_lesson') {
+      unawaited(NotificationHistoryService.addNotification(
+        title: 'Sabbath School',
+        body: "Daily lesson study reminder",
+        payload: payload,
+      ));
       unawaited(NotificationHistoryService.markReadByPayload(payload ?? ''));
       _openTodayLessonFromReminderTap();
     }
