@@ -118,7 +118,7 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                           style: TextStyle(
                             fontSize: 36,
                             fontWeight: FontWeight.bold,
-                            color: appColors!.accent,
+                            color: isDark ? Colors.white : appColors!.accent,
                             letterSpacing: 4,
                           ),
                         ),
@@ -177,8 +177,9 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
                                 boxShadow: isGo
                                     ? [
                                         BoxShadow(
-                                          color: appColors!.accent
-                                              .withValues(alpha: 0.4),
+                                          color: appColors!.accent.withValues(
+                                            alpha: 0.4,
+                                          ),
                                           blurRadius: 8,
                                           offset: const Offset(0, 4),
                                         ),
@@ -367,7 +368,7 @@ ${AppShareInfo.playStoreUrl}
         padding: const EdgeInsets.only(bottom: 90.0),
         child: FloatingActionButton(
           onPressed: _showHymnSearchDialog,
-                        backgroundColor: appColors!.accent,
+          backgroundColor: appColors!.accent,
           elevation: 4,
           child: const Icon(Icons.search, color: Colors.white, size: 28),
         ),
@@ -410,7 +411,7 @@ ${AppShareInfo.playStoreUrl}
                     ),
                     IconButton.filled(
                       style: IconButton.styleFrom(
-          backgroundColor: appColors!.accent,
+                        backgroundColor: appColors!.accent,
                         foregroundColor: Colors.white,
                       ),
                       icon: const Icon(Icons.play_arrow_rounded, size: 28),
@@ -675,11 +676,7 @@ ${AppShareInfo.playStoreUrl}
                             ref.read(hymnFontSizeProvider.notifier).state = val,
                       ),
                     ),
-                    Icon(
-                      Icons.format_size,
-                      size: 32,
-                      color: appColors!.accent,
-                    ),
+                    Icon(Icons.format_size, size: 32, color: appColors!.accent),
                   ],
                 ),
               ],

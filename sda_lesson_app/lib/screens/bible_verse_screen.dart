@@ -158,7 +158,7 @@ class _BibleVerseScreenState extends ConsumerState<BibleVerseScreen> {
                             style: TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.bold,
-                              color: accentColor, // <--- Fixed Color Here
+                              color: isDark ? Colors.white : accentColor,
                             ),
                           ),
                         ),

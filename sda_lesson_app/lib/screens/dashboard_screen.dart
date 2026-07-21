@@ -26,6 +26,7 @@ import '../models/quarterly.dart';
 import 'settings_screen.dart';
 import 'bible_screen.dart';
 import 'bible_reader_screen.dart';
+import 'main_navigation.dart';
 import 'egw_book_detail_screen.dart';
 import 'egw_library_screen.dart';
 import 'home_screen.dart';
@@ -40,6 +41,7 @@ import 'mission_quarterly_library_screen.dart';
 import 'downloads_screen.dart';
 import '../utils/egw_cover_resolver.dart';
 import '../utils/special_quarterly_selector.dart';
+import '../utils/bible_reference_parser.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_transitions.dart';
@@ -148,27 +150,27 @@ final _continueReadingProvider = FutureProvider<_ContinueReadingSnapshot?>((
 
 final _bibleContinueReadingProvider =
     FutureProvider<_BibleContinueReadingSnapshot?>((ref) async {
-  final prefs = await SharedPreferences.getInstance();
-  final chapterId = prefs.getString('last_read_bible_chapter_');
-  if (chapterId == null || chapterId.isEmpty) return null;
-  final at = prefs.getInt('last_read_bible_at_') ?? 0;
+      final prefs = await SharedPreferences.getInstance();
+      final chapterId = prefs.getString('last_read_bible_chapter_');
+      if (chapterId == null || chapterId.isEmpty) return null;
+      final at = prefs.getInt('last_read_bible_at_') ?? 0;
 
-  final parts = chapterId.split('.');
-  final bookAbbr = parts.isNotEmpty ? parts[0] : '';
-  final chapterNum = parts.length > 1 ? parts[1] : '';
-  final displayBook = bookAbbr.length <= 3
-      ? bookAbbr[0].toUpperCase() + bookAbbr.substring(1).toLowerCase()
-      : bookAbbr;
-  final reference = chapterNum.isEmpty
-      ? displayBook
-      : '$displayBook $chapterNum';
+      final parts = chapterId.split('.');
+      final bookAbbr = parts.isNotEmpty ? parts[0] : '';
+      final chapterNum = parts.length > 1 ? parts[1] : '';
+      final displayBook = bookAbbr.length <= 3
+          ? bookAbbr[0].toUpperCase() + bookAbbr.substring(1).toLowerCase()
+          : bookAbbr;
+      final reference = chapterNum.isEmpty
+          ? displayBook
+          : '$displayBook $chapterNum';
 
-  return _BibleContinueReadingSnapshot(
-    chapterId: chapterId,
-    reference: reference,
-    lastReadAt: at,
-  );
-});
+      return _BibleContinueReadingSnapshot(
+        chapterId: chapterId,
+        reference: reference,
+        lastReadAt: at,
+      );
+    });
 
 final _dashboardActiveAdultQuarterlyProvider =
     FutureProvider.autoDispose<Quarterly?>((ref) async {
@@ -326,14 +328,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       }
     });
 
-    _achievementSub = ReadingActivityBus.achievementStream.listen(
-      (achievements) {
-        if (!mounted || achievements.isEmpty) return;
-        for (final achievement in achievements) {
-          StreakAchievementSheet.show(context, achievement);
-        }
-      },
-    );
+    _achievementSub = ReadingActivityBus.achievementStream.listen((
+      achievements,
+    ) {
+      if (!mounted || achievements.isEmpty) return;
+      for (final achievement in achievements) {
+        StreakAchievementSheet.show(context, achievement);
+      }
+    });
 
     // 2. FETCH DATA AFTER FRAME LOADS
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -600,9 +602,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       icon = Icons.schedule;
     }
 
-    final surfaceColor = isDark
-        ? appColors!.surface
-        : const Color(0xFFF4F7FC);
+    final surfaceColor = isDark ? appColors!.surface : const Color(0xFFF4F7FC);
     final borderColor = isDark
         ? Colors.white.withValues(alpha: 0.07)
         : appColors!.border;
@@ -636,9 +636,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             child: Icon(
               icon,
               size: 21,
-              color: isDark
-                  ? appColors!.accent
-                  : const Color(0xFF3453B8),
+              color: isDark ? appColors!.accent : const Color(0xFF3453B8),
             ),
           ),
           const SizedBox(width: 12),
@@ -756,9 +754,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   Icon(Icons.wb_twilight, color: Color(0xFFDAA520), size: 50),
                   SizedBox(height: 15),
                   Text(
-                      "Happy Sabbath!",
-                      style: TextStyle(
-                        color: appColors?.accent ?? const Color(0xFF06275C),
+                    "Happy Sabbath!",
+                    style: TextStyle(
+                      color: appColors?.accent ?? const Color(0xFF06275C),
                       fontSize: 24,
                       fontWeight: FontWeight.bold,
                       fontFamily: 'Serif',
@@ -911,7 +909,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                             child: _buildPremiumVerseCard(context, todayVerse),
                           ),
                           const SizedBox(width: 14),
-                          Expanded(child: _buildPremiumSabbathCountdown(context)),
+                          Expanded(
+                            child: _buildPremiumSabbathCountdown(context),
+                          ),
                         ],
                       ),
                     ),
@@ -925,7 +925,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     const SizedBox(height: 12),
                     StaggeredListItem(
                       index: 3,
-                      child: _buildContinueReadingCard(context, continueReadingAsync),
+                      child: _buildContinueReadingCard(
+                        context,
+                        continueReadingAsync,
+                      ),
                     ),
                     const SizedBox(height: 24),
                     StaggeredListItem(
@@ -950,9 +953,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     const SizedBox(height: 24),
                     StaggeredListItem(
                       index: 6,
-                      child: const _PremiumSectionTitle(
-                        title: 'Explore',
-                      ),
+                      child: const _PremiumSectionTitle(title: 'Explore'),
                     ),
                     const SizedBox(height: 12),
                     StaggeredListItem(
@@ -962,14 +963,15 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     const SizedBox(height: 24),
                     StaggeredListItem(
                       index: 8,
-                      child: _buildDownloadsSummaryCard(context, downloadSummaryAsync),
+                      child: _buildDownloadsSummaryCard(
+                        context,
+                        downloadSummaryAsync,
+                      ),
                     ),
                     const SizedBox(height: 24),
                     StaggeredListItem(
                       index: 9,
-                      child: const _PremiumSectionTitle(
-                        title: 'Study Streak',
-                      ),
+                      child: const _PremiumSectionTitle(title: 'Study Streak'),
                     ),
                     const SizedBox(height: 12),
                     StaggeredListItem(
@@ -1369,9 +1371,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         onTap: adult == null
             ? () => _showNetworkRequiredSheet(context, 'Adult Lesson')
             : () => _handleIntelligentLessonNavigation(
-                  context, adult,
-                  heroTag: 'lesson-cover-Adult Lesson',
-                ),
+                context,
+                adult,
+                heroTag: 'lesson-cover-Adult Lesson',
+              ),
       ),
       _HeroStudyFeature(
         label: 'InVerse Lesson',
@@ -1386,9 +1389,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         onTap: inverse == null
             ? () => _showNetworkRequiredSheet(context, 'InVerse Lesson')
             : () => _handleIntelligentLessonNavigation(
-                  context, inverse,
-                  heroTag: 'lesson-cover-InVerse Lesson',
-                ),
+                context,
+                inverse,
+                heroTag: 'lesson-cover-InVerse Lesson',
+              ),
       ),
       _HeroStudyFeature(
         label: 'Cornerstone',
@@ -1784,7 +1788,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                                   alpha: 0.18,
                                 ),
                                 valueColor: AlwaysStoppedAnimation<Color>(
-                                  AppTokens.accentGoldFor(Theme.of(context).brightness),
+                                  AppTokens.accentGoldFor(
+                                    Theme.of(context).brightness,
+                                  ),
                                 ),
                               );
                             },
@@ -1797,7 +1803,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         icon: const Icon(Icons.arrow_forward_rounded, size: 18),
                         label: Text(feature.cta),
                         style: FilledButton.styleFrom(
-                          backgroundColor: AppTokens.accentGoldFor(Theme.of(context).brightness),
+                          backgroundColor: AppTokens.accentGoldFor(
+                            Theme.of(context).brightness,
+                          ),
                           foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(
                             horizontal: 16,
@@ -2409,7 +2417,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   Text(
                     'Sabbath School Lesson',
                     style: GoogleFonts.poppins(
-                      color: AppTokens.accentGoldFor(Theme.of(context).brightness),
+                      color: AppTokens.accentGoldFor(
+                        Theme.of(context).brightness,
+                      ),
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 0.5,
@@ -3539,14 +3549,21 @@ class _GlassPanel extends StatelessWidget {
   }
 }
 
-class _NotificationBellButton extends StatefulWidget {
+class _ReminderLessonMatch {
+  final Quarterly quarterly;
+  final Lesson lesson;
+
+  const _ReminderLessonMatch({required this.quarterly, required this.lesson});
+}
+
+class _NotificationBellButton extends ConsumerStatefulWidget {
   @override
-  State<_NotificationBellButton> createState() =>
+  ConsumerState<_NotificationBellButton> createState() =>
       _NotificationBellButtonState();
 }
 
 class _NotificationBellButtonState
-    extends State<_NotificationBellButton> {
+    extends ConsumerState<_NotificationBellButton> {
   int _unreadCount = 0;
 
   @override
@@ -3558,6 +3575,20 @@ class _NotificationBellButtonState
   Future<void> _loadUnreadCount() async {
     final count = await NotificationHistoryService.unreadCount();
     if (mounted) setState(() => _unreadCount = count);
+  }
+
+  Future<void> _markNotificationAsRead(String id) async {
+    if (_unreadCount > 0 && mounted) {
+      setState(() => _unreadCount = _unreadCount - 1);
+    }
+    await NotificationHistoryService.markAsRead(id);
+    await _loadUnreadCount();
+  }
+
+  Future<void> _markAllNotificationsAsRead() async {
+    if (mounted) setState(() => _unreadCount = 0);
+    await NotificationHistoryService.markAllAsRead();
+    await _loadUnreadCount();
   }
 
   Future<void> _showNotificationSheet() async {
@@ -3573,14 +3604,240 @@ class _NotificationBellButtonState
       builder: (ctx) => _NotificationSheet(
         notifications: notifications,
         onMarkAllRead: () async {
-          await NotificationHistoryService.markAllAsRead();
-          if (mounted) setState(() => _unreadCount = 0);
+          await _markAllNotificationsAsRead();
         },
         onMarkRead: (String id) async {
-          await NotificationHistoryService.markAsRead(id);
+          await _markNotificationAsRead(id);
+        },
+        onTapNotification: (AppNotification notification) async {
+          await _handleNotificationTap(ctx, notification);
         },
         onDismissed: _loadUnreadCount,
       ),
+    );
+  }
+
+  Future<void> _handleNotificationTap(
+    BuildContext context,
+    AppNotification notification,
+  ) async {
+    final payload = notification.payload;
+    final lessonPayload = NotificationService.parseLessonPayload(payload);
+    if (lessonPayload != null) {
+      _openLessonInReader(
+        context,
+        lessonPayload.lessonIndex,
+        lessonPayload.lessonTitle,
+      );
+      return;
+    }
+
+    final bibleReference = NotificationService.parseBiblePayload(payload);
+    if (bibleReference != null) {
+      _openBibleInReader(context, bibleReference);
+      return;
+    }
+
+    if (payload == null || payload.isEmpty || payload == 'open_today_lesson') {
+      await _openTodayLesson(context);
+    }
+  }
+
+  void _openLessonInReader(
+    BuildContext context,
+    String lessonIndex,
+    String title,
+  ) {
+    Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
+      MaterialPageRoute(
+        builder: (_) => MainNavigation(
+          initialIndex: 1,
+          initialLessonIndex: lessonIndex,
+          initialLessonTitle: title,
+        ),
+      ),
+      (route) => false,
+    );
+  }
+
+  void _openBibleInReader(BuildContext context, String reference) {
+    final parsed = BibleReferenceParser.parse(
+      reference,
+      BibleReferenceParser.resolveBookId,
+    );
+    if (parsed.isEmpty) {
+      _openAppHome(context);
+      return;
+    }
+
+    final String bookId = (parsed['bookId'] ?? '').toString();
+    final int chapter = parsed['chapter'] is int
+        ? parsed['chapter'] as int
+        : int.tryParse('${parsed['chapter']}') ?? 1;
+    final String fullName = (parsed['fullName'] ?? bookId).toString();
+    final String verseString = (parsed['verseString'] ?? '').toString();
+
+    if (bookId.isEmpty || chapter <= 0) {
+      _openAppHome(context);
+      return;
+    }
+
+    final int? targetVerse = _extractFirstVerse(verseString);
+
+    Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
+      MaterialPageRoute(
+        builder: (_) => MainNavigation(
+          initialIndex: 1,
+          initialBibleChapterId: '$bookId.$chapter',
+          initialBibleReference: '$fullName $chapter',
+          initialBibleTargetVerse: targetVerse,
+        ),
+      ),
+      (route) => false,
+    );
+  }
+
+  Future<void> _openTodayLesson(BuildContext context) async {
+    try {
+      final quarterlies = await ref.read(quarterlyListProvider.future);
+      if (quarterlies.isEmpty) {
+        _openAppHome(context);
+        return;
+      }
+
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final dateFormat = DateFormat('dd/MM/yyyy');
+      final match = await _findLessonForDateAcrossQuarterlies(
+        quarterlies,
+        today,
+        dateFormat,
+      );
+
+      if (match == null) {
+        _openAppHome(context);
+        return;
+      }
+
+      final currentQuarterly = match.quarterly;
+      final matchedLesson = match.lesson;
+      final lessonStart = dateFormat.parse(matchedLesson.startDate);
+      var dayIndex = today.difference(lessonStart).inDays + 1;
+      if (dayIndex < 1) dayIndex = 1;
+      if (dayIndex > 7) dayIndex = 7;
+      final dayString = dayIndex.toString().padLeft(2, '0');
+
+      var cleanQId = currentQuarterly.id.replaceAll('quarterlies/', '');
+      if (!cleanQId.startsWith('en/') && !cleanQId.startsWith('sw/')) {
+        final lang = ref.read(languageProvider);
+        cleanQId = '$lang/$cleanQId';
+      }
+
+      var lessonIndex = matchedLesson.id;
+      if (lessonIndex.contains('/')) {
+        lessonIndex = lessonIndex.split('/').last;
+      }
+
+      final targetReadId = '$cleanQId/$lessonIndex/$dayString';
+
+      Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
+        MaterialPageRoute(
+          builder: (_) => MainNavigation(
+            initialIndex: 1,
+            initialLessonIndex: targetReadId,
+            initialLessonTitle: matchedLesson.title,
+          ),
+        ),
+        (route) => false,
+      );
+    } catch (e) {
+      debugPrint('Notification tap navigation error: $e');
+      _openAppHome(context);
+    }
+  }
+
+  Future<_ReminderLessonMatch?> _findLessonForDateAcrossQuarterlies(
+    List<Quarterly> quarterlies,
+    DateTime targetDate,
+    DateFormat dateFormat,
+  ) async {
+    final prioritized = _prioritizedDailyLessonQuarterlies(quarterlies);
+    final results = await Future.wait(
+      prioritized.map((quarterly) async {
+        try {
+          final lessons = await ref.read(
+            lessonListProvider(quarterly.id).future,
+          );
+          final lesson = _findLessonForDate(lessons, targetDate, dateFormat);
+          if (lesson == null) return null;
+          return _ReminderLessonMatch(quarterly: quarterly, lesson: lesson);
+        } catch (e) {
+          debugPrint('Notification tap skipped quarterly ${quarterly.id}: $e');
+          return null;
+        }
+      }),
+    );
+    for (final match in results) {
+      if (match != null) return match;
+    }
+    return null;
+  }
+
+  Lesson? _findLessonForDate(
+    List<Lesson> lessons,
+    DateTime targetDate,
+    DateFormat dateFormat,
+  ) {
+    for (final lesson in lessons) {
+      try {
+        final start = dateFormat.parse(lesson.startDate);
+        final end = dateFormat.parse(lesson.endDate);
+        if ((targetDate.isAtSameMomentAs(start) || targetDate.isAfter(start)) &&
+            (targetDate.isAtSameMomentAs(end) || targetDate.isBefore(end))) {
+          return lesson;
+        }
+      } catch (e) {
+        debugPrint(
+          "Notification lesson date parse failed for '${lesson.startDate}'/'${lesson.endDate}': $e",
+        );
+      }
+    }
+    return null;
+  }
+
+  List<Quarterly> _prioritizedDailyLessonQuarterlies(
+    List<Quarterly> quarterlies,
+  ) {
+    final standardAdult = <Quarterly>[];
+    final others = <Quarterly>[];
+    for (final quarterly in quarterlies) {
+      if (RegExp(r'^\d{4}-\d{2}$').hasMatch(_quarterlySlug(quarterly.id))) {
+        standardAdult.add(quarterly);
+      } else {
+        others.add(quarterly);
+      }
+    }
+    return [...standardAdult, ...others];
+  }
+
+  String _quarterlySlug(String quarterlyId) {
+    final clean = quarterlyId.replaceAll('quarterlies/', '').trim();
+    if (clean.contains('/')) return clean.split('/').last;
+    return clean;
+  }
+
+  int? _extractFirstVerse(String verseString) {
+    final trimmed = verseString.trim();
+    if (trimmed.isEmpty) return null;
+    final match = RegExp(r'\d+').firstMatch(trimmed);
+    if (match == null) return null;
+    return int.tryParse(match.group(0)!);
+  }
+
+  void _openAppHome(BuildContext context) {
+    Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const MainNavigation(initialIndex: 0)),
+      (route) => false,
     );
   }
 
@@ -3653,12 +3910,14 @@ class _NotificationSheet extends StatelessWidget {
   final List<AppNotification> notifications;
   final VoidCallback onMarkAllRead;
   final void Function(String id) onMarkRead;
+  final Future<void> Function(AppNotification notification) onTapNotification;
   final VoidCallback onDismissed;
 
   const _NotificationSheet({
     required this.notifications,
     required this.onMarkAllRead,
     required this.onMarkRead,
+    required this.onTapNotification,
     required this.onDismissed,
   });
 
@@ -3723,7 +3982,7 @@ class _NotificationSheet extends StatelessWidget {
                         ),
                         const SizedBox(height: 12),
                         Text(
-                          'No notifications yet',
+                          'No past reminders yet',
                           style: TextStyle(
                             color: theme.colorScheme.onSurface.withValues(
                               alpha: 0.5,
@@ -3748,18 +4007,21 @@ class _NotificationSheet extends StatelessWidget {
                           alignment: Alignment.centerRight,
                           padding: const EdgeInsets.only(right: 20),
                           color: theme.colorScheme.error,
-                          child: Icon(Icons.delete_outline,
-                              color: theme.colorScheme.onError),
+                          child: Icon(
+                            Icons.delete_outline,
+                            color: theme.colorScheme.onError,
+                          ),
                         ),
                         onDismissed: (_) {
                           onDismissed();
                         },
                         child: InkWell(
-                          onTap: () {
+                          onTap: () async {
                             if (!notification.isRead) {
                               onMarkRead(notification.id);
-                              onDismissed();
                             }
+                            await onTapNotification(notification);
+                            onDismissed();
                           },
                           child: Container(
                             padding: const EdgeInsets.symmetric(
@@ -3770,8 +4032,8 @@ class _NotificationSheet extends StatelessWidget {
                               color: notification.isRead
                                   ? Colors.transparent
                                   : theme.colorScheme.primary.withValues(
-                                    alpha: 0.05,
-                                  ),
+                                      alpha: 0.05,
+                                    ),
                               border: Border(
                                 bottom: BorderSide(
                                   color: theme.colorScheme.outlineVariant
@@ -3995,9 +4257,7 @@ class _ProgressRing extends StatelessWidget {
               value: value,
               strokeWidth: 5,
               backgroundColor: Colors.white.withValues(alpha: 0.18),
-              valueColor: AlwaysStoppedAnimation<Color>(
-                appColors!.accent,
-              ),
+              valueColor: AlwaysStoppedAnimation<Color>(appColors!.accent),
             ),
           ),
           Text(

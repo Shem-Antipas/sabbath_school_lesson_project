@@ -53,9 +53,26 @@ class AppNotification {
 
 class NotificationHistoryService {
   static const String _storageKey = 'in_app_notifications_v2';
+  static const String _pendingStorageKey = 'pending_scheduled_notifications_v1';
   static const int _maxNotifications = 50;
 
   static Future<List<AppNotification>> load() async {
+    await _promoteDuePending();
+
+    final notifications = await _loadSavedNotifications();
+    final now = DateTime.now();
+    final visible = notifications
+        .where((n) => !n.timestamp.isAfter(now))
+        .toList();
+
+    if (visible.length != notifications.length) {
+      await _saveSavedNotifications(visible);
+    }
+
+    return visible;
+  }
+
+  static Future<List<AppNotification>> _loadSavedNotifications() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_storageKey);
     if (raw == null || raw.isEmpty) return [];
@@ -69,10 +86,19 @@ class NotificationHistoryService {
     }
   }
 
-  static Future<void> save(List<AppNotification> notifications) async {
+  static Future<void> _saveSavedNotifications(
+    List<AppNotification> notifications,
+  ) async {
     final prefs = await SharedPreferences.getInstance();
     final trimmed = notifications.take(_maxNotifications).toList();
-    await prefs.setString(_storageKey, json.encode(trimmed.map((n) => n.toJson()).toList()));
+    await prefs.setString(
+      _storageKey,
+      json.encode(trimmed.map((n) => n.toJson()).toList()),
+    );
+  }
+
+  static Future<void> save(List<AppNotification> notifications) async {
+    await _saveSavedNotifications(notifications);
   }
 
   /// Removes duplicates for the same day + payload, keeping only the latest.
@@ -93,23 +119,21 @@ class NotificationHistoryService {
   static String _dayKey(DateTime dt) =>
       '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
 
-  static Future<void> addNotification({
+  static String _duplicateKey(AppNotification notification) =>
+      '${_dayKey(notification.timestamp)}|${notification.payload ?? ''}';
+
+  static Future<void> _insertNotification({
     required String title,
     required String body,
     String? payload,
     String? id,
     DateTime? timestamp,
   }) async {
-    final notifications = await load();
+    final notifications = await _loadSavedNotifications();
     final ts = timestamp ?? DateTime.now();
-    final dayKey = _dayKey(ts);
-    final dupKey = '$dayKey|${payload ?? ''}';
+    final dupKey = '${_dayKey(ts)}|${payload ?? ''}';
 
-    // Remove any existing entry for the same day + payload (dedupe)
-    notifications.removeWhere(
-      (n) => '${_dayKey(n.timestamp)}|${n.payload ?? ''}' == dupKey,
-    );
-
+    notifications.removeWhere((n) => _duplicateKey(n) == dupKey);
     notifications.insert(
       0,
       AppNotification(
@@ -120,7 +144,23 @@ class NotificationHistoryService {
         payload: payload,
       ),
     );
-    await save(notifications);
+    await _saveSavedNotifications(notifications);
+  }
+
+  static Future<void> addNotification({
+    required String title,
+    required String body,
+    String? payload,
+    String? id,
+    DateTime? timestamp,
+  }) async {
+    await _insertNotification(
+      title: title,
+      body: body,
+      payload: payload,
+      id: id,
+      timestamp: timestamp,
+    );
   }
 
   static Future<void> markReadByPayload(String payload) async {
@@ -154,5 +194,94 @@ class NotificationHistoryService {
   static Future<int> unreadCount() async {
     final notifications = await load();
     return notifications.where((n) => !n.isRead).length;
+  }
+
+  // --- Pending (scheduled but not yet delivered) reminders -----------------
+  //
+  // flutter_local_notifications does not expose a cross-platform callback for
+  // "the OS actually displayed this backgrounded local notification". To keep
+  // history honest, scheduled reminders live here until their fire time has
+  // passed, then they are promoted into the regular history when load() reads
+  // notifications.
+
+  static Future<List<AppNotification>> _loadPending() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_pendingStorageKey);
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final list = json.decode(raw) as List;
+      return list
+          .map((e) => AppNotification.fromJson(e as Map<String, dynamic>))
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> _savePending(List<AppNotification> pending) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _pendingStorageKey,
+      json.encode(pending.map((n) => n.toJson()).toList()),
+    );
+  }
+
+  static Future<void> addPendingScheduled({
+    required String id,
+    required String title,
+    required String body,
+    required DateTime scheduledFor,
+    String? payload,
+  }) async {
+    final pending = await _loadPending();
+    pending.removeWhere((n) => n.id == id);
+    pending.add(
+      AppNotification(
+        id: id,
+        title: title,
+        body: body,
+        timestamp: scheduledFor,
+        payload: payload,
+      ),
+    );
+    await _savePending(pending);
+  }
+
+  static Future<void> cancelPending(String id) async {
+    final pending = await _loadPending();
+    final next = pending.where((n) => n.id != id).toList();
+    if (next.length != pending.length) {
+      await _savePending(next);
+    }
+  }
+
+  static Future<void> clearAllPending() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_pendingStorageKey);
+  }
+
+  static Future<void> _promoteDuePending() async {
+    final pending = await _loadPending();
+    if (pending.isEmpty) return;
+
+    final now = DateTime.now();
+    final due = pending.where((n) => !n.timestamp.isAfter(now)).toList();
+    if (due.isEmpty) return;
+
+    final stillPending = pending
+        .where((n) => n.timestamp.isAfter(now))
+        .toList();
+    if (stillPending.length != pending.length) {
+      await _savePending(stillPending);
+    }
+
+    final notifications = await _loadSavedNotifications();
+    for (final notification in due) {
+      notifications.removeWhere(
+        (n) => _duplicateKey(n) == _duplicateKey(notification),
+      );
+      notifications.insert(0, notification);
+    }
+    await _saveSavedNotifications(notifications);
   }
 }

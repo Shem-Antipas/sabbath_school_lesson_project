@@ -21,7 +21,8 @@ Color _settingsAccentColor(BuildContext context) {
   if (isDark) {
     return appColors?.textPrimary ?? Colors.white;
   }
-  return appColors?.accent ?? AppTokens.interactiveBlue(Theme.of(context).brightness);
+  return appColors?.accent ??
+      AppTokens.interactiveBlue(Theme.of(context).brightness);
 }
 
 Color _settingsSelectedColor(BuildContext context, WidgetRef ref) {
@@ -71,11 +72,34 @@ class SettingsScreen extends ConsumerWidget {
               );
           }
 
-          await notifService.scheduleDailyLessonReminderQueue(
-            time: reminderTime,
-            allowNearPastTrigger: true,
-            language: currentLang,
-          );
+          bool schedulingTimedOut = false;
+          await notifService
+              .scheduleDailyLessonReminderQueue(
+                time: reminderTime,
+                allowNearPastTrigger: true,
+                language: currentLang,
+              )
+              .timeout(
+                const Duration(seconds: 8),
+                onTimeout: () => schedulingTimedOut = true,
+              );
+
+          if (schedulingTimedOut) {
+            if (context.mounted) {
+              ScaffoldMessenger.of(context)
+                ..clearSnackBars()
+                ..showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      "Still finishing setup for ${reminderTime.format(context)} — "
+                      "it'll be ready shortly. Check Settings again in a moment.",
+                    ),
+                  ),
+                );
+            }
+            return;
+          }
+
           final canExact = await notifService.canScheduleExactAlarms();
           final scheduled = await notifService.isDailyReminderScheduled();
           if (!scheduled) {
@@ -155,11 +179,34 @@ class SettingsScreen extends ConsumerWidget {
             );
         }
 
-        await notifService.scheduleDailyLessonReminderQueue(
-          time: picked,
-          allowNearPastTrigger: true,
-          language: currentLang,
-        );
+        bool schedulingTimedOut = false;
+        await notifService
+            .scheduleDailyLessonReminderQueue(
+              time: picked,
+              allowNearPastTrigger: true,
+              language: currentLang,
+            )
+            .timeout(
+              const Duration(seconds: 8),
+              onTimeout: () => schedulingTimedOut = true,
+            );
+
+        if (schedulingTimedOut) {
+          if (context.mounted) {
+            ScaffoldMessenger.of(context)
+              ..clearSnackBars()
+              ..showSnackBar(
+                SnackBar(
+                  content: Text(
+                    "Still finishing setup for ${picked.format(context)} — "
+                    "it'll be ready shortly. Check Settings again in a moment.",
+                  ),
+                ),
+              );
+          }
+          return;
+        }
+
         final canExact = await notifService.canScheduleExactAlarms();
 
         if (context.mounted) {
@@ -213,7 +260,6 @@ class SettingsScreen extends ConsumerWidget {
                 subtitle: reminderTime.format(context),
                 onTap: pickReminderTime,
               ),
-
             ],
           ),
           _SettingsSection(
@@ -226,10 +272,10 @@ class SettingsScreen extends ConsumerWidget {
                   selected: isWarm
                       ? _ThemeOption.warm
                       : currentTheme == ThemeMode.system
-                          ? _ThemeOption.system
-                          : currentTheme == ThemeMode.dark
-                              ? _ThemeOption.dark
-                              : _ThemeOption.light,
+                      ? _ThemeOption.system
+                      : currentTheme == ThemeMode.dark
+                      ? _ThemeOption.dark
+                      : _ThemeOption.light,
                   onChanged: (option) {
                     final notifier = ref.read(themeProvider.notifier);
                     switch (option) {
@@ -318,9 +364,11 @@ class SettingsScreen extends ConsumerWidget {
                 title: "Share App",
                 subtitle: "Invite friends and family to study with you.",
                 onTap: () {
-                  Share.share(AppShareInfo.withDownloadLink(
-                    'Check out Advent Study Hub! A comprehensive study tool for SDA faithfuls.',
-                  ));
+                  Share.share(
+                    AppShareInfo.withDownloadLink(
+                      'Check out Advent Study Hub! A comprehensive study tool for SDA faithfuls.',
+                    ),
+                  );
                 },
               ),
               _SettingsActionRow(
@@ -339,7 +387,8 @@ class SettingsScreen extends ConsumerWidget {
               _SettingsActionRow(
                 icon: Icons.cloud_upload_rounded,
                 title: "Backup Now",
-                subtitle: "Save your streaks, bookmarks, and settings to the cloud.",
+                subtitle:
+                    "Save your streaks, bookmarks, and settings to the cloud.",
                 onTap: () => _handleCloudBackup(context),
               ),
               _SettingsActionRow(
@@ -441,7 +490,9 @@ class SettingsScreen extends ConsumerWidget {
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(success ? 'Backup complete!' : 'Backup failed. Please try again.'),
+        content: Text(
+          success ? 'Backup complete!' : 'Backup failed. Please try again.',
+        ),
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -480,7 +531,9 @@ class SettingsScreen extends ConsumerWidget {
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(success ? 'Restore complete!' : 'Restore failed. Please try again.'),
+        content: Text(
+          success ? 'Restore complete!' : 'Restore failed. Please try again.',
+        ),
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -726,11 +779,7 @@ class _SettingsHero extends StatelessWidget {
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: isDarkMode
-              ?               [
-                  const Color(0xFF07111F),
-                  appColors!.surface,
-                  appColors!.accent,
-                ]
+              ? [const Color(0xFF07111F), appColors!.surface, appColors!.accent]
               : [appColors!.accent, AppTokens.accentCyan],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
@@ -970,7 +1019,8 @@ class _SettingsSwitchRow extends ConsumerWidget {
           Switch(
             value: value,
             thumbColor: WidgetStateProperty.resolveWith((states) {
-              if (states.contains(WidgetState.selected)) return effectiveActiveColor;
+              if (states.contains(WidgetState.selected))
+                return effectiveActiveColor;
               return colorScheme.onSurface.withValues(alpha: 0.6);
             }),
             trackColor: WidgetStateProperty.resolveWith((states) {

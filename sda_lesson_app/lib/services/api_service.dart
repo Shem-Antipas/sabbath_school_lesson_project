@@ -28,6 +28,7 @@ class ApiService {
       <String, LessonContent>{};
   static final Map<String, Map<String, dynamic>> _runtimeQuarterlyDetailsCache =
       <String, Map<String, dynamic>>{};
+  static const String _quarterliesIndexCachePrefix = 'quarterlies_index_cache_';
   static const String _groupQuarterlyCachePrefix = 'quarterly_group_cache_';
   static const String _aijResourcesCachePrefix = 'aij_resources_cache_';
   static const String _lessonsListCachePrefix = 'lessons_list_cache_';
@@ -58,32 +59,60 @@ class ApiService {
 
   // 3. GET QUARTERLIES
   Future<List<Quarterly>> getQuarterlies(String lang) async {
+    final cacheKey = '$_quarterliesIndexCachePrefix${_cacheSafe(lang)}';
+    final cached = await _readQuarterlyListCache(cacheKey);
+    if (cached.isNotEmpty) {
+      if (!await _isQuarterlyListCacheFresh(cacheKey)) {
+        unawaited(_refreshQuarterliesIndex(lang));
+      }
+      return cached;
+    }
+
     try {
-      String url = (baseUrl == _publicApi)
-          ? '$baseUrl/$lang/quarterlies/index.json'
-          : '$baseUrl/quarterlies/$lang';
-
-      log("📡 Fetching Quarterlies from: $url");
-
-      final response = await _dio.get(url);
-      var rawData = response.data;
-
-      if (rawData is String) {
-        rawData = json.decode(rawData);
+      final fresh = await _fetchQuarterliesFromNetwork(lang);
+      if (fresh.isNotEmpty) {
+        await _writeQuarterlyListCache(cacheKey, fresh);
       }
-
-      List<dynamic> listData = [];
-
-      if (rawData is Map && rawData.containsKey('quarterlies')) {
-        listData = rawData['quarterlies'];
-      } else if (rawData is List) {
-        listData = rawData;
-      }
-
-      return listData.map((e) => Quarterly.fromJson(e)).toList();
+      return fresh;
     } catch (e) {
       log("❌ Error fetching quarterlies: $e");
       throw Exception('Failed to fetch quarterlies: $e');
+    }
+  }
+
+  Future<List<Quarterly>> _fetchQuarterliesFromNetwork(String lang) async {
+    final String url = (baseUrl == _publicApi)
+        ? '$baseUrl/$lang/quarterlies/index.json'
+        : '$baseUrl/quarterlies/$lang';
+
+    log("📡 Fetching Quarterlies from: $url");
+
+    final response = await _dio.get(url);
+    var rawData = response.data;
+
+    if (rawData is String) {
+      rawData = json.decode(rawData);
+    }
+
+    List<dynamic> listData = [];
+
+    if (rawData is Map && rawData.containsKey('quarterlies')) {
+      listData = rawData['quarterlies'];
+    } else if (rawData is List) {
+      listData = rawData;
+    }
+
+    return listData.map((e) => Quarterly.fromJson(e)).toList();
+  }
+
+  Future<void> _refreshQuarterliesIndex(String lang) async {
+    try {
+      final fresh = await _fetchQuarterliesFromNetwork(lang);
+      if (fresh.isEmpty) return;
+      final cacheKey = '$_quarterliesIndexCachePrefix${_cacheSafe(lang)}';
+      await _writeQuarterlyListCache(cacheKey, fresh);
+    } catch (_) {
+      // Keep existing cached data if refresh fails.
     }
   }
 

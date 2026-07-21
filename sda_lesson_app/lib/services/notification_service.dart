@@ -500,8 +500,9 @@ class NotificationService {
       time,
       allowNearPastTrigger: allowNearPastTrigger,
     );
-    final fln.DateTimeComponents? matchComponents =
-        repeatDaily ? fln.DateTimeComponents.time : null;
+    final fln.DateTimeComponents? matchComponents = repeatDaily
+        ? fln.DateTimeComponents.time
+        : null;
     const notificationDetails = fln.NotificationDetails(
       android: fln.AndroidNotificationDetails(
         _dailyReminderChannelId,
@@ -573,14 +574,15 @@ class NotificationService {
     await debugDumpPendingReminders();
 
     try {
-      await NotificationHistoryService.addNotification(
+      await NotificationHistoryService.addPendingScheduled(
+        id: id.toString(),
         title: title,
         body: body,
         payload: payload,
-        timestamp: scheduledDate,
+        scheduledFor: scheduledDate,
       );
     } catch (e) {
-      debugPrint("Failed to record scheduled notification in history: $e");
+      debugPrint("Failed to record pending scheduled notification: $e");
     }
 
     debugPrint(
@@ -602,8 +604,12 @@ class NotificationService {
 
   Future<void> cancelDailyLessonReminderQueue() async {
     await flutterLocalNotificationsPlugin.cancel(id: dailyReminderId);
+    await NotificationHistoryService.cancelPending(dailyReminderId.toString());
     for (int i = 0; i < dailyReminderWindowDays; i++) {
       await flutterLocalNotificationsPlugin.cancel(id: dailyReminderBaseId + i);
+      await NotificationHistoryService.cancelPending(
+        (dailyReminderBaseId + i).toString(),
+      );
     }
   }
 
@@ -623,6 +629,12 @@ class NotificationService {
     final lessonsByQuarterly = await _buildLessonIndexForWindow(
       api: api,
       language: lang,
+    );
+
+    await _prefetchAndCacheAllWindowContent(
+      api: api,
+      language: lang,
+      lessonsByQuarterly: lessonsByQuarterly,
     );
 
     for (var i = 0; i < dailyReminderWindowDays; i++) {
@@ -708,8 +720,7 @@ class NotificationService {
     if (androidImplementation != null) {
       try {
         useExact =
-            await androidImplementation.canScheduleExactNotifications() ??
-                true;
+            await androidImplementation.canScheduleExactNotifications() ?? true;
       } catch (e) {
         debugPrint("Exact alarm capability check failed: $e");
       }
@@ -747,14 +758,15 @@ class NotificationService {
     }
 
     try {
-      await NotificationHistoryService.addNotification(
+      await NotificationHistoryService.addPendingScheduled(
+        id: id.toString(),
         title: title,
         body: body,
         payload: payload,
-        timestamp: scheduledDate,
+        scheduledFor: scheduledDate,
       );
     } catch (e) {
-      debugPrint("Failed to record scheduled lesson reminder in history: $e");
+      debugPrint("Failed to record pending scheduled lesson reminder: $e");
     }
   }
 
@@ -767,23 +779,117 @@ class NotificationService {
       final quarterlies = await api
           .getQuarterlies(language)
           .timeout(_dailyLessonLookupTimeout);
-      for (final quarterly in _prioritizedDailyLessonQuarterlies(quarterlies)) {
-        try {
-          final lessons = await api
-              .fetchLessons(quarterly.id, language: language)
-              .timeout(_dailyLessonLookupTimeout);
-          index[quarterly.id] = _QuarterlyLessons(
-            quarterly: quarterly,
-            lessons: lessons,
-          );
-        } catch (e) {
-          debugPrint('Daily reminder skipped quarterly ${quarterly.id}: $e');
+      final prioritized = _prioritizedDailyLessonQuarterlies(
+        quarterlies,
+      ).where(_isStandardAdultQuarterly).toList();
+      final results = await Future.wait(
+        prioritized.map((quarterly) async {
+          try {
+            final lessons = await api
+                .fetchLessons(quarterly.id, language: language)
+                .timeout(_dailyLessonLookupTimeout);
+            return _QuarterlyLessons(quarterly: quarterly, lessons: lessons);
+          } catch (e) {
+            debugPrint('Daily reminder skipped quarterly ${quarterly.id}: $e');
+            return null;
+          }
+        }),
+      );
+      for (final result in results) {
+        if (result != null) {
+          index[result.quarterly.id] = result;
         }
       }
     } catch (e) {
       debugPrint('Daily reminder quarterlies lookup failed: $e');
     }
     return index;
+  }
+
+  Future<void> _prefetchAndCacheAllWindowContent({
+    required ApiService api,
+    required String language,
+    required Map<String, _QuarterlyLessons> lessonsByQuarterly,
+  }) async {
+    final today = DateTime.now();
+    final infos = <_DayResolveInfo>[];
+
+    for (var i = 0; i < dailyReminderWindowDays; i++) {
+      final targetDate = today.add(Duration(days: i));
+      final cached = await _readCachedDailyLessonReminder(language, targetDate);
+      if (cached != null) continue;
+
+      _DatedLessonMatch? match;
+      for (final entry in lessonsByQuarterly.values) {
+        final lesson = _findLessonForDate(entry.lessons, targetDate);
+        if (lesson != null) {
+          match = _DatedLessonMatch(quarterly: entry.quarterly, lesson: lesson);
+          break;
+        }
+      }
+      if (match == null) {
+        await _cacheDailyLessonReminder(
+          language,
+          targetDate,
+          _DailyLessonReminderCopy.generic(targetDate),
+        );
+        continue;
+      }
+
+      infos.add(
+        _DayResolveInfo(
+          date: targetDate,
+          targetReadId: _buildLessonReadId(
+            quarterlyId: match.quarterly.id,
+            lesson: match.lesson,
+            targetDate: targetDate,
+            language: language,
+          ),
+          match: match,
+        ),
+      );
+    }
+
+    if (infos.isEmpty) return;
+
+    final responses = await Future.wait(
+      infos.map((info) async {
+        try {
+          final content = await api
+              .fetchLessonContent(info.targetReadId, language: language)
+              .timeout(_dailyLessonLookupTimeout);
+          return (info: info, content: content);
+        } catch (e) {
+          debugPrint(
+            "Daily reminder day title fetch failed for ${info.date}: $e",
+          );
+          return (info: info, content: null);
+        }
+      }),
+    );
+
+    for (final r in responses) {
+      final content = r.content;
+      String dayTitle = '';
+      if (content != null) {
+        dayTitle = (content.title ?? '').trim();
+        if (dayTitle.isEmpty && (content.days?.isNotEmpty ?? false)) {
+          dayTitle = content.days!.first.title.trim();
+        }
+      }
+      final title = dayTitle.isNotEmpty ? dayTitle : r.info.match.lesson.title;
+      final body =
+          '${r.info.match.lesson.title} • ${DateFormat('EEE, d MMM').format(r.info.date)}';
+      await _cacheDailyLessonReminder(
+        language,
+        r.info.date,
+        _DailyLessonReminderCopy(
+          title: title,
+          body: body,
+          payload: 'open_today_lesson',
+        ),
+      );
+    }
   }
 
   Future<_DailyLessonReminderCopy> _resolveDailyLessonReminderForDate({
@@ -969,15 +1075,20 @@ class NotificationService {
     await prefs.setString('$prefix.payload', copy.payload);
   }
 
-  static bool isSabbathHoursNow({int sabbathStartHour = 18, int sabbathStartMinute = 0}) {
+  static bool isSabbathHoursNow({
+    int sabbathStartHour = 18,
+    int sabbathStartMinute = 0,
+  }) {
     final now = DateTime.now();
     if (now.weekday == DateTime.friday) {
       if (now.hour > sabbathStartHour) return true;
-      if (now.hour == sabbathStartHour && now.minute >= sabbathStartMinute) return true;
+      if (now.hour == sabbathStartHour && now.minute >= sabbathStartMinute)
+        return true;
     }
     if (now.weekday == DateTime.saturday) {
       if (now.hour < sabbathStartHour) return true;
-      if (now.hour == sabbathStartHour && now.minute < sabbathStartMinute) return true;
+      if (now.hour == sabbathStartHour && now.minute < sabbathStartMinute)
+        return true;
     }
     return false;
   }
@@ -991,14 +1102,18 @@ class NotificationService {
     final lastRead = DateTime.tryParse(lastReadAt);
     if (lastRead == null) return;
     final now = DateTime.now();
-    final isToday = lastRead.year == now.year && lastRead.month == now.month && lastRead.day == now.day;
+    final isToday =
+        lastRead.year == now.year &&
+        lastRead.month == now.month &&
+        lastRead.day == now.day;
     if (isToday) return;
     final snapshot = await ReadingStreakService.getSnapshot();
     if (snapshot.currentStreak < 3) return;
     await scheduleDailyNotification(
       id: streakNudgeId,
       title: 'Keep Your Streak',
-      body: "Keep your ${snapshot.currentStreak}-day streak alive — today's reading is waiting.",
+      body:
+          "Keep your ${snapshot.currentStreak}-day streak alive — today's reading is waiting.",
       time: const TimeOfDay(hour: 19, minute: 0),
       payload: 'open_today_lesson',
     );
@@ -1011,7 +1126,8 @@ class NotificationService {
     final lastNotified = prefs.getString('last_lapse_notified_at');
     if (lastNotified != null) {
       final notified = DateTime.tryParse(lastNotified);
-      if (notified != null && DateTime.now().difference(notified).inDays < 5) return;
+      if (notified != null && DateTime.now().difference(notified).inDays < 5)
+        return;
     }
     final box = await Hive.openBox('reading_streaks');
     final lastReadAt = box.get('last_read_at') as String?;
@@ -1028,7 +1144,10 @@ class NotificationService {
       time: const TimeOfDay(hour: 10, minute: 0),
       payload: 'open_today_lesson',
     );
-    await prefs.setString('last_lapse_notified_at', DateTime.now().toIso8601String());
+    await prefs.setString(
+      'last_lapse_notified_at',
+      DateTime.now().toIso8601String(),
+    );
   }
 
   Future<void> scheduleWeeklySabbathNotification({
@@ -1106,10 +1225,12 @@ class NotificationService {
 
   Future<void> cancelNotification(int id) async {
     await flutterLocalNotificationsPlugin.cancel(id: id);
+    await NotificationHistoryService.cancelPending(id.toString());
   }
 
   Future<void> cancelAll() async {
     await flutterLocalNotificationsPlugin.cancelAll();
+    await NotificationHistoryService.clearAllPending();
   }
 
   Future<bool> isNotificationScheduled(int id) async {
@@ -1250,10 +1371,7 @@ class NotificationService {
   }
 
   Future<void> resyncSabbathReminderFromStorage() async {
-    await scheduleWeeklySabbathNotification(
-      sabbathHour: 18,
-      sabbathMinute: 30,
-    );
+    await scheduleWeeklySabbathNotification(sabbathHour: 18, sabbathMinute: 30);
   }
 
   Future<void> debugDumpPendingReminders() async {
@@ -1325,7 +1443,10 @@ class NotificationService {
   }
 
   String _extractReferenceFromSabbathVerse(String verse) {
-    final cleaned = verse.replaceAll('\u201c', '').replaceAll('\u201d', '').trim();
+    final cleaned = verse
+        .replaceAll('\u201c', '')
+        .replaceAll('\u201d', '')
+        .trim();
     if (cleaned.contains('\u2014')) {
       final reference = cleaned.split('\u2014').last.trim();
       if (reference.isNotEmpty) return reference;
@@ -1342,6 +1463,18 @@ class _QuarterlyLessons {
   final List<Lesson> lessons;
 
   const _QuarterlyLessons({required this.quarterly, required this.lessons});
+}
+
+class _DayResolveInfo {
+  final DateTime date;
+  final String targetReadId;
+  final _DatedLessonMatch match;
+
+  const _DayResolveInfo({
+    required this.date,
+    required this.targetReadId,
+    required this.match,
+  });
 }
 
 class _DatedLessonMatch {

@@ -77,7 +77,8 @@ void main() async {
     );
     await notificationService.resyncSabbathReminderFromStorage().timeout(
       const Duration(seconds: 8),
-      onTimeout: () => debugPrint("⚠️ Sabbath reminder resync timed out (offline)"),
+      onTimeout: () =>
+          debugPrint("⚠️ Sabbath reminder resync timed out (offline)"),
     );
     debugPrint("✅ Notifications Initialized");
   } catch (e) {
@@ -103,10 +104,9 @@ void main() async {
       onTimeout: () => null,
     );
     debugPrint("✅ FCM token: ${fcmToken?.substring(0, 20)}...");
-    await messaging.subscribeToTopic('all_users').timeout(
-      const Duration(seconds: 5),
-      onTimeout: () {},
-    );
+    await messaging
+        .subscribeToTopic('all_users')
+        .timeout(const Duration(seconds: 5), onTimeout: () {});
     debugPrint("✅ Subscribed to 'all_users' topic");
   } catch (e) {
     debugPrint("❌ FCM Init Error: $e");
@@ -128,7 +128,8 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   debugPrint("📲 Background FCM: ${message.messageId}");
   // Only process lesson-related notifications in background
   final payload = message.data['payload'] as String?;
-  if (payload != null && (payload.startsWith('open_lesson') || payload.startsWith('open_bible'))) {
+  if (payload != null &&
+      (payload.startsWith('open_lesson') || payload.startsWith('open_bible'))) {
     await NotificationHistoryService.addNotification(
       title: message.notification?.title ?? 'Sabbath School',
       body: message.notification?.body ?? '',
@@ -155,7 +156,9 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
 
     _fcmForegroundSub = FirebaseMessaging.onMessage.listen((message) {
       final payload = message.data['payload'] as String?;
-      if (payload != null && (payload.startsWith('open_lesson') || payload.startsWith('open_bible'))) {
+      if (payload != null &&
+          (payload.startsWith('open_lesson') ||
+              payload.startsWith('open_bible'))) {
         unawaited(
           NotificationHistoryService.addNotification(
             title: message.notification?.title ?? 'Sabbath School',
@@ -352,16 +355,24 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
     DateTime targetDate,
     DateFormat dateFormat,
   ) async {
-    for (final quarterly in _prioritizedDailyLessonQuarterlies(quarterlies)) {
-      try {
-        final lessons = await ref.read(lessonListProvider(quarterly.id).future);
-        final lesson = _findLessonForDate(lessons, targetDate, dateFormat);
-        if (lesson != null) {
+    final prioritized = _prioritizedDailyLessonQuarterlies(quarterlies);
+    final results = await Future.wait(
+      prioritized.map((quarterly) async {
+        try {
+          final lessons = await ref.read(
+            lessonListProvider(quarterly.id).future,
+          );
+          final lesson = _findLessonForDate(lessons, targetDate, dateFormat);
+          if (lesson == null) return null;
           return _ReminderLessonMatch(quarterly: quarterly, lesson: lesson);
+        } catch (e) {
+          debugPrint('Reminder tap skipped quarterly ${quarterly.id}: $e');
+          return null;
         }
-      } catch (e) {
-        debugPrint('Reminder tap skipped quarterly ${quarterly.id}: $e');
-      }
+      }),
+    );
+    for (final match in results) {
+      if (match != null) return match;
     }
     return null;
   }
@@ -380,7 +391,9 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
           return lesson;
         }
       } catch (e) {
-        debugPrint("Reminder lesson date parse failed for '${lesson.startDate}'/'${lesson.endDate}': $e");
+        debugPrint(
+          "Reminder lesson date parse failed for '${lesson.startDate}'/'${lesson.endDate}': $e",
+        );
       }
     }
     return null;
@@ -473,11 +486,13 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
   void _handleNotificationPayload(String? payload) {
     final lessonPayload = NotificationService.parseLessonPayload(payload);
     if (lessonPayload != null) {
-      unawaited(NotificationHistoryService.addNotification(
-        title: lessonPayload.lessonTitle,
-        body: 'Tap to continue reading',
-        payload: payload,
-      ));
+      unawaited(
+        NotificationHistoryService.addNotification(
+          title: lessonPayload.lessonTitle,
+          body: 'Tap to continue reading',
+          payload: payload,
+        ),
+      );
       unawaited(NotificationHistoryService.markReadByPayload(payload!));
       _openLessonFromNotificationPayload(
         lessonPayload.lessonIndex,
@@ -488,11 +503,13 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
 
     final bibleReference = NotificationService.parseBiblePayload(payload);
     if (bibleReference != null) {
-      unawaited(NotificationHistoryService.addNotification(
-        title: 'Happy Sabbath',
-        body: bibleReference,
-        payload: payload,
-      ));
+      unawaited(
+        NotificationHistoryService.addNotification(
+          title: 'Happy Sabbath',
+          body: bibleReference,
+          payload: payload,
+        ),
+      );
       unawaited(NotificationHistoryService.markReadByPayload(payload!));
       _openSabbathBibleVerseFromReminderTap(bibleReference);
       return;
@@ -503,11 +520,13 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
       return;
     }
     if (payload == null || payload.isEmpty || payload == 'open_today_lesson') {
-      unawaited(NotificationHistoryService.addNotification(
-        title: 'Sabbath School',
-        body: "Daily lesson study reminder",
-        payload: payload,
-      ));
+      unawaited(
+        NotificationHistoryService.addNotification(
+          title: 'Sabbath School',
+          body: "Daily lesson study reminder",
+          payload: payload,
+        ),
+      );
       unawaited(NotificationHistoryService.markReadByPayload(payload ?? ''));
       _openTodayLessonFromReminderTap();
     }
