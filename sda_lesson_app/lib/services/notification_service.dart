@@ -616,7 +616,14 @@ class NotificationService {
 
     final now = tz.TZDateTime.now(tz.local);
     final today = DateTime(now.year, now.month, now.day);
+    final lang = language.trim() == 'sw' ? 'sw' : 'en';
     var scheduledCount = 0;
+
+    final api = ApiService();
+    final lessonsByQuarterly = await _buildLessonIndexForWindow(
+      api: api,
+      language: lang,
+    );
 
     for (var i = 0; i < dailyReminderWindowDays; i++) {
       final targetDate = today.add(Duration(days: i));
@@ -640,8 +647,10 @@ class NotificationService {
       }
 
       final reminder = await _resolveDailyLessonReminderForDate(
+        api: api,
         targetDate: targetDate,
-        language: language,
+        language: lang,
+        lessonsByQuarterly: lessonsByQuarterly,
       );
 
       await _scheduleOneShotLessonReminder(
@@ -736,23 +745,64 @@ class NotificationService {
         androidScheduleMode: fln.AndroidScheduleMode.inexactAllowWhileIdle,
       );
     }
+
+    try {
+      await NotificationHistoryService.addNotification(
+        title: title,
+        body: body,
+        payload: payload,
+        timestamp: scheduledDate,
+      );
+    } catch (e) {
+      debugPrint("Failed to record scheduled lesson reminder in history: $e");
+    }
+  }
+
+  Future<Map<String, _QuarterlyLessons>> _buildLessonIndexForWindow({
+    required ApiService api,
+    required String language,
+  }) async {
+    final index = <String, _QuarterlyLessons>{};
+    try {
+      final quarterlies = await api
+          .getQuarterlies(language)
+          .timeout(_dailyLessonLookupTimeout);
+      for (final quarterly in _prioritizedDailyLessonQuarterlies(quarterlies)) {
+        try {
+          final lessons = await api
+              .fetchLessons(quarterly.id, language: language)
+              .timeout(_dailyLessonLookupTimeout);
+          index[quarterly.id] = _QuarterlyLessons(
+            quarterly: quarterly,
+            lessons: lessons,
+          );
+        } catch (e) {
+          debugPrint('Daily reminder skipped quarterly ${quarterly.id}: $e');
+        }
+      }
+    } catch (e) {
+      debugPrint('Daily reminder quarterlies lookup failed: $e');
+    }
+    return index;
   }
 
   Future<_DailyLessonReminderCopy> _resolveDailyLessonReminderForDate({
+    required ApiService api,
     required DateTime targetDate,
     required String language,
+    required Map<String, _QuarterlyLessons> lessonsByQuarterly,
   }) async {
-    final lang = language.trim() == 'sw' ? 'sw' : 'en';
-
-    final cached = await _readCachedDailyLessonReminder(lang, targetDate);
+    final cached = await _readCachedDailyLessonReminder(language, targetDate);
     if (cached != null) return cached;
 
     try {
       final resolved = await _fetchDailyLessonReminderCopy(
-        language: lang,
+        api: api,
+        language: language,
         targetDate: targetDate,
+        lessonsByQuarterly: lessonsByQuarterly,
       ).timeout(_dailyLessonLookupTimeout);
-      await _cacheDailyLessonReminder(lang, targetDate, resolved);
+      await _cacheDailyLessonReminder(language, targetDate, resolved);
       return resolved;
     } catch (e) {
       debugPrint("Daily lesson reminder title lookup failed: $e");
@@ -761,31 +811,26 @@ class NotificationService {
   }
 
   Future<_DailyLessonReminderCopy> _fetchDailyLessonReminderCopy({
+    required ApiService api,
     required String language,
     required DateTime targetDate,
+    required Map<String, _QuarterlyLessons> lessonsByQuarterly,
   }) async {
-    final api = ApiService();
-    final quarterlies = await api
-        .getQuarterlies(language)
-        .timeout(_dailyLessonLookupTimeout);
-    if (quarterlies.isEmpty) {
-      return _DailyLessonReminderCopy.generic(targetDate);
+    _DatedLessonMatch? match;
+    for (final entry in lessonsByQuarterly.values) {
+      final lesson = _findLessonForDate(entry.lessons, targetDate);
+      if (lesson != null) {
+        match = _DatedLessonMatch(quarterly: entry.quarterly, lesson: lesson);
+        break;
+      }
     }
-
-    final match = await _findQuarterlyLessonForDate(
-      api: api,
-      language: language,
-      quarterlies: quarterlies,
-      targetDate: targetDate,
-    );
     if (match == null) {
       return _DailyLessonReminderCopy.generic(targetDate);
     }
 
-    final currentQuarterly = match.quarterly;
     final matchedLesson = match.lesson;
     final targetReadId = _buildLessonReadId(
-      quarterlyId: currentQuarterly.id,
+      quarterlyId: match.quarterly.id,
       lesson: matchedLesson,
       targetDate: targetDate,
       language: language,
@@ -812,28 +857,6 @@ class NotificationService {
       body: body,
       payload: 'open_today_lesson',
     );
-  }
-
-  Future<_DatedLessonMatch?> _findQuarterlyLessonForDate({
-    required ApiService api,
-    required String language,
-    required List<Quarterly> quarterlies,
-    required DateTime targetDate,
-  }) async {
-    for (final quarterly in _prioritizedDailyLessonQuarterlies(quarterlies)) {
-      try {
-        final lessons = await api
-            .fetchLessons(quarterly.id, language: language)
-            .timeout(_dailyLessonLookupTimeout);
-        final lesson = _findLessonForDate(lessons, targetDate);
-        if (lesson != null) {
-          return _DatedLessonMatch(quarterly: quarterly, lesson: lesson);
-        }
-      } catch (e) {
-        debugPrint('Daily reminder skipped quarterly ${quarterly.id}: $e');
-      }
-    }
-    return null;
   }
 
   List<Quarterly> _prioritizedDailyLessonQuarterlies(
@@ -1312,6 +1335,13 @@ class NotificationService {
     ).firstMatch(cleaned);
     return match?.group(1)?.trim() ?? 'Exodus 20:8';
   }
+}
+
+class _QuarterlyLessons {
+  final Quarterly quarterly;
+  final List<Lesson> lessons;
+
+  const _QuarterlyLessons({required this.quarterly, required this.lessons});
 }
 
 class _DatedLessonMatch {
