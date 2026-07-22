@@ -37,7 +37,7 @@ android {
     defaultConfig {
         applicationId = "adventist.study.hub"
         minSdk = flutter.minSdkVersion
-        targetSdk = 35
+        targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         multiDexEnabled = true

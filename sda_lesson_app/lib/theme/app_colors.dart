@@ -62,7 +62,7 @@ class AppColors extends ThemeExtension<AppColors> {
     textPrimary: Color(0xFFF3EEE3),
     textSecondary: Color(0xFFA89E8C),
     accent: Color(0xFFC49A52),
-    onAccent: Color(0xFF1B1712),
+    onAccent: Color(0xFFFFFFFF),
     border: Color(0xFF3A3226),
     warningBg: Color(0xFF33291A),
     warningText: Color(0xFFC49A52),
