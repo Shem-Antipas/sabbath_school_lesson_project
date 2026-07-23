@@ -40,18 +40,18 @@ class UpdateChecker {
               children: [
                 _buildFeatureItem(
                   Icons.waving_hand_rounded,
-                  "Onboarding Intro",
-                  "A new welcome flow introduces the app and its features for first-time users.",
+                  "Onboarding Experience",
+                  "A new 4-page welcome flow introduces the app and its features for first-time users, with full-bleed cover images for each feature area.",
                 ),
                 _buildFeatureItem(
                   Icons.dark_mode_rounded,
-                  "Dark Mode Improvements",
-                  "Better contrast and visibility across all screens in dark mode.",
+                  "Dark Mode",
+                  "Improved contrast and visibility throughout the app. Onboarding screen uses white accent elements and blue action buttons in dark mode for better readability.",
                 ),
                 _buildFeatureItem(
                   Icons.build_rounded,
-                  "Bug Fixes & Polish",
-                  "General stability improvements and UI refinements.",
+                  "Bug Fixes",
+                  "Fixed unresponsive back button on the Hymnal screen. General stability and UI polish improvements.",
                 ),
               ],
             ),
