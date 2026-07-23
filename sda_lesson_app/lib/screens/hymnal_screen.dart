@@ -309,7 +309,10 @@ class HymnalScreen extends ConsumerWidget {
       appBar: AppBar(
         backgroundColor: appColors?.accent,
         elevation: 0,
-        leading: const Icon(Icons.chevron_left, color: Colors.white),
+        leading: IconButton(
+          icon: const Icon(Icons.chevron_left, color: Colors.white),
+          onPressed: () => Navigator.pop(context),
+        ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

@@ -1216,6 +1216,18 @@ class NotificationService {
         matchDateTimeComponents: fln.DateTimeComponents.dayOfWeekAndTime,
       );
     }
+    try {
+      await NotificationHistoryService.addPendingScheduled(
+        id: sabbathReminderId.toString(),
+        title: 'Happy Sabbath',
+        body: verse,
+        payload: buildBiblePayload(reference),
+        scheduledFor: nextFriday,
+      );
+    } catch (e) {
+      debugPrint("Failed to record pending Sabbath reminder: $e");
+    }
+
     debugPrint('Scheduled weekly Sabbath reminder. Next: $nextFriday');
   }
 
@@ -1353,6 +1365,12 @@ class NotificationService {
   }
 
   Future<void> resyncReminderFromStorage() async {
+    try {
+      await NotificationHistoryService.load();
+    } catch (e) {
+      debugPrint("Failed to promote due pending reminders before resync: $e");
+    }
+
     final prefs = await SharedPreferences.getInstance();
     final enabled = prefs.getBool('reminder_enabled') ?? false;
     if (!enabled) {

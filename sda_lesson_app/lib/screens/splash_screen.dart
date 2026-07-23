@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
-import '../theme/app_colors.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../services/app_resume_state_service.dart';
 import 'main_navigation.dart';
+import 'onboarding_intro_screen.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -67,6 +68,40 @@ class _SplashScreenState extends State<SplashScreen>
 
   Future<void> _navigateToHome() async {
     await Future.delayed(const Duration(milliseconds: 2600));
+    if (!mounted) return;
+
+    final prefs = await SharedPreferences.getInstance();
+    final onboardingDone = prefs.getBool('onboarding_completed') ?? false;
+
+    if (!mounted) return;
+
+    if (!onboardingDone) {
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (context) => OnboardingIntroScreen(
+            onGetStarted: () async {
+              await prefs.setBool('onboarding_completed', true);
+              if (!context.mounted) return;
+              final resumeState = await AppResumeStateService.loadForLaunch();
+              if (!context.mounted) return;
+              Navigator.pushReplacement(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => MainNavigation(
+                    initialIndex: resumeState.tabIndex,
+                    initialLessonIndex: resumeState.reader?.lessonIndex,
+                    initialLessonTitle: resumeState.reader?.lessonTitle,
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      return;
+    }
+
     final resumeState = await AppResumeStateService.loadForLaunch();
     if (!mounted) return;
 
@@ -94,7 +129,6 @@ class _SplashScreenState extends State<SplashScreen>
 
   @override
   Widget build(BuildContext context) {
-    final appColors = Theme.of(context).extension<AppColors>();
     final brandWidth = (MediaQuery.of(context).size.width * 0.24)
         .clamp(88.0, 112.0)
         .toDouble();

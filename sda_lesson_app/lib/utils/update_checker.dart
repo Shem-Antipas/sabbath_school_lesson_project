@@ -5,7 +5,7 @@ class UpdateChecker {
   static const String _versionKey = 'last_viewed_version';
 
   // ✅ IMPORTANT: Change this string whenever you release a big update
-  static const String _currentVersion = '2.0.6';
+  static const String _currentVersion = '2.1.0';
 
   static Future<void> checkAndShowUpdate(BuildContext context) async {
     final prefs = await SharedPreferences.getInstance();
@@ -31,7 +31,7 @@ class UpdateChecker {
             borderRadius: BorderRadius.circular(20),
           ),
           title: const Text(
-            "What's New in Version 2.0.6",
+            "What's New in Version 2.1.0",
             style: TextStyle(fontWeight: FontWeight.bold, color: Colors.teal),
           ),
           content: SingleChildScrollView(
@@ -39,29 +39,19 @@ class UpdateChecker {
               mainAxisSize: MainAxisSize.min,
               children: [
                 _buildFeatureItem(
-                  Icons.highlight_rounded,
-                  "Adult Lesson Highlights",
-                  "Saved lesson highlights now jump to the highlighted passage inside the reader.",
+                  Icons.waving_hand_rounded,
+                  "Onboarding Intro",
+                  "A new welcome flow introduces the app and its features for first-time users.",
                 ),
                 _buildFeatureItem(
-                  Icons.picture_as_pdf_rounded,
-                  "Mission Quarterly PDFs",
-                  "Q3 2026 Mission Quarterly covers and TOCs are bundled for offline reading.",
+                  Icons.dark_mode_rounded,
+                  "Dark Mode Improvements",
+                  "Better contrast and visibility across all screens in dark mode.",
                 ),
                 _buildFeatureItem(
-                  Icons.cloud_done_rounded,
-                  "Resume Behavior",
-                  "The app now returns to Home after a recent-apps clear, while preserving your journey during normal app switching.",
-                ),
-                _buildFeatureItem(
-                  Icons.sync_rounded,
-                  "Cross-Device Sync",
-                  "Login now waits for the cloud restore so highlights and reading progress arrive before you continue.",
-                ),
-                _buildFeatureItem(
-                  Icons.update_rounded,
-                  "Version Update",
-                  "The app version has been bumped for the Play Store release.",
+                  Icons.build_rounded,
+                  "Bug Fixes & Polish",
+                  "General stability improvements and UI refinements.",
                 ),
               ],
             ),
@@ -101,7 +91,7 @@ class UpdateChecker {
           Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: Colors.teal.withOpacity(0.1),
+              color: Colors.teal.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(10),
             ),
             child: Icon(icon, color: Colors.teal, size: 24),
