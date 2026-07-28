@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../providers/hymnal_provider.dart';
+import '../services/app_resume_state_service.dart';
 import 'dashboard_screen.dart';
 import 'reader_screen.dart';
 import 'bible_reader_screen.dart';
@@ -33,7 +33,6 @@ class MainNavigation extends ConsumerStatefulWidget {
 }
 
 class _MainNavigationState extends ConsumerState<MainNavigation> {
-  static const String _lastTabKey = 'main_navigation_last_tab_index';
   late int _currentIndex;
   bool _initialLessonOpened = false;
   bool _initialBibleOpened = false;
@@ -57,8 +56,7 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
 
   Future<void> _persistCurrentIndex() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setInt(_lastTabKey, _currentIndex);
+      await AppResumeStateService.saveMainTab(_currentIndex);
     } catch (_) {
       // Navigation state is a convenience cache; failure should not block UI.
     }

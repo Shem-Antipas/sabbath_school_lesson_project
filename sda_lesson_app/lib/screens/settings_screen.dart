@@ -225,7 +225,7 @@ class SettingsScreen extends ConsumerWidget {
                 value: keepScreenOn,
                 activeColor: AppTokens.accentCyan,
                 onChanged: (val) =>
-                    ref.read(keepScreenOnProvider.notifier).state = val,
+                    ref.read(keepScreenOnProvider.notifier).setEnabled(val),
               ),
             ],
           ),

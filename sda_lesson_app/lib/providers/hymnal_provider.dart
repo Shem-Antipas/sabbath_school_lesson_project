@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:flutter/material.dart'; // Required for debugPrint
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/hymn_audio_handler.dart';
@@ -647,19 +646,6 @@ final filteredHymnsProvider = Provider<AsyncValue<List<Hymn>>>((ref) {
 
     return filtered;
   });
-});
-
-// --- 4. HARDWARE PROVIDER ---
-final keepScreenOnProvider = StateProvider<bool>((ref) {
-  // ignore: deprecated_member_use
-  ref.listenSelf((previous, next) {
-    if (next) {
-      WakelockPlus.enable();
-    } else {
-      WakelockPlus.disable();
-    }
-  });
-  return false;
 });
 
 // --- 5. AUDIO PLAYER PROVIDER ---

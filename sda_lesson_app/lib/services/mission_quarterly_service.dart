@@ -172,21 +172,22 @@ class MissionQuarterlyService {
   static final Map<String, Uint8List?> _coverImageCache = {};
 
   Future<Uint8List?> fetchIssueCoverImage(MissionQuarterlyIssue issue) async {
-    if (issue.effectivePdfUrl.trim().isEmpty) return null;
+    final pdfUrl = issue.effectivePdfUrl.trim();
+    if (pdfUrl.isEmpty) return null;
 
-    if (_coverImageCache.containsKey(issue.pdfUrl)) {
-      return _coverImageCache[issue.pdfUrl];
+    if (_coverImageCache.containsKey(pdfUrl)) {
+      return _coverImageCache[pdfUrl];
     }
 
     try {
       final cached = await _readCachedCoverImage(issue);
       if (cached != null && cached.isNotEmpty) {
-        _coverImageCache[issue.pdfUrl] = cached;
+        _coverImageCache[pdfUrl] = cached;
         return cached;
       }
 
       final partialResponse = await http.get(
-        Uri.parse(issue.pdfUrl),
+        Uri.parse(pdfUrl),
         headers: const {...pdfRequestHeaders, 'Range': 'bytes=0-3200000'},
       );
       if ((partialResponse.statusCode == 200 ||
@@ -196,14 +197,14 @@ class MissionQuarterlyService {
           partialResponse.bodyBytes,
         );
         if (partialImage != null && partialImage.isNotEmpty) {
-          _coverImageCache[issue.pdfUrl] = partialImage;
+          _coverImageCache[pdfUrl] = partialImage;
           await _writeCachedCoverImage(issue, partialImage);
           return partialImage;
         }
       }
 
       final fullResponse = await http.get(
-        Uri.parse(issue.pdfUrl),
+        Uri.parse(pdfUrl),
         headers: pdfRequestHeaders,
       );
       if (fullResponse.statusCode != 200 || fullResponse.bodyBytes.isEmpty) {
@@ -211,7 +212,7 @@ class MissionQuarterlyService {
       }
 
       final image = await _extractLikelyCoverImage(fullResponse.bodyBytes);
-      _coverImageCache[issue.pdfUrl] = image;
+      _coverImageCache[pdfUrl] = image;
       if (image != null && image.isNotEmpty) {
         await _writeCachedCoverImage(issue, image);
       }
@@ -225,13 +226,14 @@ class MissionQuarterlyService {
   Future<List<MissionQuarterlyTopic>> fetchTopicsForIssue(
     MissionQuarterlyIssue issue,
   ) async {
-    if (_tocCache.containsKey(issue.pdfUrl)) {
-      return _tocCache[issue.pdfUrl]!;
+    final pdfUrl = issue.effectivePdfUrl.trim();
+    if (_tocCache.containsKey(pdfUrl)) {
+      return _tocCache[pdfUrl]!;
     }
 
     final cached = await _readCachedTopics(issue);
     if (cached.isNotEmpty) {
-      _tocCache[issue.pdfUrl] = cached;
+      _tocCache[pdfUrl] = cached;
       unawaited(_refreshTopicCache(issue));
       return cached;
     }
@@ -239,7 +241,7 @@ class MissionQuarterlyService {
     try {
       final fresh = await _fetchTopicsFromNetwork(issue);
       if (fresh.isNotEmpty) {
-        _tocCache[issue.pdfUrl] = fresh;
+        _tocCache[pdfUrl] = fresh;
         await _writeCachedTopics(issue, fresh);
       }
       return fresh;
@@ -253,7 +255,7 @@ class MissionQuarterlyService {
     try {
       final fresh = await _fetchTopicsFromNetwork(issue);
       if (fresh.isEmpty) return;
-      _tocCache[issue.pdfUrl] = fresh;
+      _tocCache[issue.effectivePdfUrl.trim()] = fresh;
       await _writeCachedTopics(issue, fresh);
     } catch (e) {
       debugPrint('Mission TOC background refresh skipped: $e');
@@ -270,7 +272,7 @@ class MissionQuarterlyService {
       }
 
       final response = await http.get(
-        Uri.parse(issue.pdfUrl),
+        Uri.parse(issue.effectivePdfUrl.trim()),
         headers: pdfRequestHeaders,
       );
       if (response.statusCode != 200 || response.bodyBytes.isEmpty) {
@@ -1632,7 +1634,7 @@ class MissionQuarterlyService {
   }
 
   String _topicsCacheKey(MissionQuarterlyIssue issue) {
-    return '$_topicsCachePrefix${_cacheSafe(issue.pdfUrl)}';
+    return '$_topicsCachePrefix${_cacheSafe(issue.effectivePdfUrl)}';
   }
 
   Map<String, dynamic> _topicToJson(MissionQuarterlyTopic topic) {
@@ -2093,7 +2095,7 @@ class MissionQuarterlyService {
     if (!await folder.exists()) {
       await folder.create(recursive: true);
     }
-    return File('${folder.path}/${_stableCacheKey(issue.pdfUrl)}.png');
+    return File('${folder.path}/${_stableCacheKey(issue.effectivePdfUrl)}.png');
   }
 
   Future<Uint8List?> _readCachedCoverImage(MissionQuarterlyIssue issue) async {

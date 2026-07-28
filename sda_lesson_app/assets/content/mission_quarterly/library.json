@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-06-15T12:15:46+00:00",
+  "updatedAt": "2026-06-28T00:00:00+00:00",
   "adultYouth": [
     {
       "id": "2026-Q1-youth-adult",
@@ -549,6 +549,19 @@
           "updatedAt": "2026-06-15T12:15:11+00:00"
         }
       ]
+    },
+    {
+      "id": "2026-Q3-youth-adult",
+      "status": "published",
+      "title": "Youth & Adult Mission Quarterly 2026 Q3",
+      "year": 2026,
+      "quarter": 3,
+      "humanDate": "Q3 2026",
+      "sourceUrl": "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/mission-story-archive.htm",
+      "coverUrl": "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/ams/mission_covers/MS3Q-2026.jpg",
+      "originalPdfUrl": "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/ams/mission_pdf/mqa-3rd-quarter-2026.pdf",
+      "originalPdfLocalPath": "",
+      "stories": []
     }
   ],
   "children": [
@@ -1099,6 +1112,19 @@
           "updatedAt": "2026-06-15T12:14:45+00:00"
         }
       ]
+    },
+    {
+      "id": "2026-Q3-children",
+      "status": "published",
+      "title": "Children's Mission Quarterly 2026 Q3",
+      "year": 2026,
+      "quarter": 3,
+      "humanDate": "Q3 2026",
+      "sourceUrl": "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/childrens-mission-story-archive.htm",
+      "coverUrl": "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/cms/cms_covers/MS3Q-2026.jpg",
+      "originalPdfUrl": "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/cms/cms_pdf/mcq-3rd-quarter-2026.pdf",
+      "originalPdfLocalPath": "",
+      "stories": []
     }
   ]
 }

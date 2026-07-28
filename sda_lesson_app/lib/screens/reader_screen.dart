@@ -21,6 +21,7 @@ import 'lesson_list_screen.dart';
 import 'bible_reader_screen.dart';
 import 'original_lesson_layout_screen.dart';
 import '../services/bible_api_service.dart';
+import '../services/app_resume_state_service.dart';
 import '../widgets/skeleton_loader.dart';
 import '../widgets/vertical_reading_progress_bar.dart';
 import '../services/tts_voice_service.dart';
@@ -169,6 +170,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   List<String> _lessonHighlights = <String>[];
   int? _highlightedDayIndex;
   String? _lastRecordedStreakCover;
+  Timer? _resumeSaveDebounce;
+  double? _pendingRestoreScrollOffset;
+  bool _resumeStateReady = false;
 
   // ✅ AUDIO PLAYER VARIABLES
   final FlutterTts flutterTts = FlutterTts();
@@ -191,12 +195,15 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     _initTts();
     _loadLessonHighlights();
     _loadHighlightedDay();
+    _loadSavedReaderPosition();
     _scrollController.addListener(_updateReadingProgress);
   }
 
   @override
   void dispose() {
     _scrollController.removeListener(_updateReadingProgress);
+    _resumeSaveDebounce?.cancel();
+    _saveReaderResumeState();
     _scrollController.dispose();
     _readingProgressNotifier.dispose();
     _ttsProgressNotifier.dispose();
@@ -210,6 +217,80 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     final offset = _scrollController.offset.clamp(0.0, max);
     final progress = max <= 0 ? 1.0 : (offset / max);
     _readingProgressNotifier.value = progress.clamp(0.0, 1.0);
+    _scheduleSaveReaderResumeState();
+  }
+
+  Future<void> _loadSavedReaderPosition() async {
+    try {
+      final saved = await AppResumeStateService.loadReader();
+      if (!mounted) return;
+      if (saved?.lessonIndex == widget.lessonIndex && saved!.scrollOffset > 0) {
+        _pendingRestoreScrollOffset = saved.scrollOffset;
+        _restorePendingScrollPosition();
+      }
+    } catch (_) {
+      // Ignore unreadable resume state and continue with the current lesson.
+    }
+
+    if (!mounted) return;
+    _resumeStateReady = true;
+    _saveReaderResumeState();
+  }
+
+  void _restorePendingScrollPosition([int attempt = 0]) {
+    final target = _pendingRestoreScrollOffset;
+    if (target == null || target <= 0) return;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _pendingRestoreScrollOffset == null) return;
+      if (!_scrollController.hasClients) {
+        if (attempt < 20) {
+          Future<void>.delayed(
+            const Duration(milliseconds: 80),
+            () => _restorePendingScrollPosition(attempt + 1),
+          );
+        }
+        return;
+      }
+
+      final max = _scrollController.position.maxScrollExtent;
+      if (max <= 0 && attempt < 20) {
+        Future<void>.delayed(
+          const Duration(milliseconds: 80),
+          () => _restorePendingScrollPosition(attempt + 1),
+        );
+        return;
+      }
+
+      _scrollController.jumpTo(target.clamp(0.0, max));
+      _pendingRestoreScrollOffset = null;
+      _updateReadingProgress();
+    });
+  }
+
+  void _scheduleSaveReaderResumeState() {
+    if (!_resumeStateReady || _pendingRestoreScrollOffset != null) return;
+    _resumeSaveDebounce?.cancel();
+    _resumeSaveDebounce = Timer(
+      const Duration(milliseconds: 600),
+      _saveReaderResumeState,
+    );
+  }
+
+  void _saveReaderResumeState() {
+    if (!_resumeStateReady || _pendingRestoreScrollOffset != null) return;
+    unawaited(
+      AppResumeStateService.saveReader(
+        lessonIndex: widget.lessonIndex,
+        lessonTitle: widget.lessonTitle,
+        scrollOffset: _currentScrollOffset(),
+      ).catchError((_) {}),
+    );
+  }
+
+  double _currentScrollOffset() {
+    if (!_scrollController.hasClients) return 0;
+    return _scrollController.offset;
   }
 
   void _recordReadingStreak({String? coverImage}) {
@@ -1064,6 +1145,13 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       preferLike: currentToken,
     );
     final String nextLessonIndex = [...baseSegments, daySegment].join('/');
+    unawaited(
+      AppResumeStateService.saveReader(
+        lessonIndex: nextLessonIndex,
+        lessonTitle: widget.lessonTitle,
+        scrollOffset: 0,
+      ).catchError((_) {}),
+    );
 
     Navigator.pushReplacement(
       context,
@@ -1896,6 +1984,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         content.isEmpty ? "<p>No content available.</p>" : content,
         dayKey: _lessonNoteDayKey(activeDay, activeIndex),
       );
+      _restorePendingScrollPosition();
 
       return SingleChildScrollView(
         controller: _scrollController,
@@ -2134,12 +2223,12 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       return '<lesson-note data-key="$storageKey"></lesson-note>';
     }
 
-    final blockquotePattern = RegExp(
-      r'<blockquote\b[^>]*>.*?</blockquote>',
+    final sourcePromptPattern = RegExp(
+      r'<p\b[^>]*>\s*<code\b[^>]*>.*?</code>\s*</p>',
       caseSensitive: false,
       dotAll: true,
     );
-    var result = html.replaceAllMapped(blockquotePattern, (match) {
+    var result = html.replaceAllMapped(sourcePromptPattern, (match) {
       final block = match.group(0) ?? '';
       if (!_isLikelyLessonQuestionPrompt(block)) return block;
       insertedAny = true;
@@ -2164,6 +2253,22 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
     if (noteIndex > 0) return result;
 
+    if (_usesAdultOriginalLinePlacement()) return html;
+
+    final blockquotePattern = RegExp(
+      r'<blockquote\b[^>]*>.*?</blockquote>',
+      caseSensitive: false,
+      dotAll: true,
+    );
+    result = result.replaceAllMapped(blockquotePattern, (match) {
+      final block = match.group(0) ?? '';
+      if (!_isLikelyLessonQuestionPrompt(block)) return block;
+      insertedAny = true;
+      return '$block${noteTag()}';
+    });
+
+    if (noteIndex > 0) return result;
+
     final paragraphPattern = RegExp(
       r'<p\b[^>]*>.*?</p>',
       caseSensitive: false,
@@ -2180,6 +2285,15 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
     if (!insertedAny) return html;
     return result;
+  }
+
+  bool _usesAdultOriginalLinePlacement() {
+    final parts = widget.lessonIndex
+        .split('/')
+        .where((part) => part.trim().isNotEmpty)
+        .toList();
+    if (parts.length < 2) return false;
+    return RegExp(r'^\d{4}-\d{2}$').hasMatch(parts[1]) && !_isInverseLesson();
   }
 
   bool _isLikelyLessonQuestionPrompt(String htmlBlock) {

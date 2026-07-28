@@ -8,6 +8,7 @@ import 'dart:async';
 // --- IMPORTS ---
 import 'screens/splash_screen.dart';
 import 'providers/theme_provider.dart';
+import 'providers/settings_provider.dart';
 import 'utils/update_checker.dart';
 import 'services/mpesa_service.dart'; // ✅ 1. ADD THIS IMPORT
 import 'services/notification_service.dart';
@@ -402,6 +403,7 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     // Watch the smart theme provider
     final themeMode = ref.watch(themeProvider);
+    ref.watch(keepScreenOnProvider);
 
     return MaterialApp(
       debugShowCheckedModeBanner: false,

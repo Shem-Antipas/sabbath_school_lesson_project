@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import '../services/app_resume_state_service.dart';
 import 'main_navigation.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -65,14 +66,19 @@ class _SplashScreenState extends State<SplashScreen>
 
   Future<void> _navigateToHome() async {
     await Future.delayed(const Duration(milliseconds: 2600));
-    if (mounted) {
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (context) => const MainNavigation(initialIndex: 0),
+    final resumeState = await AppResumeStateService.load();
+    if (!mounted) return;
+
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (context) => MainNavigation(
+          initialIndex: resumeState.tabIndex,
+          initialLessonIndex: resumeState.reader?.lessonIndex,
+          initialLessonTitle: resumeState.reader?.lessonTitle,
         ),
-      );
-    }
+      ),
+    );
   }
 
   Future<void> _loadVersionLabel() async {
