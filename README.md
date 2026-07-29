@@ -1,200 +1,258 @@
 # Advent Study Hub
 
-Advent Study Hub is a Flutter-based Sabbath School study app with offline-first reading, Bible integration, EGW reading, devotionals, hymnals, mission quarterlies, reader highlights, reminders, and a small proxy service for backend extensions.
+A comprehensive Seventh-day Adventist study platform consisting of a Flutter mobile app and a Next.js web companion.
 
-This repository contains:
+## Overview
 
-- `sda_lesson_app/`: the main Flutter mobile application
-- `sda-proxy/`: a lightweight Node/Cloudflare Worker proxy for AI/search/backend extensions
+Advent Study Hub is a full-featured Sabbath School study app with offline-first reading, Bible integration with 10 translations, Ellen G. White book library (33 books), devotionals, a multi-language hymnal with MIDI playback, mission quarterlies, reader highlights with cloud sync, reading streaks, and push notifications.
 
-## Core Features
+## Repository Structure
 
-- Adult Sabbath School lessons
-- Alive in Jesus resources
-- Youth and children lessons
+```text
+sabbath_school_lesson_project/
+├── sda_lesson_app/           # Main Flutter mobile application
+├── advent-study-hub-web/     # Next.js web companion
+├── tools/                    # Build/ingestion scripts
+├── docs/                     # Project documentation
+└── assets/                   # Root-level project assets
+```
+
+---
+
+## Flutter Mobile App (`sda_lesson_app/`)
+
+**Version:** 2.1.0+24
+**Package:** `adventist.study.hub`
+**Min SDK:** Flutter default (compileSdk 36, targetSdk 36)
+**Kotlin/Java:** JVM target 11
+
+### Core Features
+
+- Adult Sabbath School lessons (with original layout support)
+- Alive in Jesus children's resources
+- Youth and children's lessons
 - Mission quarterlies
-- EGW book library
-- Devotional library
-- Built-in Bible reader with multiple translations
-- Hymnal support
-- Daily lesson reminders
-- Weekly Sabbath reminder
+- Ellen G. White book library (33 books)
+- Devotional library (18 devotionals)
+- Built-in Bible reader with 10 translations (NKJV, NIV, KJV, AMP, ASV, BSB, NASB, YLT, Swahili, Luo)
+- Multi-language hymnal with 696 MIDI files
+- Daily lesson reminders and weekly Sabbath reminders
 - Offline lesson/devotional/EGW reading
-- Text highlighting with account sync
-- Theme-aware reading experience
+- Text highlighting with Firebase cloud sync
+- Reading streaks and achievement system
+- Text-to-speech for lesson content
+- M-Pesa payment integration for donations
+- Theme-aware reading experience (light/dark)
 
-## Project Structure
-
-### Flutter app
-
-Main application folder:
+### Project Structure
 
 ```text
 sda_lesson_app/
+├── lib/
+│   ├── screens/          35 screens
+│   ├── services/         26 services
+│   ├── providers/         9 Riverpod providers
+│   ├── models/            7 data models
+│   ├── widgets/          11 shared UI components
+│   ├── theme/             3 theme files
+│   ├── utils/             9 utility files
+│   └── Database/          SQLite helpers
+├── assets/
+│   ├── bible.db           SQLite Bible database
+│   ├── bibles/            10 Bible translations (JSON)
+│   ├── data/              EGW books, hymn JSONs, app data
+│   ├── hymnals/           English hymnal config
+│   ├── images/            Covers, icons (120+ images)
+│   ├── images/egw/        82 EGW book covers
+│   ├── images/devotionals/ 18 devotional covers
+│   ├── midi/              696 hymn MIDI files
+│   └── json/devotionals/  Devotional content JSON
+└── pubspec.yaml
 ```
 
-Important subfolders:
+### Screens
 
-```text
-sda_lesson_app/lib/
-  models/         Data models
-  providers/      Riverpod state + data providers
-  screens/        UI screens
-  services/       APIs, notifications, sync, TTS, mission parsing
-  theme/          Shared theme tokens and app theme
-  utils/          Parsers, search helpers, update logic
-  widgets/        Shared UI components and loaders
-```
+| Screen | Purpose |
+|---|---|
+| `splash_screen.dart` | App launch/splash |
+| `onboarding_intro_screen.dart` | First-time onboarding |
+| `login_screen.dart` / `register_screen.dart` | Authentication |
+| `main_navigation.dart` | Bottom navigation shell |
+| `home_screen.dart` | Home entry point |
+| `dashboard_screen.dart` | Dashboard overview |
+| `lesson_list_screen.dart` | Quarterly lesson list |
+| `reader_screen.dart` | Lesson day content reader |
+| `original_lesson_layout_screen.dart` | Original lesson layout |
+| `study_screen.dart` | Study companion |
+| `bible_screen.dart` | Bible book/chapter browser |
+| `bible_chapter_screen.dart` / `bible_reader_screen.dart` | Bible reading |
+| `bible_verse_screen.dart` | Individual verse detail |
+| `hymnal_screen.dart` / `hymn_detail_screen.dart` | Hymnal browsing |
+| `devotionals_library_screen.dart` / `devotional_reader_screen.dart` | Devotionals |
+| `alive_in_jesus_screen.dart` / `alive_in_jesus_reader_screen.dart` | Children's lessons |
+| `egw_library_screen.dart` / `egw_book_detail_screen.dart` | EGW library |
+| `mission_quarterly_library_screen.dart` / `mission_quarterly_reader_screen.dart` | Mission quarterlies |
+| `library_hub_screen.dart` | Central library hub |
+| `all_highlights_screen.dart` | Highlights/bookmarks |
+| `downloads_screen.dart` | Downloaded content |
+| `profile_screen.dart` / `settings_screen.dart` | Profile and settings |
+| `donate_screen.dart` | M-Pesa donations |
 
-### Proxy service
+### Key Services
 
-Backend extension folder:
+| Service | Purpose |
+|---|---|
+| `api_service.dart` | Main Adventech API communication |
+| `bible_api_service.dart` / `bible_database_helper.dart` | Bible fetching and local SQLite |
+| `egw_api_service.dart` | EGW book content API |
+| `hymn_audio_handler.dart` | MIDI hymn audio playback |
+| `notification_service.dart` | FCM push notifications |
+| `tts_voice_service.dart` | Text-to-speech |
+| `highlight_sync_service.dart` | Highlight cloud sync |
+| `reading_streak_service.dart` / `streak_achievements_service.dart` | Streaks and achievements |
+| `sync_service.dart` / `cloud_backup_service.dart` | Data sync and backup |
+| `mpesa_service.dart` / `payment_service.dart` | M-Pesa payments |
+| `mission_quarterly_service.dart` | Mission quarterly fetching |
+| `analytics_service.dart` | Firebase Analytics |
 
-```text
-sda-proxy/
-```
+### Hymnal Languages
 
-Current use cases:
+| Language | File |
+|---|---|
+| English | `hymns.json` |
+| Kiswahili | `hymns_sw.json` |
+| Dholuo | `hymns_lu.json` |
+| Ekegusii | `hymns_ek.json` |
+| Gikuyu | `hymns_gk.json` |
+| Kinyarwanda | `hymns_rw.json` |
+| Shona | `hymns_sn.json` |
+| Kalenjin | `hymns_kln.json` |
+| Old Hymns | `hymns_old_en.json` |
 
-- future study assistant endpoint
-- embeddings/RAG expansion
-- secure server-side key handling
+### Tech Stack
 
-## Tech Stack
+- **State Management:** Flutter Riverpod
+- **Local Storage:** Hive, SQLite (sqflite), SharedPreferences
+- **Firebase:** Auth, Storage, Firestore, Analytics, Messaging, App Distribution
+- **Audio:** just_audio, audio_service, audioplayers, flutter_tts
+- **Networking:** Dio, http, cached_network_image, connectivity_plus
+- **PDF:** Syncfusion Flutter PDF, flutter_cached_pdfview
+- **UI:** Google Fonts, flutter_widget_from_html, flutter_html, font_awesome_flutter
+- **Payments:** mpesa_flutter_plugin
+- **Notifications:** flutter_local_notifications, timezone
+- **Other:** share_plus, url_launcher, path_provider, image_picker
 
-### App
+---
 
-- Flutter
-- Riverpod
-- Hive
-- SharedPreferences
-- Firebase Auth
-- Firebase Storage
-- Flutter Local Notifications
-- Syncfusion PDF
-- Cached network image
-- Connectivity Plus
+## Next.js Web App (`advent-study-hub-web/`)
 
-### Backend
+A TypeScript/Tailwind CSS web companion with internationalization support (i18n via `messages/` directory).
 
-- Node.js
-- Hono
-- Wrangler / Cloudflare Worker runtime
+---
 
 ## Data Sources
 
-The app pulls study content from multiple sources, including:
+- **Adventech Sabbath School APIs** (v1 and v2) — lesson content, quarterlies, devotionals
+- **Adventech resource endpoints** — EGW content, Bible data
+- **Bundled offline Bible datasets** — 10 translations in JSON + SQLite
+- **Bundled hymn datasets** — Multiple languages with MIDI files
+- **EGW books JSON** — 33 pre-processed Ellen G. White books
 
-- Adventech Sabbath School APIs
-- Adventech resource endpoints
-- EGW content endpoints
-- bundled offline Bible datasets
-- bundled hymn datasets
+---
 
 ## Offline-First Design
 
-Several parts of the app are designed to remain useful without an internet connection.
+### Cached Resources
 
-### Cached resources
+- Downloaded EGW books
+- Downloaded devotional books
+- Downloaded lesson days/weeks
+- Highlight data (local first, cloud sync)
+- Bible data from bundled SQLite database
+- Mission quarterly PDFs
 
-- downloaded EGW books
-- downloaded devotional books
-- downloaded lesson days/weeks
-- highlight data
-- Bible data from bundled assets
+### Offline Behavior
 
-### Current offline behavior
+- Highlights stored locally, synced to Firebase Storage when signed in
+- Lesson reader opens locally cached day JSON files
+- EGW and devotional downloads stored in Hive for offline reuse
+- Bible reading works entirely from bundled assets
+- Hymn MIDI playback from bundled asset files
 
-- Highlights are stored locally first, then synced to cloud when possible.
-- Lesson reader can open locally cached day JSON files.
-- EGW and devotional downloads are stored in Hive for offline reuse.
-- Bible reading works from bundled assets.
+---
 
 ## Highlights
 
-Highlights support:
+Supported across: Adult lessons, Bible verses, EGW books, devotionals.
 
-- Adult lessons
-- Bible verses
-- EGW books
-- devotionals
+- Cached locally for offline access
+- Synced to Firebase Storage when user is signed in
+- Accessible through profile-driven highlight discovery
 
-Highlights are:
-
-- cached locally for offline access
-- synced to Firebase Storage when the user is signed in
-- accessible through profile-driven highlight discovery
+---
 
 ## Notifications
 
-The app includes:
+- **Daily lesson reminder** — configurable time
+- **Weekly Sabbath reminder** — Saturday notification
+- **FCM push notifications** — weekly lesson push from server-side cron
 
-- Daily lesson reminder
-- Weekly Sabbath reminder
+Notification implementation:
+- `sda_lesson_app/lib/services/notification_service.dart`
+- `sda_lesson_app/lib/services/notification_history_service.dart`
+- Android manifest: `android/app/src/main/AndroidManifest.xml`
 
-Notification flow is handled in:
+### Notification Troubleshooting
 
-```text
-sda_lesson_app/lib/services/notification_service.dart
-```
-
-Android manifest wiring lives in:
-
-```text
-sda_lesson_app/android/app/src/main/AndroidManifest.xml
-```
-
-### Notification troubleshooting
-
-On some Android OEM devices, especially Xiaomi, Redmi, Poco, Tecno, Infinix, and some Samsung battery saver profiles, scheduled notifications may be blocked by system power management.
+On some Android OEM devices (Xiaomi, Redmi, Poco, Tecno, Infinix, Samsung battery saver), scheduled notifications may be blocked by system power management.
 
 If notifications do not fire:
 
 1. Allow notifications for the app
 2. Disable battery optimization for the app
-3. Allow background activity / autostart if your device exposes that setting
+3. Allow background activity / autostart
 4. Allow exact alarms if Android requests it
-5. Reopen the app after changing notification settings so reminders can be rescheduled
+5. Reopen the app after changing settings so reminders can be rescheduled
+
+---
 
 ## Setup
 
-### 1. Flutter prerequisites
-
-Install:
+### Prerequisites
 
 - Flutter SDK
 - Android Studio or VS Code
-- Android SDK / emulator or a physical Android device
+- Android SDK / emulator or physical device
 
-### 2. Clone
+### Clone and Install
 
 ```bash
 git clone <your-repo-url>
 cd sabbath_school_lesson_project
-```
 
-### 3. Install Flutter dependencies
-
-```bash
+# Flutter app
 cd sda_lesson_app
 flutter pub get
 ```
 
-### 4. Firebase setup
+### Firebase Setup
 
-Make sure the following are correctly configured:
+Ensure the following are correctly configured:
 
 - `android/app/google-services.json`
-- package name matches Firebase Android app registration
-- SHA-1 and SHA-256 are added in Firebase Console for Google Sign-In
+- Package name matches Firebase Android app registration
+- SHA-1 and SHA-256 added in Firebase Console for Google Sign-In
 
-If Google login fails with `ApiException: 10`, this usually means the package/SHA setup in Firebase is incomplete or mismatched.
+If Google login fails with `ApiException: 10`, the package/SHA setup in Firebase is incomplete or mismatched.
 
-### 5. Run the app
+### Run
 
 ```bash
+cd sda_lesson_app
 flutter run
 ```
+
+---
 
 ## Release Commands
 
@@ -219,90 +277,55 @@ cd sda_lesson_app
 flutter build appbundle --release
 ```
 
+---
+
 ## Android Signing
 
-Release signing files typically include:
+Release signing files:
 
 - `android/key.properties`
 - `android/app/upload-keystore.jks`
 
-Make sure:
+Ensure:
 
 - `build.gradle.kts` points to the correct keystore
 - `key.properties` is valid
-- version code is incremented before every Play Console upload
+- Version code is incremented before every Play Console upload
+
+---
 
 ## Versioning
 
-Current app version is defined in:
-
-```text
-sda_lesson_app/pubspec.yaml
-```
-
-Example:
+Current version defined in `sda_lesson_app/pubspec.yaml`:
 
 ```yaml
-version: 1.0.6+9
+version: 2.1.0+24
 ```
 
-Format:
+Format: `version_name` + `build_number`
 
-- `1.0.6` = version name
-- `9` = version code/build number
-
-## Main App Screens
-
-- `dashboard_screen.dart`
-- `home_screen.dart`
-- `reader_screen.dart`
-- `alive_in_jesus_screen.dart`
-- `egw_library_screen.dart`
-- `egw_book_detail_screen.dart`
-- `devotionals_library_screen.dart`
-- `devotional_reader_screen.dart`
-- `bible_screen.dart`
-- `bible_reader_screen.dart`
-- `hymnal_screen.dart`
-- `mission_quarterly_library_screen.dart`
-- `profile_screen.dart`
-- `settings_screen.dart`
+---
 
 ## Search
 
-Current search coverage includes:
+Current search coverage:
 
 - EGW library search
-- devotional library search
-- book-specific TOC/content search
+- Devotional library search
+- Book-specific TOC/content search
 - Bible lookup
 
 Design goals:
 
-- fast local-first search
-- downloaded content should remain searchable offline
-- online mode can broaden available metadata and cloud-backed resource discovery
+- Fast local-first search
+- Downloaded content remains searchable offline
+- Online mode broadens metadata and cloud-backed resource discovery
 
-## Proxy / Study Assistant Foundation
+---
 
-The `sda-proxy` folder is intended for backend-assisted features such as:
+## Useful Development Commands
 
-- AI study assistant
-- retrieval-augmented generation
-- embeddings search
-- secure server-side API orchestration
-
-Typical future architecture:
-
-- Bible chunks indexed verse-by-verse
-- EGW chunks indexed paragraph-by-paragraph
-- lesson chunks indexed day-by-day
-- vector search in Supabase / pgvector or similar
-- AI responses generated from retrieved passages with citation-first answers
-
-## Useful Development Notes
-
-### Formatting
+### Format
 
 ```bash
 cd sda_lesson_app
@@ -316,7 +339,7 @@ cd sda_lesson_app
 flutter analyze
 ```
 
-### Clean build
+### Clean Build
 
 ```bash
 cd sda_lesson_app
@@ -324,20 +347,19 @@ flutter clean
 flutter pub get
 ```
 
+---
+
 ## Known Focus Areas / Current UX Goals
 
-Ongoing areas of improvement include:
+- Notification reliability across OEM Android devices
+- Faster keyword search for large EGW/devotional datasets
+- Stronger offline lesson-week caching
+- Adult lesson "original layout" support
+- Richer search result confidence labels
+- Unified design system and loading states
+- Multi-language hymnal expansion
 
-- notification reliability across OEM Android devices
-- faster keyword search for large EGW/devotional datasets
-- stronger offline lesson-week caching
-- adult lesson “original layout” support
-- richer search result confidence labels
-- unified design system and loading states
-
-## Repository Notes
-
-There is also an older scaffold-style `README.md` inside `sda_lesson_app/`. The root README is intended to be the main repository-level guide.
+---
 
 ## Contributing
 
@@ -345,10 +367,12 @@ Recommended workflow:
 
 1. Create a branch
 2. Make focused changes
-3. Run formatter
-4. Run analyzer
+3. Run formatter (`dart format`)
+4. Run analyzer (`flutter analyze`)
 5. Test on device
 6. Build release bundle before publishing
+
+---
 
 ## License
 
