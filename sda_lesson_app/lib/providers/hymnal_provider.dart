@@ -16,6 +16,9 @@ enum HymnLanguage {
   kisii('Ekegusii', 'assets/data/hymns_ek.json'),
   luo('Dholuo', 'assets/data/hymns_lu.json'),
   gikuyu('Gikuyu', 'assets/data/hymns_gk.json'),
+  kinyarwanda('Kinyarwanda', 'assets/data/hymns_rw.json'),
+  shona('Shona', 'assets/data/hymns_sn.json'),
+  kalenjin('Kalenjin', 'assets/data/hymns_kln.json'),
   oldHymn('Old Hymn', 'assets/data/hymns_old_en.json');
 
   final String label;

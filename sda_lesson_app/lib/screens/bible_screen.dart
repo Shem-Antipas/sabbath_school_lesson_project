@@ -391,56 +391,167 @@ class _BibleScreenState extends ConsumerState<BibleScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (context) {
-        return Consumer(
-          builder: (context, ref, child) {
-            final appColors = Theme.of(context).extension<AppColors>();
-            final current = ref.watch(bibleVersionProvider);
-            return Container(
-              padding: const EdgeInsets.symmetric(vertical: 20),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text(
-                    "Select Bible Version",
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 10),
-                  const Divider(),
-                  Expanded(
-                    child: ListView(
-                      children: BibleVersion.values.map((version) {
-                        final isSelected = current == version;
-                        return ListTile(
-                          title: Text(
-                            version.label,
-                            style: const TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                          subtitle: Text(
-                            version == BibleVersion.kjv
-                                ? "Standard Edition"
-                                : "Offline Translation",
-                          ),
-                          trailing: isSelected
-                              ? Icon(
-                                  Icons.check_circle,
-                                  color: appColors!.accent,
-                                )
-                              : null,
-                          onTap: () {
-                            ref.read(bibleVersionProvider.notifier).state =
-                                version;
-                            Navigator.pop(context);
-                          },
-                        );
-                      }).toList(),
-                    ),
-                  ),
-                ],
-              ),
-            );
+        return _BibleVersionSheetBody(
+          currentVersion: ref.read(bibleVersionProvider),
+          accentColor: Theme.of(context).extension<AppColors>()?.accent,
+          bgColor: Theme.of(context).scaffoldBackgroundColor,
+          onVersionSelected: (version) {
+            ref.read(bibleVersionProvider.notifier).state = version;
+            Navigator.pop(context);
           },
         );
       },
+    );
+  }
+}
+
+class _BibleVersionSheetBody extends StatefulWidget {
+  final BibleVersion currentVersion;
+  final Color? accentColor;
+  final Color bgColor;
+  final void Function(BibleVersion) onVersionSelected;
+
+  const _BibleVersionSheetBody({
+    required this.currentVersion,
+    required this.accentColor,
+    required this.bgColor,
+    required this.onVersionSelected,
+  });
+
+  @override
+  State<_BibleVersionSheetBody> createState() => _BibleVersionSheetBodyState();
+}
+
+class _BibleVersionSheetBodyState extends State<_BibleVersionSheetBody> {
+  String _searchQuery = '';
+  bool _showScrollHint = true;
+
+  @override
+  Widget build(BuildContext context) {
+    final sortedVersions = [...BibleVersion.values]
+      ..sort((a, b) => a.label.compareTo(b.label));
+    final filteredVersions = _searchQuery.isEmpty
+        ? sortedVersions
+        : sortedVersions
+              .where(
+                (v) =>
+                    v.label.toLowerCase().contains(_searchQuery.toLowerCase()),
+              )
+              .toList();
+    final scrollController = ScrollController();
+    scrollController.addListener(() {
+      final atBottom =
+          scrollController.position.pixels >=
+          scrollController.position.maxScrollExtent - 30;
+      if (_showScrollHint != !atBottom) {
+        setState(() => _showScrollHint = !atBottom);
+      }
+    });
+
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text(
+            "Select Bible Version",
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 10),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: TextField(
+              onChanged: (val) => setState(() => _searchQuery = val),
+              style: TextStyle(
+                fontSize: 14,
+                color: Theme.of(context).colorScheme.onSurface,
+              ),
+              decoration: InputDecoration(
+                hintText: "Search versions...",
+                hintStyle: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.4),
+                  fontSize: 14,
+                ),
+                prefixIcon: const Icon(Icons.search, size: 20),
+                prefixIconColor: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
+                filled: true,
+                fillColor: Theme.of(context).colorScheme.surfaceContainerHighest,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          const Divider(),
+          Expanded(
+            child: Stack(
+              children: [
+                ListView(
+                  controller: scrollController,
+                  children: filteredVersions.map((version) {
+                    final isSelected = widget.currentVersion == version;
+                    return ListTile(
+                      title: Text(
+                        version.label,
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      subtitle: Text(
+                        version == BibleVersion.kjv
+                            ? "Standard Edition"
+                            : "Offline Translation",
+                      ),
+                      trailing: isSelected
+                          ? Icon(Icons.check_circle, color: widget.accentColor)
+                          : null,
+                      onTap: () => widget.onVersionSelected(version),
+                    );
+                  }).toList(),
+                ),
+                if (_showScrollHint && filteredVersions.length > 6)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: Container(
+                      padding: const EdgeInsets.only(top: 20, bottom: 8),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            widget.bgColor.withValues(alpha: 0.0),
+                            widget.bgColor,
+                          ],
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: const [
+                          Icon(
+                            Icons.keyboard_arrow_down,
+                            size: 20,
+                            color: Colors.grey,
+                          ),
+                          SizedBox(width: 4),
+                          Text(
+                            "Scroll for more",
+                            style: TextStyle(color: Colors.grey, fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

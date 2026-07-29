@@ -58,7 +58,7 @@ class LibraryHubScreen extends StatelessWidget {
       ),
       _LibraryCardData(
         title: 'Hymns',
-        subtitle: 'English, Swahili, and Dholuo hymns',
+        subtitle: 'English, Swahili & More',
         icon: Icons.music_note_rounded,
         imageAsset: 'assets/Images/hymns.png',
         gradient: const [Color(0xFF76313A), Color(0xFFD99045)],

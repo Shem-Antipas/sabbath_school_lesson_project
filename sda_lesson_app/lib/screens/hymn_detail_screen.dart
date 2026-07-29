@@ -1398,12 +1398,19 @@ class _HymnPresentationScreenState extends State<HymnPresentationScreen> {
             ? (screen.height * 0.88).clamp(250.0, 330.0)
             : screen.height * 0.82;
 
+        final appColors = Theme.of(context).extension<AppColors>();
+        final dialogBg = appColors?.surface ?? const Color(0xFF05070B);
+        final dialogText = appColors?.textPrimary ?? const Color(0xFFF6F8FF);
+        final dialogMuted = appColors?.textSecondary ?? const Color(0xFFB8C0D4);
+
         Widget key(String label, {VoidCallback? onTap, IconData? icon}) {
           return FilledButton(
             style: FilledButton.styleFrom(
               padding: EdgeInsets.zero,
-              backgroundColor: Colors.white.withValues(alpha: 0.08),
-              foregroundColor: Colors.white,
+              backgroundColor:
+                  appColors?.surfaceTint ??
+                  Colors.white.withValues(alpha: 0.08),
+              foregroundColor: dialogText,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(isLandscape ? 13 : 16),
               ),
@@ -1445,7 +1452,7 @@ class _HymnPresentationScreenState extends State<HymnPresentationScreen> {
                 horizontal: 18,
                 vertical: 14,
               ),
-              backgroundColor: const Color(0xFF05070B),
+              backgroundColor: dialogBg,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(24),
               ),
@@ -1471,7 +1478,7 @@ class _HymnPresentationScreenState extends State<HymnPresentationScreen> {
                             child: Text(
                               'Open hymn number',
                               style: TextStyle(
-                                color: const Color(0xFFF6F8FF),
+                                color: dialogText,
                                 fontSize: isLandscape ? 16 : 18,
                                 fontWeight: FontWeight.w800,
                               ),
@@ -1480,10 +1487,7 @@ class _HymnPresentationScreenState extends State<HymnPresentationScreen> {
                           IconButton(
                             visualDensity: VisualDensity.compact,
                             onPressed: () => Navigator.pop(context),
-                            icon: const Icon(
-                              Icons.close_rounded,
-                              color: Colors.white70,
-                            ),
+                            icon: Icon(Icons.close_rounded, color: dialogMuted),
                           ),
                         ],
                       ),
@@ -1495,16 +1499,16 @@ class _HymnPresentationScreenState extends State<HymnPresentationScreen> {
                           vertical: isLandscape ? 6 : 16,
                         ),
                         decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.08),
+                          color:
+                              appColors?.surfaceTint ??
+                              Colors.white.withValues(alpha: 0.08),
                           borderRadius: BorderRadius.circular(18),
                         ),
                         child: Text(
                           digits.isEmpty ? 'Enter hymn number' : digits,
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                            color: digits.isEmpty
-                                ? Colors.white.withValues(alpha: 0.45)
-                                : Colors.white,
+                            color: digits.isEmpty ? dialogMuted : dialogText,
                             fontSize: isLandscape ? 16 : 24,
                             fontWeight: FontWeight.w800,
                           ),
@@ -1599,9 +1603,11 @@ class _HymnPresentationScreenState extends State<HymnPresentationScreen> {
   @override
   Widget build(BuildContext context) {
     final title = Hymn.cleanTitle(_currentHymn.title);
-    const bgColor = Color(0xFF05070B);
-    const textColor = Color(0xFFF6F8FF);
-    const mutedTextColor = Color(0xFFB8C0D4);
+    final appColors = Theme.of(context).extension<AppColors>();
+    final bgColor = appColors?.background ?? const Color(0xFF05070B);
+    final textColor = appColors?.textPrimary ?? const Color(0xFFF6F8FF);
+    final mutedTextColor = appColors?.textSecondary ?? const Color(0xFFB8C0D4);
+    final accent = appColors?.accent ?? const Color(0xFF06275C);
 
     return KeyboardListener(
       focusNode: _focusNode,
@@ -1617,10 +1623,7 @@ class _HymnPresentationScreenState extends State<HymnPresentationScreen> {
                   gradient: RadialGradient(
                     center: Alignment.topRight,
                     radius: 1.1,
-                    colors: [
-                      const Color(0xFF102247).withValues(alpha: 0.52),
-                      bgColor,
-                    ],
+                    colors: [accent.withValues(alpha: 0.15), bgColor],
                   ),
                 ),
               ),
@@ -1645,7 +1648,7 @@ class _HymnPresentationScreenState extends State<HymnPresentationScreen> {
                                   Text(
                                     '${_currentHymn.id} - $title',
                                     textAlign: TextAlign.center,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       color: textColor,
                                       fontSize: 42,
                                       height: 1.12,
@@ -1656,7 +1659,7 @@ class _HymnPresentationScreenState extends State<HymnPresentationScreen> {
                                   Text(
                                     _currentHymn.topic,
                                     textAlign: TextAlign.center,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       color: mutedTextColor,
                                       fontSize: 27,
                                       height: 1.2,
@@ -1669,7 +1672,7 @@ class _HymnPresentationScreenState extends State<HymnPresentationScreen> {
                                 key: ValueKey('slide-$index'),
                                 _slides[index - 1],
                                 textAlign: TextAlign.center,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   color: textColor,
                                   fontSize: 34,
                                   height: 1.32,
@@ -1691,11 +1694,11 @@ class _HymnPresentationScreenState extends State<HymnPresentationScreen> {
                   IconButton(
                     tooltip: 'Close presentation',
                     onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close_rounded, color: textColor),
+                    icon: Icon(Icons.close_rounded, color: textColor),
                   ),
                   Text(
                     '${_currentHymn.id}',
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: textColor,
                       fontSize: 20,
                       fontWeight: FontWeight.w700,
@@ -1714,8 +1717,8 @@ class _HymnPresentationScreenState extends State<HymnPresentationScreen> {
                         ? 'Stop auto slideshow'
                         : 'Start auto slideshow',
                     style: IconButton.styleFrom(
-                      backgroundColor: const Color(0xFF123A76),
-                      foregroundColor: Colors.white,
+                      backgroundColor: accent,
+                      foregroundColor: appColors?.onAccent ?? Colors.white,
                     ),
                     onPressed: _toggleAutoAdvance,
                     icon: Icon(
@@ -1728,7 +1731,7 @@ class _HymnPresentationScreenState extends State<HymnPresentationScreen> {
                   IconButton(
                     tooltip: 'Open hymn number',
                     onPressed: _showHymnNumberPicker,
-                    icon: const Icon(Icons.dialpad_rounded, color: textColor),
+                    icon: Icon(Icons.dialpad_rounded, color: textColor),
                   ),
                 ],
               ),

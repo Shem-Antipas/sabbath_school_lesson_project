@@ -306,6 +306,7 @@ class HymnalScreen extends ConsumerWidget {
 
     return Scaffold(
       backgroundColor: backgroundColor,
+      endDrawer: _buildLanguageDrawer(context, ref, isDark, currentLanguage),
       appBar: AppBar(
         backgroundColor: appColors?.accent,
         elevation: 0,
@@ -333,23 +334,13 @@ class HymnalScreen extends ConsumerWidget {
           ],
         ),
         actions: [
-          // DYNAMIC LANGUAGE SWITCHER
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
-            child: PopupMenuButton<HymnLanguage>(
-              tooltip: "Switch Language",
-              offset: const Offset(0, 50),
-              color: isDark ? const Color(0xFF252525) : Colors.white,
-              elevation: 4,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-              onSelected: (HymnLanguage lang) {
-                ref.read(hymnLanguageProvider.notifier).state = lang;
-              },
+          Builder(
+            builder: (context) => GestureDetector(
+              onTap: () => Scaffold.of(context).openEndDrawer(),
               child: Container(
+                margin: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
+                  horizontal: 10,
                   vertical: 4,
                 ),
                 decoration: BoxDecoration(
@@ -360,53 +351,25 @@ class HymnalScreen extends ConsumerWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.language, color: Colors.white, size: 16),
-                    const SizedBox(width: 8),
+                    const Icon(Icons.language, color: Colors.white, size: 18),
+                    const SizedBox(width: 6),
                     Text(
-                      currentLanguage.label.toUpperCase(),
+                      currentLanguage.label,
                       style: const TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.bold,
                         fontSize: 12,
                       ),
                     ),
-                    const SizedBox(width: 4),
-                    const Icon(Icons.arrow_drop_down, color: Colors.white70),
+                    const SizedBox(width: 2),
+                    const Icon(
+                      Icons.expand_more,
+                      color: Colors.white70,
+                      size: 16,
+                    ),
                   ],
                 ),
               ),
-              itemBuilder: (BuildContext context) {
-                return HymnLanguage.values.map((HymnLanguage lang) {
-                  final isSelected = lang == currentLanguage;
-                  return PopupMenuItem<HymnLanguage>(
-                    value: lang,
-                    child: Row(
-                      children: [
-                        Icon(
-                          isSelected
-                              ? Icons.radio_button_checked
-                              : Icons.radio_button_unchecked,
-                          color: isSelected
-                              ? appColors?.accent
-                              : Colors.grey,
-                          size: 22,
-                        ),
-                        const SizedBox(width: 16),
-                        Text(
-                          lang.label,
-                          style: TextStyle(
-                            fontWeight: isSelected
-                                ? FontWeight.bold
-                                : FontWeight.normal,
-                            color: isDark ? Colors.white : Colors.black87,
-                            fontSize: 16,
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                }).toList();
-              },
             ),
           ),
         ],
@@ -423,6 +386,33 @@ class HymnalScreen extends ConsumerWidget {
         ),
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (err, _) => Center(child: Text("Error: $err")),
+      ),
+    );
+  }
+
+  Widget _buildLanguageDrawer(
+    BuildContext context,
+    WidgetRef ref,
+    bool isDark,
+    HymnLanguage currentLanguage,
+  ) {
+    final appColors = Theme.of(context).extension<AppColors>();
+    final drawerBg = isDark ? const Color(0xFF1E1E1E) : Colors.white;
+    final textColor = isDark ? Colors.white : Colors.black87;
+    final searchBg = isDark ? Colors.grey[800]! : Colors.grey[100]!;
+
+    return Drawer(
+      backgroundColor: drawerBg,
+      width: 280,
+      child: SafeArea(
+        child: _LanguageDrawerBody(
+          currentLanguage: currentLanguage,
+          isDark: isDark,
+          accentColor: appColors?.accent,
+          textColor: textColor,
+          searchBg: searchBg,
+          ref: ref,
+        ),
       ),
     );
   }
@@ -811,4 +801,117 @@ class _StickyTopicHeaderDelegate extends SliverPersistentHeaderDelegate {
   @override
   bool shouldRebuild(covariant _StickyTopicHeaderDelegate oldDelegate) =>
       oldDelegate.title != title || oldDelegate.isDark != isDark;
+}
+
+class _LanguageDrawerBody extends StatefulWidget {
+  final HymnLanguage currentLanguage;
+  final bool isDark;
+  final Color? accentColor;
+  final Color textColor;
+  final Color searchBg;
+  final WidgetRef ref;
+
+  const _LanguageDrawerBody({
+    required this.currentLanguage,
+    required this.isDark,
+    required this.accentColor,
+    required this.textColor,
+    required this.searchBg,
+    required this.ref,
+  });
+
+  @override
+  State<_LanguageDrawerBody> createState() => _LanguageDrawerBodyState();
+}
+
+class _LanguageDrawerBodyState extends State<_LanguageDrawerBody> {
+  String _searchQuery = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final sorted = [...HymnLanguage.values]
+      ..sort((a, b) => a.label.compareTo(b.label));
+    final filtered = _searchQuery.isEmpty
+        ? sorted
+        : sorted
+              .where((l) =>
+                  l.label.toLowerCase().contains(_searchQuery.toLowerCase()))
+              .toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+          decoration: BoxDecoration(color: widget.accentColor),
+          child: const Text(
+            "Select Language",
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          child: TextField(
+            onChanged: (val) => setState(() => _searchQuery = val),
+            style: TextStyle(color: widget.textColor, fontSize: 14),
+            decoration: InputDecoration(
+              hintText: "Search languages...",
+              hintStyle: TextStyle(
+                color: widget.isDark ? Colors.grey[500] : Colors.grey[400],
+                fontSize: 14,
+              ),
+              prefixIcon: const Icon(Icons.search, size: 20),
+              prefixIconColor: Colors.grey,
+              filled: true,
+              fillColor: widget.searchBg,
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: BorderSide.none,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Expanded(
+          child: ListView.builder(
+            itemCount: filtered.length,
+            itemBuilder: (context, index) {
+              final lang = filtered[index];
+              final isSelected = lang == widget.currentLanguage;
+              return ListTile(
+                leading: Icon(
+                  isSelected
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_unchecked,
+                  color: isSelected ? widget.accentColor : Colors.grey,
+                ),
+                title: Text(
+                  lang.label,
+                  style: TextStyle(
+                    fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                    color: widget.textColor,
+                    fontSize: 16,
+                  ),
+                ),
+                trailing: isSelected
+                    ? Icon(Icons.check, color: widget.accentColor)
+                    : null,
+                onTap: () {
+                  widget.ref.read(hymnLanguageProvider.notifier).state = lang;
+                  Navigator.pop(context);
+                },
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
 }

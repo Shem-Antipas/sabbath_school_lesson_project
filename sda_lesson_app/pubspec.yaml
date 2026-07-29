@@ -1,7 +1,7 @@
 name: sda_lesson_app
 description: "A new Flutter project."
 publish_to: "none"
-version: 2.1.0+24
+version: 2.1.0+25
 
 environment:
   sdk: ">=3.10.0 <4.0.0"
@@ -85,6 +85,9 @@ flutter:
     - assets/data/hymns_lu.json
     - assets/data/hymns_sw.json
     - assets/data/hymns_old_en.json
+    - assets/data/hymns_kln.json
+    - assets/data/hymns_rw.json
+    - assets/data/hymns_sn.json
     - assets/Images/
     - assets/json/devotionals/  
     - assets/Images/devotionals/
@@ -99,6 +102,14 @@ flutter:
     - assets/bibles/niv.json
     - assets/bibles/amp.json
     - assets/bibles/nasb.json
+    - assets/bibles/shona_bible.json
+    - assets/bibles/ndebele_bible.json
+    - assets/bibles/kikuyu_bible.json
+    - assets/bibles/sabaot_bible.json
+    - assets/bibles/soli_bible.json
+    - assets/bibles/luyana_bible.json
+    - assets/bibles/ekegusii_bible.json
+    - assets/bibles/kikuyu_bible.json
     - assets/logo.png
     - assets/icon.png
     - assets/logo_splash_safe.png

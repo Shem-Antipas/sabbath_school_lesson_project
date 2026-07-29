@@ -70,7 +70,7 @@ class BibleChapterScreen extends ConsumerWidget {
       ),
       body: FutureBuilder<List<Map<String, dynamic>>>(
         // ✅ API CALL: Uses Standard ID ("Gen") to fetch chapters
-        future: apiService.fetchChapters(bookId),
+        future: apiService.fetchChapters(bookId, version: ref.read(bibleVersionProvider)),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const AppSkeletonLoader(
@@ -148,7 +148,7 @@ class BibleChapterScreen extends ConsumerWidget {
                       ),
                     ],
                     border: Border.all(
-                      color: isDark ? Colors.white10 : appColors!.surface,
+                      color: isDark ? Colors.white10 : appColors.surface,
                     ),
                   ),
                   alignment: Alignment.center,
@@ -157,7 +157,7 @@ class BibleChapterScreen extends ConsumerWidget {
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 16,
-                      color: isDark ? Colors.white : appColors!.accent,
+                      color: isDark ? Colors.white : appColors.accent,
                     ),
                   ),
                 ),

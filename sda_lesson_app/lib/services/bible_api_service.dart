@@ -20,7 +20,14 @@ enum BibleVersion {
   gdn('Good News Bible', 'verses_gdn', 'assets/bibles/gdn.json'),
   bsb('Berean Study Bible', 'verses_bsb', 'assets/bibles/bsb.json'),
   amp('Amplified Bible', 'verses_amp', 'assets/bibles/amp.json'),
-  ylt('Young\'s Literal Trans.', 'verses_ylt', 'assets/bibles/ylt.json');
+  ylt('Young\'s Literal Trans.', 'verses_ylt', 'assets/bibles/ylt.json'),
+  shona('Shona Bible', 'verses_shona', 'assets/bibles/shona_bible.json'),
+  ndebele('Ndebele Bible', 'verses_ndebele', 'assets/bibles/ndebele_bible.json'),
+  kikuyu('Kikuyu Bible', 'verses_kikuyu', 'assets/bibles/kikuyu_bible.json'),
+  sabaot('Sabaot Bible', 'verses_sabaot', 'assets/bibles/sabaot_bible.json'),
+  soli('Soli Bible', 'verses_soli', 'assets/bibles/soli_bible.json'),
+  luyana('Luyana Bible', 'verses_luyana', 'assets/bibles/luyana_bible.json'),
+  ekegusiiBible('Ekegusii Bible', 'verses_ekegusii', 'assets/bibles/ekegusii_bible.json');
 
   final String label;
   final String tableName;
@@ -49,6 +56,27 @@ class BibleApiService {
     }
     if (version == BibleVersion.luo) {
       return _luoNames[bookId] ?? _englishNames[bookId] ?? bookId;
+    }
+    if (version == BibleVersion.kikuyu) {
+      return _kikuyuNames[bookId] ?? _englishNames[bookId] ?? bookId;
+    }
+    if (version == BibleVersion.ndebele) {
+      return _ndebeleNames[bookId] ?? _englishNames[bookId] ?? bookId;
+    }
+    if (version == BibleVersion.shona) {
+      return _shonaNames[bookId] ?? _englishNames[bookId] ?? bookId;
+    }
+    if (version == BibleVersion.soli) {
+      return _soliNames[bookId] ?? _englishNames[bookId] ?? bookId;
+    }
+    if (version == BibleVersion.luyana) {
+      return _luyanaNames[bookId] ?? _englishNames[bookId] ?? bookId;
+    }
+    if (version == BibleVersion.sabaot) {
+      return _sabaotNames[bookId] ?? _englishNames[bookId] ?? bookId;
+    }
+    if (version == BibleVersion.ekegusiiBible) {
+      return _ekegusiiNames[bookId] ?? _englishNames[bookId] ?? bookId;
     }
     return _englishNames[bookId] ?? bookId;
   }
@@ -336,6 +364,372 @@ class BibleApiService {
     'Rev': 'Ufunuo',
   };
 
+  static const Map<String, String> _kikuyuNames = {
+    'Gen': 'Kĩambĩrĩria',
+    'Exod': 'Thaama',
+    'Lev': 'Alawii',
+    'Num': 'Ndari',
+    'Deut': 'Gũcookerithia',
+    'Josh': 'Joshua',
+    'Judg': 'Atiirĩrĩri',
+    'Ruth': 'Ruthu',
+    '1Sam': '1 Samũeli',
+    '2Sam': '2 Samũeli',
+    '1Kgs': '1 Athamaki',
+    '2Kgs': '2 Athamaki',
+    '1Chr': '1 Maũndũ Ma Matukũ Ma Tene',
+    '2Chr': '2 Maũndũ ma Matukũ ma Tene',
+    'Ezra': 'Ezara',
+    'Neh': 'Nehemia',
+    'Esth': 'Esiteri',
+    'Job': 'Ayubu',
+    'Ps': 'Thaburi',
+    'Prov': 'Thimo',
+    'Eccl': 'Kohelethu',
+    'Song': 'Rwĩmbo',
+    'Isa': 'Isaia',
+    'Jer': 'Jeremia',
+    'Lam': 'Macakaya',
+    'Ezek': 'Ezekieli',
+    'Dan': 'Danieli',
+    'Hos': 'Hosea',
+    'Joel': 'Joeli',
+    'Amos': 'Amosi',
+    'Obad': 'Obadia',
+    'Jonah': 'Jona',
+    'Mic': 'Mika',
+    'Nah': 'Nahumu',
+    'Hab': 'Habakuku',
+    'Zeph': 'Zefania',
+    'Hag': 'Hagai',
+    'Zech': 'Zekaria',
+    'Mal': 'Malaki',
+    'Matt': 'Mathayo',
+    'Mark': 'Mariko',
+    'Luke': 'Luka',
+    'John': 'Johana',
+    'Acts': 'Atũmwo',
+    'Rom': 'Aroma',
+    '1Cor': '1 Akorinitho',
+    '2Cor': '2 Akorinitho',
+    'Gal': 'Agalatia',
+    'Eph': 'Aefeso',
+    'Phil': 'Afilipi',
+    'Col': 'Akolosai',
+    '1Thess': '1 Athesalonike',
+    '2Thess': '2 Athesalonike',
+    '1Tim': '1 Timotheo',
+    '2Tim': '2 Timotheo',
+    'Titus': 'Tito',
+    'Phlm': 'Filemona',
+    'Heb': 'Ahibirania',
+    'Jas': 'Jakubu',
+    '1Pet': '1 Petero',
+    '2Pet': '2 Petero',
+    '1John': '1 Johana',
+    '2John': '2 Johana',
+    '3John': '3 Johana',
+    'Jude': 'Judasi',
+    'Rev': 'Kũguũrĩrio',
+  };
+
+  static const Map<String, String> _ndebeleNames = {
+    'Gen': 'UGenesisi',
+    'Exod': 'U-Eksodasi',
+    'Lev': 'ULevi',
+    'Num': 'AmaNani',
+    'Deut': 'UDutheronomi',
+    'Josh': 'UJoshuwa',
+    'Judg': 'Abahluleli',
+    'Ruth': 'URuthe',
+    '1Sam': '1 USamuyeli',
+    '2Sam': '2 USamuyeli',
+    '1Kgs': '1 AmaKhosi',
+    '2Kgs': '2 AmaKhosi',
+    '1Chr': '1 ImiLando',
+    '2Chr': '2 ImiLando',
+    'Ezra': 'U-Ezra',
+    'Neh': 'UNehemiya',
+    'Esth': 'U-Esta',
+    'Job': 'UJobe',
+    'Ps': 'AmaHubo',
+    'Prov': 'Izaga',
+    'Eccl': 'UMtshumayeli',
+    'Song': 'Ingoma',
+    'Isa': 'U-Isaya',
+    'Jer': 'UJeremiya',
+    'Lam': 'Izililo',
+    'Ezek': 'UHezekhiyeli',
+    'Dan': 'UDanyeli',
+    'Hos': 'UHosiya',
+    'Joel': 'UJoweli',
+    'Amos': 'U-Amosi',
+    'Obad': 'U-Obhadaya',
+    'Jonah': 'UJona',
+    'Mic': 'UMikha',
+    'Nah': 'UNahume',
+    'Hab': 'UHabhakhukhi',
+    'Zeph': 'UZefaniya',
+    'Hag': 'UHagayi',
+    'Zech': 'UZakhariya',
+    'Mal': 'UMalaki',
+    'Matt': 'UMatewu',
+    'Mark': 'UMakho',
+    'Luke': 'ULukha',
+    'John': 'UJohane',
+    'Acts': 'Imisebenzi',
+    'Rom': 'AbaseRoma',
+    '1Cor': '1 AbaseKhorinte',
+    '2Cor': '2 AbaseKhorinte',
+    'Gal': 'AbaseGalathiya',
+    'Eph': 'Abase-Efesu',
+    'Phil': 'AbaseFiliphi',
+    'Col': 'AbaseKholose',
+    '1Thess': '1 AbaseThesalonika',
+    '2Thess': '2 AbaseThesalonika',
+    '1Tim': '1 UThimothi',
+    '2Tim': '2 UThimothi',
+    'Titus': 'UThithu',
+    'Phlm': 'UFilimoni',
+    'Heb': 'AmaHebheru',
+    'Jas': 'UJakhobe',
+    '1Pet': '1 UPhethro',
+    '2Pet': '2 UPhethro',
+    '1John': '1 UJohane',
+    '2John': '2 UJohane',
+    '3John': '3 UJohane',
+    'Jude': 'UJuda',
+    'Rev': 'Isambulo',
+  };
+
+  static const Map<String, String> _shonaNames = {
+    'Gen': 'Genesisi',
+    'Exod': 'Ekisodho',
+    'Lev': 'Revhitiko',
+    'Num': 'Numeri',
+    'Deut': 'Dhuteronomi',
+    'Josh': 'Joshua',
+    'Judg': 'Vatongi',
+    'Ruth': 'Rute',
+    '1Sam': '1 Samueri',
+    '2Sam': '2 Samueri',
+    '1Kgs': '1 Madzimambo',
+    '2Kgs': '2 Madzimambo',
+    '1Chr': '1 Makoronike',
+    '2Chr': '2 Makoronike',
+    'Ezra': 'Ezira',
+    'Neh': 'Nehemia',
+    'Esth': 'Esteri',
+    'Job': 'Jobho',
+    'Ps': 'MAPISAREMA',
+    'Prov': 'Zvirevo',
+    'Eccl': 'Muparidzi',
+    'Song': 'Rwiyo Rukuru rwaSoromoni',
+    'Isa': 'Isaya',
+    'Jer': 'Jeremia',
+    'Lam': 'Kuungudza kwaJeremia',
+    'Ezek': 'Ezekieri',
+    'Dan': 'Dhanieri',
+    'Hos': 'Hosea',
+    'Joel': 'JOERE',
+    'Amos': 'Amosi',
+    'Obad': 'Obhadhia',
+    'Jonah': 'Jona',
+    'Mic': 'Mika',
+    'Nah': 'Nahumi',
+    'Hab': 'Habhakuki',
+    'Zeph': 'Zefania',
+    'Hag': 'Hagai',
+    'Zech': 'Zekaria',
+    'Mal': 'Maraki',
+    'Matt': 'Mateo',
+    'Mark': 'Mako',
+    'Luke': 'Ruka',
+    'John': 'Johani',
+    'Acts': 'Mabasa aVapostori',
+    'Rom': 'VaRoma',
+    '1Cor': '1 VaKorinde',
+    '2Cor': '2 VaKorinde',
+    'Gal': 'VaGaratia',
+    'Eph': 'VaEfeso',
+    'Phil': 'VaFiripi',
+    'Col': 'VaKorose',
+    '1Thess': '1 VaTesaronika',
+    '2Thess': '2 VaTesaronika',
+    '1Tim': '1 Timoti',
+    '2Tim': '2 Timoti',
+    'Titus': 'Tito',
+    'Phlm': 'Firimoni',
+    'Heb': 'VaHebheru',
+    'Jas': 'Jakobho',
+    '1Pet': '1 Petro',
+    '2Pet': '2 Petro',
+    '1John': '1 Johani',
+    '2John': '2 Johani',
+    '3John': '3 Johani',
+    'Jude': 'Judha',
+    'Rev': 'Zvakazarurwa',
+  };
+
+  static const Map<String, String> _soliNames = {
+    'Matt': 'Mateyo',
+    'Mark': 'MALIKO',
+    'Luke': 'LUKA',
+    'John': 'Yohane',
+    'Acts': 'Incito sha batumwa',
+    'Rom': 'BALOMA',
+    '1Cor': '1 BAKOLINTO',
+    '2Cor': '2 Bakolinto',
+    'Gal': 'Bagalatiya',
+    'Eph': 'Baefenso',
+    'Phil': 'BAFILIPI',
+    'Col': 'Bakolose',
+    '1Thess': '1 Batesalonika',
+    '2Thess': 'Kalata ya cibili ya Paulo ku Batesalonika',
+    '1Tim': 'Timoti',
+    '2Tim': '2 Timoti',
+    'Titus': 'Tito',
+    'Phlm': 'Filimoni',
+    'Heb': 'Bahebeli',
+    'Jas': 'Jemusi',
+    '1Pet': '1 PETULO',
+    '2Pet': '2 PETULO',
+    '1John': '1 Yohane',
+    '2John': 'Yohane',
+    '3John': 'Yohane',
+    'Jude': 'Yuda',
+    'Rev': 'Kuyubulula',
+  };
+
+  static const Map<String, String> _luyanaNames = {
+    'Matt': 'MATEU',
+    'Mark': 'MALEKA',
+    'Luke': 'Luka',
+    'John': 'Jowani',
+    'Acts': 'Tikezo',
+    'Rom': 'MALOMA',
+    '1Cor': '1 MAKOLINTE',
+    '2Cor': '2 MAKOLINTE',
+    'Gal': 'Magalata',
+    'Eph': 'Maefese',
+    'Phil': 'Mafilipi',
+    'Col': 'Makolose',
+    '1Thess': 'Mateselonika no matatekelo',
+    '2Thess': 'MATESELONIKA NO WIILI',
+    '1Tim': 'Timoteya',
+    '2Tim': 'Timoteya no wiili',
+    'Titus': 'TITE',
+    'Phlm': 'Filimoni',
+    'Heb': 'Mahebelu',
+    'Jas': 'Jakobo',
+    '1Pet': '1Pitolosi',
+    '2Pet': '2 PITOLOSI',
+    '1John': '1 Jodani',
+    '2John': '2 Jodani',
+    '3John': '3 Jodani',
+    'Jude': 'JUDA',
+    'Rev': 'Sinulo',
+  };
+
+  static const Map<String, String> _sabaotNames = {
+    'Matt': 'Mataayo',
+    'Mark': 'Māārkō',
+    'Luke': 'Luuka',
+    'John': 'Yoowaana',
+    'Acts': 'Yēyuutēk',
+    'Rom': 'Roomeek',
+    '1Cor': '1 Kōōriintēēk',
+    '2Cor': '2 Kōōriintēēk',
+    'Gal': 'Kalatyeek',
+    'Eph': 'Ēfēēsēēk',
+    'Phil': 'Filibiik',
+    'Col': 'Kolosaayeek',
+    '1Thess': '1 Tēēsālōōnikēēk',
+    '2Thess': '2 Tēēsālōōnikēēk',
+    '1Tim': '1 Tēmētēēwō',
+    '2Tim': '2 Tēmētēēwō',
+    'Titus': 'Tiitō',
+    'Phlm': 'Filēmōōn',
+    'Heb': 'Iburaneek',
+    'Jas': 'Yāākōbō',
+    '1Pet': '1 Bētērō',
+    '2Pet': '2 Bētērō',
+    '1John': '1 Yoowaana',
+    '2John': '2 Yoowaana',
+    '3John': '3 Yoowaana',
+    'Jude': 'Yuuta',
+    'Rev': 'Ng\'oong\'uutyēēt',
+  };
+
+  static const Map<String, String> _ekegusiiNames = {
+    'Gen': 'Omochakano',
+    'Exod': 'Okong\'anya',
+    'Lev': 'Abalawi',
+    'Num': 'Egetabu Kw\'omobaro',
+    'Deut': 'Okoiranerera Kw\'amachiiko',
+    'Josh': 'Yoshua',
+    'Judg': 'Ki\'abagaambi',
+    'Ruth': 'Rutu',
+    '1Sam': 'Samweli',
+    '2Sam': 'Samweli',
+    '1Kgs': 'Ki\'abarwoti',
+    '2Kgs': 'Ki\'abarwoti',
+    '1Chr': 'Amang\'ana \'ebiro',
+    '2Chr': 'Amang\'ana \'ebiro',
+    'Ezra': 'Ezra',
+    'Neh': 'Nehemia',
+    'Esth': 'Esiteri',
+    'Job': 'Ayubu',
+    'Ps': 'Zaburi',
+    'Prov': 'Ki\'emebeyano',
+    'Eccl': 'Omorandia',
+    'Song': 'Ogoteera Gwa Sulemani',
+    'Isa': 'Isaya',
+    'Jer': 'Yeremia',
+    'Lam': 'Ekerero Gia Yeremia',
+    'Ezek': 'Ezekieli',
+    'Dan': 'Danieli',
+    'Hos': 'Hosea',
+    'Joel': 'Yoeli',
+    'Amos': 'Amosi',
+    'Obad': 'Obadia',
+    'Jonah': 'Yona',
+    'Mic': 'Mika',
+    'Nah': 'Nahumu',
+    'Hab': 'Habakuki',
+    'Zeph': 'Sefania',
+    'Hag': 'Hagai',
+    'Zech': 'Zakaria',
+    'Mal': 'Malaki',
+    'Matt': 'Matayo',
+    'Mark': 'Mariko',
+    'Luke': 'Luka',
+    'John': 'Yohana',
+    'Acts': 'Ogokora Kw\'abatomwa',
+    'Rom': 'Abarumi',
+    '1Cor': 'Abakorinto',
+    '2Cor': 'Abakorinto',
+    'Gal': 'Abagalatia',
+    'Eph': 'Abaefeso',
+    'Phil': 'Abafilipi',
+    'Col': 'Abakolosai',
+    '1Thess': 'Abatesaloniki',
+    '2Thess': 'Abatesaloniki',
+    '1Tim': 'Timotheo',
+    '2Tim': 'Timotheo',
+    'Titus': 'Tito',
+    'Phlm': 'Filemoni',
+    'Heb': 'Abaiberania',
+    'Jas': 'Yakobo',
+    '1Pet': 'Petero',
+    '2Pet': 'Petero',
+    '1John': 'Yohana',
+    '2John': 'Yohana',
+    '3John': 'Yohana',
+    'Jude': 'Yuda',
+    'Rev': 'Okomaanoka Kwa Yohana',
+  };
+
   static const List<String> _bookIdsOrdered = [
     "Gen",
     "Exod",
@@ -575,6 +969,55 @@ class BibleApiService {
           );
         }
 
+        if (match.key.isEmpty) {
+          match = _kikuyuNames.entries.firstWhere(
+            (e) => e.value.toLowerCase() == cleanKey,
+            orElse: () => const MapEntry('', ''),
+          );
+        }
+
+        if (match.key.isEmpty) {
+          match = _ndebeleNames.entries.firstWhere(
+            (e) => e.value.toLowerCase() == cleanKey,
+            orElse: () => const MapEntry('', ''),
+          );
+        }
+
+        if (match.key.isEmpty) {
+          match = _shonaNames.entries.firstWhere(
+            (e) => e.value.toLowerCase() == cleanKey,
+            orElse: () => const MapEntry('', ''),
+          );
+        }
+
+        if (match.key.isEmpty) {
+          match = _soliNames.entries.firstWhere(
+            (e) => e.value.toLowerCase() == cleanKey,
+            orElse: () => const MapEntry('', ''),
+          );
+        }
+
+        if (match.key.isEmpty) {
+          match = _luyanaNames.entries.firstWhere(
+            (e) => e.value.toLowerCase() == cleanKey,
+            orElse: () => const MapEntry('', ''),
+          );
+        }
+
+        if (match.key.isEmpty) {
+          match = _sabaotNames.entries.firstWhere(
+            (e) => e.value.toLowerCase() == cleanKey,
+            orElse: () => const MapEntry('', ''),
+          );
+        }
+
+        if (match.key.isEmpty) {
+          match = _ekegusiiNames.entries.firstWhere(
+            (e) => e.value.toLowerCase() == cleanKey,
+            orElse: () => const MapEntry('', ''),
+          );
+        }
+
         if (match.key.isNotEmpty) {
           bookId = match.key;
         }
@@ -641,6 +1084,49 @@ class BibleApiService {
     );
     if (swahiliMatch.key.isNotEmpty) return swahiliMatch.key;
 
+    // 4. Check New Localised Names
+    var kikuyuMatch = _kikuyuNames.entries.firstWhere(
+      (e) => e.value.toLowerCase() == cleanInput.toLowerCase(),
+      orElse: () => const MapEntry('', ''),
+    );
+    if (kikuyuMatch.key.isNotEmpty) return kikuyuMatch.key;
+
+    var ndebeleMatch = _ndebeleNames.entries.firstWhere(
+      (e) => e.value.toLowerCase() == cleanInput.toLowerCase(),
+      orElse: () => const MapEntry('', ''),
+    );
+    if (ndebeleMatch.key.isNotEmpty) return ndebeleMatch.key;
+
+    var shonaMatch = _shonaNames.entries.firstWhere(
+      (e) => e.value.toLowerCase() == cleanInput.toLowerCase(),
+      orElse: () => const MapEntry('', ''),
+    );
+    if (shonaMatch.key.isNotEmpty) return shonaMatch.key;
+
+    var soliMatch = _soliNames.entries.firstWhere(
+      (e) => e.value.toLowerCase() == cleanInput.toLowerCase(),
+      orElse: () => const MapEntry('', ''),
+    );
+    if (soliMatch.key.isNotEmpty) return soliMatch.key;
+
+    var luyanaMatch = _luyanaNames.entries.firstWhere(
+      (e) => e.value.toLowerCase() == cleanInput.toLowerCase(),
+      orElse: () => const MapEntry('', ''),
+    );
+    if (luyanaMatch.key.isNotEmpty) return luyanaMatch.key;
+
+    var sabaotMatch = _sabaotNames.entries.firstWhere(
+      (e) => e.value.toLowerCase() == cleanInput.toLowerCase(),
+      orElse: () => const MapEntry('', ''),
+    );
+    if (sabaotMatch.key.isNotEmpty) return sabaotMatch.key;
+
+    var ekegusiiMatch = _ekegusiiNames.entries.firstWhere(
+      (e) => e.value.toLowerCase() == cleanInput.toLowerCase(),
+      orElse: () => const MapEntry('', ''),
+    );
+    if (ekegusiiMatch.key.isNotEmpty) return ekegusiiMatch.key;
+
     return inputName; // Fallback
   }
 
@@ -649,8 +1135,9 @@ class BibleApiService {
   }) async {
     final db = await _db;
     await _ensureVersionImported(db, version);
+    final String table = version == BibleVersion.kjv ? 'bible' : version.tableName;
     final List<Map<String, dynamic>> rawMaps = await db.rawQuery(
-      'SELECT DISTINCT book FROM bible',
+      'SELECT DISTINCT book FROM $table',
     );
     final Set<String> dbBookKeys = rawMaps
         .map((m) => m['book'] as String)
@@ -662,6 +1149,13 @@ class BibleApiService {
     if (version == BibleVersion.swahili || version == BibleVersion.suv) {
       nameMap = _swahiliNames;
     }
+    if (version == BibleVersion.kikuyu) nameMap = _kikuyuNames;
+    if (version == BibleVersion.ndebele) nameMap = _ndebeleNames;
+    if (version == BibleVersion.shona) nameMap = _shonaNames;
+    if (version == BibleVersion.soli) nameMap = _soliNames;
+    if (version == BibleVersion.luyana) nameMap = _luyanaNames;
+    if (version == BibleVersion.sabaot) nameMap = _sabaotNames;
+    if (version == BibleVersion.ekegusiiBible) nameMap = _ekegusiiNames;
 
     _englishNames.forEach((standardKey, defaultName) {
       if (dbBookKeys.contains(standardKey)) {
@@ -679,12 +1173,17 @@ class BibleApiService {
     return sortedList;
   }
 
-  Future<List<Map<String, dynamic>>> fetchChapters(String bookId) async {
+  Future<List<Map<String, dynamic>>> fetchChapters(
+    String bookId, {
+    BibleVersion version = BibleVersion.kjv,
+  }) async {
     final db = await _db;
+    await _ensureVersionImported(db, version);
     String standardId = _getStandardBookId(bookId);
+    final String table = version == BibleVersion.kjv ? 'bible' : version.tableName;
 
     final List<Map<String, dynamic>> result = await db.rawQuery(
-      'SELECT DISTINCT chapter FROM bible WHERE book = ? ORDER BY chapter ASC',
+      'SELECT DISTINCT chapter FROM $table WHERE book = ? ORDER BY chapter ASC',
       [standardId],
     );
 
@@ -782,6 +1281,13 @@ class BibleApiService {
     if (version == BibleVersion.swahili || version == BibleVersion.suv) {
       nameMap = _swahiliNames;
     }
+    if (version == BibleVersion.kikuyu) nameMap = _kikuyuNames;
+    if (version == BibleVersion.ndebele) nameMap = _ndebeleNames;
+    if (version == BibleVersion.shona) nameMap = _shonaNames;
+    if (version == BibleVersion.soli) nameMap = _soliNames;
+    if (version == BibleVersion.luyana) nameMap = _luyanaNames;
+    if (version == BibleVersion.sabaot) nameMap = _sabaotNames;
+    if (version == BibleVersion.ekegusiiBible) nameMap = _ekegusiiNames;
 
     return results
         .map<Map<String, dynamic>>((row) {
