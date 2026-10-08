@@ -108,11 +108,11 @@ export const checkNewWeeklyLesson = functions.scheduler.onSchedule(
     const message: admin.messaging.Message = {
       topic: TOPIC,
       notification: {
-        title: "New Lesson Available",
-        body: `This week's lesson is ready: '${currentLesson.title}' — swipe to preview.`,
+        title: quarterly.title || "New Sabbath School Lesson",
+        body: currentLesson.title,
       },
       data: {
-        payload: `open_lesson|${lessonId}|${encodeURIComponent(currentLesson.title)}`,
+        payload: `open_lesson|en/${qid}/${lessonId}/01|${encodeURIComponent(currentLesson.title)}`,
       },
     };
 

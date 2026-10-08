@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -5,6 +6,7 @@ import 'package:flutter_cached_pdfview/flutter_cached_pdfview.dart';
 import 'package:flutter_html/flutter_html.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/mission_quarterly.dart';
+import '../services/app_resume_state_service.dart';
 import '../services/mission_quarterly_pdf_cache_service.dart';
 import '../services/mission_quarterly_service.dart';
 import '../services/reading_streak_service.dart';
@@ -50,6 +52,7 @@ class _MissionQuarterlyReaderScreenState
   int _initialPage = 0; // flutter_cached_pdfview uses zero-based pages
   int _currentPage = 0;
   int _totalPages = 0;
+  final int _resumeSession = AppResumeStateService.claimResumeSession();
 
   Color _appBarBackground(BuildContext context) {
     return Theme.of(context).appBarTheme.backgroundColor ??
@@ -66,7 +69,7 @@ class _MissionQuarterlyReaderScreenState
   @override
   void initState() {
     super.initState();
-    _initialPage = widget.initialPage.clamp(0, 2000);
+    _initialPage = widget.initialPage.clamp(0, 2000).toInt();
     _currentPage = _initialPage;
     final initialStoryId = widget.initialStoryId?.trim();
     MissionQuarterlyStory? initialStory;
@@ -81,7 +84,9 @@ class _MissionQuarterlyReaderScreenState
 
     if (initialStory != null) {
       _prepareSelectedStory(initialStory);
-    } else if (widget.openCombinedStoriesPdf && _hasStoryPdfBundle) {
+    } else if (widget.openCombinedStoriesPdf &&
+        !widget.issue.hasOriginalPdf &&
+        _hasStoryPdfBundle) {
       _showingPdf = true;
       _pdfFileFuture = _combinedStoryPdfFileFuture();
     } else if (widget.openOriginalPdf && widget.issue.hasOriginalPdf) {
@@ -94,14 +99,26 @@ class _MissionQuarterlyReaderScreenState
       _pdfFileFuture = _cachedPdfFileFuture();
     }
     _recordRead();
+    _saveMissionResumeResource();
   }
 
   bool get _hasStoryPdfBundle =>
       widget.issue.stories.any((story) => story.hasPdf);
 
+  bool get _shouldShowStoryBundlePdf =>
+      _showingPdf && !widget.issue.hasOriginalPdf && _hasStoryPdfBundle;
+
   @override
   void dispose() {
     _progressNotifier.dispose();
+    unawaited(
+      AppResumeStateService.clearResourceIfMatches(
+        type: 'mission',
+        idKey: 'issueId',
+        idValue: widget.issue.effectiveId,
+        session: _resumeSession,
+      ).catchError((_) {}),
+    );
     super.dispose();
   }
 
@@ -218,7 +235,7 @@ class _MissionQuarterlyReaderScreenState
                     Expanded(
                       child: ListView.separated(
                         itemCount: topics.length,
-                        separatorBuilder: (_, __) => Divider(
+                        separatorBuilder: (_, _) => Divider(
                           height: 1,
                           color: colorScheme.outlineVariant,
                         ),
@@ -273,7 +290,7 @@ class _MissionQuarterlyReaderScreenState
   }
 
   Future<void> _goToPage(int page) async {
-    final target = page.clamp(0, 2000);
+    final target = page.clamp(0, 2000).toInt();
     _initialPage = target;
     _currentPage = target;
     _updatePdfProgress(target, _totalPages);
@@ -289,6 +306,7 @@ class _MissionQuarterlyReaderScreenState
     _progressNotifier.value = _totalPages <= 0
         ? 0.0
         : ((_currentPage + 1) / _totalPages).clamp(0.0, 1.0);
+    _saveMissionResumeResource();
     _recordRead();
   }
 
@@ -336,6 +354,7 @@ class _MissionQuarterlyReaderScreenState
       _prepareSelectedStory(story);
     });
     _recordRead();
+    _saveMissionResumeResource();
   }
 
   void _prepareSelectedStory(MissionQuarterlyStory story) {
@@ -602,7 +621,8 @@ class _MissionQuarterlyReaderScreenState
 
   void _showOriginalPdf() {
     setState(() {
-      final useStoryBundle = _hasStoryPdfBundle;
+      final useStoryBundle =
+          !widget.issue.hasOriginalPdf && _hasStoryPdfBundle;
       _showingPdf = true;
       _selectedStory = null;
       _initialPage = 0;
@@ -613,6 +633,33 @@ class _MissionQuarterlyReaderScreenState
           : _cachedPdfFileFuture();
       _progressNotifier.value = 0.0;
     });
+    _saveMissionResumeResource();
+  }
+
+  void _saveMissionResumeResource() {
+    final selectedStory = _selectedStory;
+    final useStoryBundle = !widget.issue.hasOriginalPdf && _hasStoryPdfBundle;
+    unawaited(
+      AppResumeStateService.saveResource(
+        AppResumeResource(
+          type: 'mission',
+          tabIndex: 2,
+          payload: {
+            'issueId': widget.issue.effectiveId,
+            'audience': widget.issue.audience.name,
+            'year': widget.issue.year,
+            'quarter': widget.issue.quarter,
+            'title': widget.issue.title,
+            'page': _currentPage,
+            'openOriginalPdf': _showingPdf && widget.issue.hasOriginalPdf,
+            'openCombinedStoriesPdf': _showingPdf && useStoryBundle,
+            if (selectedStory != null) 'storyId': selectedStory.id,
+          },
+          savedAt: DateTime.now(),
+        ),
+        session: _resumeSession,
+      ).catchError((_) {}),
+    );
   }
 
   Widget _buildBody(BuildContext context) {
@@ -630,7 +677,7 @@ class _MissionQuarterlyReaderScreenState
       return _buildStoryBody(context);
     }
 
-    final showingStoryBundle = _showingPdf && _hasStoryPdfBundle;
+    final showingStoryBundle = _shouldShowStoryBundlePdf;
     if (widget.issue.hasOriginalPdf || showingStoryBundle) {
       _pdfFileFuture ??= showingStoryBundle
           ? _combinedStoryPdfFileFuture()
@@ -796,7 +843,7 @@ class _MissionQuarterlyReaderScreenState
           height: 190,
           width: double.infinity,
           fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) {
+          errorBuilder: (_, _, _) {
             if (remote.isNotEmpty) {
               return AppNetworkCoverImage(
                 imageUrl: remote,
@@ -827,7 +874,7 @@ class _MissionQuarterlyReaderScreenState
           height: 190,
           width: double.infinity,
           fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) => _buildQuarterCoverFallback(context),
+          errorBuilder: (_, _, _) => _buildQuarterCoverFallback(context),
         ),
       );
     }

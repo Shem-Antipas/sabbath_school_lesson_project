@@ -90,6 +90,7 @@ void main() async {
 
   try {
     debugPrint("🔄 Restoring synced downloads...");
+    SyncService.startAutoSync();
     unawaited(SyncService.restoreOnLogin());
     debugPrint("✅ Download sync restore queued");
   } catch (e) {
@@ -221,7 +222,7 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
   void _setupAuthListener() {
     _authSub = FirebaseAuth.instance.authStateChanges().listen((user) {
       if (user != null) {
-        unawaited(SyncService.restoreOnLogin());
+        unawaited(SyncService.restoreOnLogin(force: true));
       }
     });
   }

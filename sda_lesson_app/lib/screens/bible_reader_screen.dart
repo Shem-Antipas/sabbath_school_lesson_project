@@ -6,6 +6,7 @@ import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/app_share_info.dart';
+import '../services/app_resume_state_service.dart';
 import '../services/bible_api_service.dart';
 import '../services/highlight_sync_service.dart';
 import '../providers/bible_provider.dart';
@@ -485,6 +486,7 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
       prefs.setInt(_bibleScrollKeyPrefix + _currentChapterId, verseIndex),
       prefs.setInt(_bibleAtKeyPrefix, DateTime.now().millisecondsSinceEpoch),
     ]);
+    unawaited(_saveBibleResumeResource(targetVerse: verseIndex + 1));
   }
 
   Future<void> _loadBibleSavedVerseIndex() async {
@@ -611,6 +613,24 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
         'version': currentVersion.name,
       },
     );
+    unawaited(_saveBibleResumeResource(targetVerse: targetVerse));
+  }
+
+  Future<void> _saveBibleResumeResource({int? targetVerse}) {
+    final currentVersion = ref.read(bibleVersionProvider);
+    return AppResumeStateService.saveResource(
+      AppResumeResource(
+        type: 'bible',
+        tabIndex: 1,
+        payload: {
+          'chapterId': _currentChapterId,
+          'reference': _currentReference,
+          if (targetVerse != null) 'targetVerse': targetVerse,
+          'version': currentVersion.name,
+        },
+        savedAt: DateTime.now(),
+      ),
+    ).catchError((_) {});
   }
 
   void _showVersionSheet(BuildContext context) {

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart'; // Required for Clipboard
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../services/app_share_info.dart';
+import '../services/app_resume_state_service.dart';
 import 'package:flutter_widget_from_html/flutter_widget_from_html.dart';
 import '../providers/hymnal_provider.dart';
 import '../theme/app_colors.dart';
@@ -27,6 +28,7 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
   late PageController _pageController;
   late int _currentIndex;
   late List<Hymn> _hymns;
+  final int _resumeSession = AppResumeStateService.claimResumeSession();
 
   @override
   void initState() {
@@ -35,11 +37,26 @@ class _HymnDetailScreenState extends ConsumerState<HymnDetailScreen> {
     _currentIndex = _hymns.indexWhere((h) => h.id == widget.initialHymn.id);
     if (_currentIndex == -1) _currentIndex = 0;
     _pageController = PageController(initialPage: _currentIndex);
+    _saveHymnResumeResource();
   }
 
   @override
   void dispose() {
     _pageController.dispose();
+    String? currentHymnId;
+    if (_hymns.isNotEmpty &&
+        _currentIndex >= 0 &&
+        _currentIndex < _hymns.length) {
+      currentHymnId = _hymns[_currentIndex].id.toString();
+    }
+    unawaited(
+      AppResumeStateService.clearResourceIfMatches(
+        type: 'hymn',
+        idKey: 'hymnId',
+        idValue: currentHymnId,
+        session: _resumeSession,
+      ).catchError((_) {}),
+    );
     super.dispose();
   }
 
@@ -381,6 +398,7 @@ ${AppShareInfo.playStoreUrl}
             setState(() {
               _currentIndex = index;
             });
+            _saveHymnResumeResource();
           },
           itemBuilder: (context, index) {
             final hymn = _hymns[index];
@@ -542,7 +560,33 @@ ${AppShareInfo.playStoreUrl}
         _currentIndex = index;
       }
     });
+    _saveHymnResumeResource();
     ref.invalidate(allHymnsProvider);
+  }
+
+  void _saveHymnResumeResource() {
+    if (_hymns.isEmpty ||
+        _currentIndex < 0 ||
+        _currentIndex >= _hymns.length) {
+      return;
+    }
+    final hymn = _hymns[_currentIndex];
+    final language = ref.read(hymnLanguageProvider);
+    unawaited(
+      AppResumeStateService.saveResource(
+        AppResumeResource(
+          type: 'hymn',
+          tabIndex: 2,
+          payload: {
+            'hymnId': hymn.id,
+            'hymnTitle': Hymn.cleanTitle(hymn.title),
+            'language': language.name,
+          },
+          savedAt: DateTime.now(),
+        ),
+        session: _resumeSession,
+      ).catchError((_) {}),
+    );
   }
 
   Widget _buildHtmlContent(String htmlString, double fontSize, bool isDark) {

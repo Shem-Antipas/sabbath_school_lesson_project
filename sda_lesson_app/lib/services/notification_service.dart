@@ -9,6 +9,7 @@ import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:flutter_timezone/flutter_timezone.dart';
 
+import '../models/lesson_content.dart';
 import '../models/lesson.dart';
 import '../models/quarterly.dart';
 import 'api_service.dart';
@@ -42,7 +43,7 @@ class NotificationService {
   static const String _openLessonPayloadPrefix = 'open_lesson|';
   static const String _openBiblePayloadPrefix = 'open_bible_verse|';
   static const String _notificationSmallIcon = 'ic_notification';
-  static const Duration _dailyLessonLookupTimeout = Duration(seconds: 8);
+  static const Duration _dailyLessonLookupTimeout = Duration(seconds: 20);
   static const String _dailyReminderChannelId = 'daily_study_reminders_v3';
   static const String _sabbathReminderChannelId = 'sabbath_start_reminders_v3';
   static const String _inAppChannelId = 'in_app_notifications_v1';
@@ -828,11 +829,9 @@ class NotificationService {
         }
       }
       if (match == null) {
-        await _cacheDailyLessonReminder(
-          language,
-          targetDate,
-          _DailyLessonReminderCopy.generic(targetDate),
-        );
+        // Do not persist a generic fallback. A temporary offline/API failure
+        // should be retried on the next reminder resync instead of poisoning
+        // this date's cache for the rest of the scheduling window.
         continue;
       }
 
@@ -870,23 +869,25 @@ class NotificationService {
 
     for (final r in responses) {
       final content = r.content;
-      String dayTitle = '';
-      if (content != null) {
-        dayTitle = (content.title ?? '').trim();
-        if (dayTitle.isEmpty && (content.days?.isNotEmpty ?? false)) {
-          dayTitle = content.days!.first.title.trim();
-        }
+      final dayTitle = _dailyLessonTitleFromContent(content);
+      if (dayTitle.isEmpty) {
+        // Do not persist a generic fallback. A temporary offline/API failure
+        // should be retried on the next reminder resync instead of poisoning
+        // this date's cache for the rest of the scheduling window.
+        continue;
       }
-      final title = dayTitle.isNotEmpty ? dayTitle : r.info.match.lesson.title;
-      final body =
+      final title =
           '${r.info.match.lesson.title} • ${DateFormat('EEE, d MMM').format(r.info.date)}';
       await _cacheDailyLessonReminder(
         language,
         r.info.date,
         _DailyLessonReminderCopy(
           title: title,
-          body: body,
-          payload: 'open_today_lesson',
+          body: dayTitle,
+          payload: buildLessonPayload(
+            lessonIndex: r.info.targetReadId,
+            lessonTitle: r.info.match.lesson.title,
+          ),
         ),
       );
     }
@@ -908,15 +909,22 @@ class NotificationService {
         targetDate: targetDate,
         lessonsByQuarterly: lessonsByQuarterly,
       ).timeout(_dailyLessonLookupTimeout);
-      await _cacheDailyLessonReminder(language, targetDate, resolved);
-      return resolved;
+      if (resolved != null) {
+        await _cacheDailyLessonReminder(language, targetDate, resolved);
+        return resolved;
+      }
     } catch (e) {
       debugPrint("Daily lesson reminder title lookup failed: $e");
-      return _DailyLessonReminderCopy.generic(targetDate);
     }
+    // Unresolved dates fall back to a generic reminder for this scheduling
+    // pass WITHOUT caching it, so the next resync retries the lookup.
+    return _DailyLessonReminderCopy.generic(targetDate);
   }
 
-  Future<_DailyLessonReminderCopy> _fetchDailyLessonReminderCopy({
+  /// Returns the reminder copy for [targetDate], or null when the day's
+  /// lesson title could not be resolved (no lesson match or fetch failure).
+  /// A null result must not be cached — it signals "retry later".
+  Future<_DailyLessonReminderCopy?> _fetchDailyLessonReminderCopy({
     required ApiService api,
     required String language,
     required DateTime targetDate,
@@ -931,7 +939,7 @@ class NotificationService {
       }
     }
     if (match == null) {
-      return _DailyLessonReminderCopy.generic(targetDate);
+      return null;
     }
 
     final matchedLesson = match.lesson;
@@ -947,21 +955,23 @@ class NotificationService {
       final content = await api
           .fetchLessonContent(targetReadId, language: language)
           .timeout(_dailyLessonLookupTimeout);
-      dayTitle = (content.title ?? '').trim();
-      if (dayTitle.isEmpty && (content.days?.isNotEmpty ?? false)) {
-        dayTitle = content.days!.first.title.trim();
-      }
+      dayTitle = _dailyLessonTitleFromContent(content);
     } catch (e) {
       debugPrint("Daily reminder day title fetch failed: $e");
     }
+    if (dayTitle.isEmpty) {
+      return null;
+    }
 
-    final title = dayTitle.isNotEmpty ? dayTitle : matchedLesson.title;
-    final body =
+    final title =
         '${matchedLesson.title} • ${DateFormat('EEE, d MMM').format(targetDate)}';
     return _DailyLessonReminderCopy(
       title: title,
-      body: body,
-      payload: 'open_today_lesson',
+      body: dayTitle,
+      payload: buildLessonPayload(
+        lessonIndex: targetReadId,
+        lessonTitle: matchedLesson.title,
+      ),
     );
   }
 
@@ -1040,7 +1050,35 @@ class NotificationService {
   }
 
   String _dailyReminderCachePrefix(String language, DateTime date) {
-    return 'daily_lesson_reminder_dateaware_${language}_${DateFormat('yyyyMMdd').format(date)}';
+    // v5: v4 could permanently cache the generic "Daily lesson study" body
+    // when a transient fetch failure occurred, hiding the real day title.
+    return 'daily_lesson_reminder_dateaware_v5_${language}_${DateFormat('yyyyMMdd').format(date)}';
+  }
+
+  String _dailyLessonTitleFromContent(LessonContent? content) {
+    if (content == null) return '';
+
+    final contentTitle = (content.title ?? '').trim();
+    if (_isUsableDailyLessonTitle(contentTitle)) return contentTitle;
+
+    for (final day in content.days ?? const <Day>[]) {
+      final title = day.title.trim();
+      if (_isUsableDailyLessonTitle(title)) return title;
+    }
+
+    return '';
+  }
+
+  bool _isUsableDailyLessonTitle(String value) {
+    final normalized = value
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'\s+'), ' ');
+    if (normalized.isEmpty) return false;
+    return normalized != 'content unavailable' &&
+        normalized != 'lesson content unavailable' &&
+        normalized != 'error loading' &&
+        normalized != 'unavailable';
   }
 
   Future<_DailyLessonReminderCopy?> _readCachedDailyLessonReminder(
@@ -1082,13 +1120,15 @@ class NotificationService {
     final now = DateTime.now();
     if (now.weekday == DateTime.friday) {
       if (now.hour > sabbathStartHour) return true;
-      if (now.hour == sabbathStartHour && now.minute >= sabbathStartMinute)
+      if (now.hour == sabbathStartHour && now.minute >= sabbathStartMinute) {
         return true;
+      }
     }
     if (now.weekday == DateTime.saturday) {
       if (now.hour < sabbathStartHour) return true;
-      if (now.hour == sabbathStartHour && now.minute < sabbathStartMinute)
+      if (now.hour == sabbathStartHour && now.minute < sabbathStartMinute) {
         return true;
+      }
     }
     return false;
   }
@@ -1126,8 +1166,9 @@ class NotificationService {
     final lastNotified = prefs.getString('last_lapse_notified_at');
     if (lastNotified != null) {
       final notified = DateTime.tryParse(lastNotified);
-      if (notified != null && DateTime.now().difference(notified).inDays < 5)
+      if (notified != null && DateTime.now().difference(notified).inDays < 5) {
         return;
+      }
     }
     final box = await Hive.openBox('reading_streaks');
     final lastReadAt = box.get('last_read_at') as String?;

@@ -1,0 +1,181 @@
+id: 2026-Q4-children
+year: 2026
+quarter: Q4
+category: children
+status: published
+title: "Children’s Mission Quarterly 2026 Q4"
+cover: "cover.jpg"
+coverImageUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/cms/cms_covers/MS4Q-2026.jpg"
+sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/childrens-mission-story-archive.htm"
+originalPdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/cms/cms_pdf/mcq-4th-quarter-2026.pdf"
+originalPdfLocalPath:
+stories:
+  - week: 1
+    id: "2026-Q4-children-week-01"
+    title: "Just One Friend"
+    date: 2026-10-03
+    slug: "sdrc-children-2026-q4-week-01"
+    file:
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/childrens-mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/cms/cms_pdf_weekly/2026/CMS_4QWK1.pdf"
+    localPdfPath:
+    heroImage:
+    heroImageUrl:
+    createdAt: "2026-10-08T00:00:00+00:00"
+    updatedAt: "2026-10-08T00:00:00+00:00"
+  - week: 2
+    id: "2026-Q4-children-week-02"
+    title: "Brave for Jesus"
+    date: 2026-10-10
+    slug: "sdrc-children-2026-q4-week-02"
+    file:
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/childrens-mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/cms/cms_pdf_weekly/2026/CMS_4QWK2.pdf"
+    localPdfPath:
+    heroImage:
+    heroImageUrl:
+    createdAt: "2026-10-08T00:00:00+00:00"
+    updatedAt: "2026-10-08T00:00:00+00:00"
+  - week: 3
+    id: "2026-Q4-children-week-03"
+    title: "A Suitcase of Bibles"
+    date: 2026-10-17
+    slug: "sdrc-children-2026-q4-week-03"
+    file:
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/childrens-mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/cms/cms_pdf_weekly/2026/CMS_4QWK3.pdf"
+    localPdfPath:
+    heroImage:
+    heroImageUrl:
+    createdAt: "2026-10-08T00:00:00+00:00"
+    updatedAt: "2026-10-08T00:00:00+00:00"
+  - week: 4
+    id: "2026-Q4-children-week-04"
+    title: "Miracle on the Road"
+    date: 2026-10-24
+    slug: "sdrc-children-2026-q4-week-04"
+    file:
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/childrens-mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/cms/cms_pdf_weekly/2026/CMS_4QWK4.pdf"
+    localPdfPath:
+    heroImage:
+    heroImageUrl:
+    createdAt: "2026-10-08T00:00:00+00:00"
+    updatedAt: "2026-10-08T00:00:00+00:00"
+  - week: 5
+    id: "2026-Q4-children-week-05"
+    title: "Being a “PK”"
+    date: 2026-10-31
+    slug: "sdrc-children-2026-q4-week-05"
+    file:
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/childrens-mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/cms/cms_pdf_weekly/2026/CMS_4QWK5.pdf"
+    localPdfPath:
+    heroImage:
+    heroImageUrl:
+    createdAt: "2026-10-08T00:00:00+00:00"
+    updatedAt: "2026-10-08T00:00:00+00:00"
+  - week: 6
+    id: "2026-Q4-children-week-06"
+    title: "The Five-Year Prayer"
+    date: 2026-11-07
+    slug: "sdrc-children-2026-q4-week-06"
+    file:
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/childrens-mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/cms/cms_pdf_weekly/2026/CMS_4QWK6.pdf"
+    localPdfPath:
+    heroImage:
+    heroImageUrl:
+    createdAt: "2026-10-08T00:00:00+00:00"
+    updatedAt: "2026-10-08T00:00:00+00:00"
+  - week: 7
+    id: "2026-Q4-children-week-07"
+    title: "Multiplying Money"
+    date: 2026-11-14
+    slug: "sdrc-children-2026-q4-week-07"
+    file:
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/childrens-mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/cms/cms_pdf_weekly/2026/CMS_4QWK7.pdf"
+    localPdfPath:
+    heroImage:
+    heroImageUrl:
+    createdAt: "2026-10-08T00:00:00+00:00"
+    updatedAt: "2026-10-08T00:00:00+00:00"
+  - week: 8
+    id: "2026-Q4-children-week-08"
+    title: "Praying for a Friend"
+    date: 2026-11-21
+    slug: "sdrc-children-2026-q4-week-08"
+    file:
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/childrens-mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/cms/cms_pdf_weekly/2026/CMS_4QWK8.pdf"
+    localPdfPath:
+    heroImage:
+    heroImageUrl:
+    createdAt: "2026-10-08T00:00:00+00:00"
+    updatedAt: "2026-10-08T00:00:00+00:00"
+  - week: 9
+    id: "2026-Q4-children-week-09"
+    title: "Natan’s Prayer"
+    date: 2026-11-28
+    slug: "sdrc-children-2026-q4-week-09"
+    file:
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/childrens-mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/cms/cms_pdf_weekly/2026/CMS_4QWK9.pdf"
+    localPdfPath:
+    heroImage:
+    heroImageUrl:
+    createdAt: "2026-10-08T00:00:00+00:00"
+    updatedAt: "2026-10-08T00:00:00+00:00"
+  - week: 10
+    id: "2026-Q4-children-week-10"
+    title: "A Best Friend"
+    date: 2026-12-05
+    slug: "sdrc-children-2026-q4-week-10"
+    file:
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/childrens-mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/cms/cms_pdf_weekly/2026/CMS_4QWK10.pdf"
+    localPdfPath:
+    heroImage:
+    heroImageUrl:
+    createdAt: "2026-10-08T00:00:00+00:00"
+    updatedAt: "2026-10-08T00:00:00+00:00"
+  - week: 11
+    id: "2026-Q4-children-week-11"
+    title: "The “Real Bible”"
+    date: 2026-12-12
+    slug: "sdrc-children-2026-q4-week-11"
+    file:
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/childrens-mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/cms/cms_pdf_weekly/2026/CMS_4QWK11.pdf"
+    localPdfPath:
+    heroImage:
+    heroImageUrl:
+    createdAt: "2026-10-08T00:00:00+00:00"
+    updatedAt: "2026-10-08T00:00:00+00:00"
+  - week: 12
+    id: "2026-Q4-children-week-12"
+    title: "How Music Works"
+    date: 2026-12-19
+    slug: "sdrc-children-2026-q4-week-12"
+    file:
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/childrens-mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/cms/cms_pdf_weekly/2026/CMS_4QWK12.pdf"
+    localPdfPath:
+    heroImage:
+    heroImageUrl:
+    createdAt: "2026-10-08T00:00:00+00:00"
+    updatedAt: "2026-10-08T00:00:00+00:00"
+  - week: 13
+    id: "2026-Q4-children-week-13"
+    title: "Playing for Jesus"
+    date: 2026-12-26
+    slug: "sdrc-children-2026-q4-week-13"
+    file:
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/childrens-mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/cms/cms_pdf_weekly/2026/CMS_4QWK13.pdf"
+    localPdfPath:
+    heroImage:
+    heroImageUrl:
+    createdAt: "2026-10-08T00:00:00+00:00"
+    updatedAt: "2026-10-08T00:00:00+00:00"

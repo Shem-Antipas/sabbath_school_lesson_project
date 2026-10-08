@@ -3639,7 +3639,7 @@ class _NotificationBellButtonState
     }
 
     if (payload == null || payload.isEmpty || payload == 'open_today_lesson') {
-      await _openTodayLesson(context);
+      await _openLessonForDate(context, notification.timestamp);
     }
   }
 
@@ -3697,7 +3697,10 @@ class _NotificationBellButtonState
     );
   }
 
-  Future<void> _openTodayLesson(BuildContext context) async {
+  Future<void> _openLessonForDate(
+    BuildContext context,
+    DateTime notificationDate,
+  ) async {
     try {
       final quarterlies = await ref.read(quarterlyListProvider.future);
       if (quarterlies.isEmpty) {
@@ -3705,12 +3708,16 @@ class _NotificationBellButtonState
         return;
       }
 
-      final now = DateTime.now();
-      final today = DateTime(now.year, now.month, now.day);
+      final localDate = notificationDate.toLocal();
+      final targetDate = DateTime(
+        localDate.year,
+        localDate.month,
+        localDate.day,
+      );
       final dateFormat = DateFormat('dd/MM/yyyy');
       final match = await _findLessonForDateAcrossQuarterlies(
         quarterlies,
-        today,
+        targetDate,
         dateFormat,
       );
 
@@ -3722,7 +3729,7 @@ class _NotificationBellButtonState
       final currentQuarterly = match.quarterly;
       final matchedLesson = match.lesson;
       final lessonStart = dateFormat.parse(matchedLesson.startDate);
-      var dayIndex = today.difference(lessonStart).inDays + 1;
+      var dayIndex = targetDate.difference(lessonStart).inDays + 1;
       if (dayIndex < 1) dayIndex = 1;
       if (dayIndex > 7) dayIndex = 7;
       final dayString = dayIndex.toString().padLeft(2, '0');

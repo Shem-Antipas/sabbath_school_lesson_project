@@ -10,11 +10,18 @@ import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
 import 'package:image/image.dart' as img;
+import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:syncfusion_flutter_pdf/pdf.dart';
 import '../models/mission_quarterly.dart';
+import 'mission_archive_parser.dart';
+import 'pdf_lesson_cache_service.dart';
 
 class MissionQuarterlyService {
+  static const String sdrcAdultUrl =
+      'http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/mission-story-archive.htm';
+  static const String sdrcChildrenUrl =
+      'http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/childrens-mission-story-archive.htm';
   static const String adultUrl =
       'https://adventistmission.org/mission-awareness/mission-quarterlies/youth-and-adult/articles';
   static const String childrenUrl =
@@ -29,54 +36,64 @@ class MissionQuarterlyService {
       'mission_quarterly_library_v5_manifest';
   static const String _remoteLibraryStoragePath =
       'mission_quarterly/library.json';
-  static const bool _allowDirectAdventistRuntimeFetch = false;
   static const String _storyContentCachePrefix = 'mission_story_content_';
-  static const String _topicsCachePrefix = 'mission_quarterly_topics_';
+  // v3: earlier versions could persist generic "Week N Mission Story"
+  // fallback topics, permanently hiding the real TOC.
+  static const String _topicsCachePrefix = 'mission_quarterly_topics_v3_';
+  // Keep in sync with MissionQuarterlyPdfCacheService's cache folder.
+  static const String _pdfCacheFolderName = 'mission_quarterly_pdfs';
   static const Map<String, String> _missionPageHeaders = {
     'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
     'Accept-Language': 'en-US,en;q=0.9',
-    'Referer': 'https://adventistmission.org/',
     'User-Agent':
-        'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 '
-        '(KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36',
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) '
+        'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125 Safari/537.36',
   };
   static const Map<String, String> pdfRequestHeaders = {
     'Accept': 'application/pdf,*/*;q=0.8',
     'Accept-Language': 'en-US,en;q=0.9',
-    'Referer': 'https://adventistmission.org/',
     'User-Agent':
-        'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 '
-        '(KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36',
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) '
+        'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125 Safari/537.36',
   };
 
   Future<Map<MissionQuarterlyAudience, List<MissionQuarterlyIssue>>>
   fetchLibrary({bool forceRefresh = false}) async {
     final bundled = await _loadBundledLibrary();
-    if (_hasCachedLibrary(bundled)) {
-      unawaited(_writeCachedLibrary(bundled));
-      return _sortLibrary(bundled);
-    }
-
     final cached = await _readCachedLibrary();
-    if (!forceRefresh && _hasCachedLibrary(cached)) {
-      unawaited(_refreshNetworkLibraryCache());
-      return _sortLibrary(cached);
+    final fallback = _mergeLibraries(bundled, cached);
+
+    // Cache-first: once anything has been loaded, return it immediately so
+    // the library works offline and opens instantly, and refresh the cache
+    // in the background. Pull-to-refresh passes forceRefresh to wait on the
+    // network instead.
+    if (!forceRefresh && _hasCachedLibrary(fallback)) {
+      unawaited(_refreshLibraryCacheInBackground(fallback));
+      return _sortLibrary(fallback);
     }
 
     try {
       final fresh = await _fetchLibraryFromNetwork();
-      if (_hasCachedLibrary(fresh)) return fresh;
+      if (_hasCachedLibrary(fresh)) {
+        final merged = _mergeLibraries(fallback, fresh);
+        await _writeCachedLibrary(merged);
+        return merged;
+      }
     } catch (e) {
       debugPrint('MissionQuarterlyService library fetch failed: $e');
-      if (!_hasCachedLibrary(cached)) rethrow;
+      if (!_hasCachedLibrary(fallback)) rethrow;
     }
 
-    return _sortLibrary(cached);
+    return _sortLibrary(fallback);
   }
 
-  Future<void> _refreshNetworkLibraryCache() async {
+  Future<void> _refreshLibraryCacheInBackground(
+    Map<MissionQuarterlyAudience, List<MissionQuarterlyIssue>> fallback,
+  ) async {
     try {
-      await _fetchLibraryFromNetwork();
+      final fresh = await _fetchLibraryFromNetwork();
+      if (!_hasCachedLibrary(fresh)) return;
+      await _writeCachedLibrary(_mergeLibraries(fallback, fresh));
     } catch (e) {
       debugPrint('Mission library background refresh skipped: $e');
     }
@@ -84,40 +101,65 @@ class MissionQuarterlyService {
 
   Future<Map<MissionQuarterlyAudience, List<MissionQuarterlyIssue>>>
   _fetchLibraryFromNetwork() async {
-    final manifest = await _fetchLibraryFromRemoteManifest();
-    if (_hasCachedLibrary(manifest)) {
-      await _writeCachedLibrary(manifest);
-      return manifest;
-    }
-
-    if (!_allowDirectAdventistRuntimeFetch) {
-      throw Exception('No app-owned Mission Quarterly manifest available');
-    }
-
     final results = await Future.wait([
-      _fetchIssuesForAudience(
-        MissionQuarterlyAudience.adultYouth,
-        adultUrl,
-        fallbackUrl: _legacyAdultUrl,
-      ),
-      _fetchIssuesForAudience(
-        MissionQuarterlyAudience.children,
-        childrenUrl,
-        fallbackUrl: _legacyChildrenUrl,
-      ),
+      _fetchLibraryFromRemoteManifest(),
+      _fetchLibraryFromSdrcArchives(),
     ]);
-    final adult = results[0];
-    final children = results[1];
-
-    final fresh = _sortLibrary({
-      MissionQuarterlyAudience.adultYouth: adult,
-      MissionQuarterlyAudience.children: children,
-    });
+    final fresh = _mergeLibraries(results[0], results[1]);
     if (!_hasCachedLibrary(fresh)) {
       throw Exception('No Mission Quarterly stories returned from source');
     }
-    await _writeCachedLibrary(fresh);
     return fresh;
+  }
+
+  Future<Map<MissionQuarterlyAudience, List<MissionQuarterlyIssue>>>
+  _fetchLibraryFromSdrcArchives() async {
+    const parser = MissionArchiveParser();
+
+    Future<List<MissionQuarterlyIssue>> fetchArchive(
+      String url,
+      MissionQuarterlyAudience audience,
+    ) async {
+      try {
+        final response = await _getMissionHtml(url);
+        final rawHtml = utf8.decode(response.bodyBytes, allowMalformed: true);
+        if (_isSecurityCheckpointHtml(rawHtml) ||
+            rawHtml.toLowerCase().contains('<title>not acceptable!</title>')) {
+          throw Exception('Archive request was blocked by the source server');
+        }
+        return parser.parse(
+          rawHtml: rawHtml,
+          listingUrl: url,
+          audience: audience,
+        );
+      } catch (e) {
+        debugPrint('Mission SDRC archive fetch skipped ($url): $e');
+        return const <MissionQuarterlyIssue>[];
+      }
+    }
+
+    final results = await Future.wait([
+      fetchArchive(sdrcAdultUrl, MissionQuarterlyAudience.adultYouth),
+      fetchArchive(sdrcChildrenUrl, MissionQuarterlyAudience.children),
+    ]);
+    final adult = results[0].isNotEmpty
+        ? results[0]
+        : await _fetchIssuesForAudience(
+            MissionQuarterlyAudience.adultYouth,
+            adultUrl,
+            fallbackUrl: _legacyAdultUrl,
+          );
+    final children = results[1].isNotEmpty
+        ? results[1]
+        : await _fetchIssuesForAudience(
+            MissionQuarterlyAudience.children,
+            childrenUrl,
+            fallbackUrl: _legacyChildrenUrl,
+          );
+    return _sortLibrary({
+      MissionQuarterlyAudience.adultYouth: adult,
+      MissionQuarterlyAudience.children: children,
+    });
   }
 
   Future<Map<MissionQuarterlyAudience, List<MissionQuarterlyIssue>>>
@@ -125,7 +167,8 @@ class MissionQuarterlyService {
     try {
       final bytes = await FirebaseStorage.instance
           .ref(_remoteLibraryStoragePath)
-          .getData(8 * 1024 * 1024);
+          .getData(8 * 1024 * 1024)
+          .timeout(const Duration(seconds: 8));
       if (bytes == null || bytes.isEmpty) return const {};
 
       final decoded = jsonDecode(utf8.decode(bytes));
@@ -172,6 +215,11 @@ class MissionQuarterlyService {
   static final Map<String, Uint8List?> _coverImageCache = {};
 
   Future<Uint8List?> fetchIssueCoverImage(MissionQuarterlyIssue issue) async {
+    if (issue.localCoverPath.trim().isNotEmpty ||
+        issue.coverUrl.trim().isNotEmpty) {
+      return null;
+    }
+
     final pdfUrl = issue.effectivePdfUrl.trim();
     if (pdfUrl.isEmpty) return null;
 
@@ -228,21 +276,33 @@ class MissionQuarterlyService {
   ) async {
     final pdfUrl = issue.effectivePdfUrl.trim();
     if (_tocCache.containsKey(pdfUrl)) {
-      return _tocCache[pdfUrl]!;
+      final sanitized = _usableMissionTopics(_tocCache[pdfUrl]!, issue);
+      _tocCache[pdfUrl] = sanitized;
+      return sanitized;
     }
 
     final cached = await _readCachedTopics(issue);
     if (cached.isNotEmpty) {
-      _tocCache[pdfUrl] = cached;
-      unawaited(_refreshTopicCache(issue));
-      return cached;
+      final sanitized = _usableMissionTopics(cached, issue);
+      if (sanitized.isNotEmpty) {
+        _tocCache[pdfUrl] = sanitized;
+        unawaited(_refreshTopicCache(issue));
+        return sanitized;
+      }
     }
 
     try {
-      final fresh = await _fetchTopicsFromNetwork(issue);
+      final fresh = _usableMissionTopics(
+        await _fetchTopicsFromNetwork(issue),
+        issue,
+      );
       if (fresh.isNotEmpty) {
         _tocCache[pdfUrl] = fresh;
-        await _writeCachedTopics(issue, fresh);
+        // Never persist generic fallback topics — they would hide the real
+        // TOC for all future launches.
+        if (!_isGenericFallbackTopics(fresh)) {
+          await _writeCachedTopics(issue, fresh);
+        }
       }
       return fresh;
     } catch (e) {
@@ -251,12 +311,45 @@ class MissionQuarterlyService {
     }
   }
 
+  /// Returns the issue's quarter PDF bytes, using the on-disk PDF cache so a
+  /// previously downloaded issue never has to be fetched again.
+  Future<Uint8List?> _loadIssuePdfBytes(MissionQuarterlyIssue issue) async {
+    final url = issue.effectivePdfUrl.trim();
+    if (url.isEmpty) return null;
+    try {
+      final file = await PdfLessonCacheService(
+        cacheFolderName: _pdfCacheFolderName,
+      ).getCachedOrDownload(url, headers: pdfRequestHeaders);
+      return await file.readAsBytes();
+    } catch (e) {
+      debugPrint('Mission TOC pdf bytes unavailable: $e');
+      return null;
+    }
+  }
+
+  static final RegExp _genericFallbackTopicPattern = RegExp(
+    r'^Week\s+\d+\s+Mission Story$',
+    caseSensitive: false,
+  );
+
+  bool _isGenericFallbackTopics(List<MissionQuarterlyTopic> topics) {
+    if (topics.isEmpty) return false;
+    return topics.every(
+      (topic) => _genericFallbackTopicPattern.hasMatch(topic.title.trim()),
+    );
+  }
+
   Future<void> _refreshTopicCache(MissionQuarterlyIssue issue) async {
     try {
-      final fresh = await _fetchTopicsFromNetwork(issue);
+      final fresh = _usableMissionTopics(
+        await _fetchTopicsFromNetwork(issue),
+        issue,
+      );
       if (fresh.isEmpty) return;
       _tocCache[issue.effectivePdfUrl.trim()] = fresh;
-      await _writeCachedTopics(issue, fresh);
+      if (!_isGenericFallbackTopics(fresh)) {
+        await _writeCachedTopics(issue, fresh);
+      }
     } catch (e) {
       debugPrint('Mission TOC background refresh skipped: $e');
     }
@@ -267,19 +360,28 @@ class MissionQuarterlyService {
   ) async {
     try {
       final fromSource = await _fetchTopicsFromSourcePage(issue);
-      if (fromSource.isNotEmpty) {
-        return fromSource;
+      final cleanSource = _usableMissionTopics(
+        fromSource,
+        issue,
+        allowFallback: false,
+      );
+      if (cleanSource.isNotEmpty) {
+        return cleanSource;
       }
 
-      final response = await http.get(
-        Uri.parse(issue.effectivePdfUrl.trim()),
-        headers: pdfRequestHeaders,
-      );
-      if (response.statusCode != 200 || response.bodyBytes.isEmpty) {
+      final fromStories = _topicsFromIssueStories(issue);
+      if (fromStories.isNotEmpty) {
+        return fromStories;
+      }
+
+      // The quarter PDF is downloaded once and cached on disk — subsequent
+      // TOC reads (and the reader itself) reuse the cached file offline.
+      final pdfBytes = await _loadIssuePdfBytes(issue);
+      if (pdfBytes == null || pdfBytes.isEmpty) {
         return const <MissionQuarterlyTopic>[];
       }
 
-      final PdfDocument doc = PdfDocument(inputBytes: response.bodyBytes);
+      final PdfDocument doc = PdfDocument(inputBytes: pdfBytes);
       final PdfTextExtractor extractor = PdfTextExtractor(doc);
       final int pageCount = doc.pages.count;
       final int scanEnd = pageCount > 0
@@ -294,11 +396,17 @@ class MissionQuarterlyService {
       }
       doc.dispose();
 
-      final parsed = _parseTopicsFromExtractedText(scanText);
-      return parsed;
+      final parsed = _usableMissionTopics(
+        _parseTopicsFromExtractedText(scanText),
+        issue,
+        allowFallback: false,
+      );
+      if (parsed.isNotEmpty) return parsed;
+
+      return _fallbackWeeklyTopicsForIssue(issue);
     } catch (e) {
       debugPrint('Mission TOC parse failed: $e');
-      return const <MissionQuarterlyTopic>[];
+      return _fallbackWeeklyTopicsForIssue(issue);
     }
   }
 
@@ -1066,6 +1174,105 @@ class MissionQuarterlyService {
     };
   }
 
+  Map<MissionQuarterlyAudience, List<MissionQuarterlyIssue>> _mergeLibraries(
+    Map<MissionQuarterlyAudience, List<MissionQuarterlyIssue>> base,
+    Map<MissionQuarterlyAudience, List<MissionQuarterlyIssue>> incoming,
+  ) {
+    final merged = <MissionQuarterlyAudience, List<MissionQuarterlyIssue>>{};
+    for (final audience in MissionQuarterlyAudience.values) {
+      final byQuarter = <String, MissionQuarterlyIssue>{};
+      for (final issue in base[audience] ?? const <MissionQuarterlyIssue>[]) {
+        byQuarter['${issue.year}-Q${issue.quarter}'] = issue;
+      }
+      for (final issue
+          in incoming[audience] ?? const <MissionQuarterlyIssue>[]) {
+        final key = '${issue.year}-Q${issue.quarter}';
+        final existing = byQuarter[key];
+        byQuarter[key] = existing == null
+            ? issue
+            : _mergeIssue(existing, issue);
+      }
+      merged[audience] = byQuarter.values.toList();
+    }
+    return _sortLibrary(merged);
+  }
+
+  MissionQuarterlyIssue _mergeIssue(
+    MissionQuarterlyIssue existing,
+    MissionQuarterlyIssue incoming,
+  ) {
+    final storiesByWeek = <int, MissionQuarterlyStory>{
+      for (final story in existing.stories) story.weekNumber: story,
+    };
+    for (final story in incoming.stories) {
+      final cached = storiesByWeek[story.weekNumber];
+      storiesByWeek[story.weekNumber] = cached == null
+          ? story
+          : _mergeStory(cached, story);
+    }
+    final stories = storiesByWeek.values.toList()
+      ..sort((a, b) => a.weekNumber.compareTo(b.weekNumber));
+
+    return MissionQuarterlyIssue(
+      audience: incoming.audience,
+      id: _prefer(incoming.id, existing.id),
+      status: _prefer(incoming.status, existing.status),
+      title: _prefer(incoming.title, existing.title),
+      year: incoming.year,
+      quarter: incoming.quarter,
+      humanDate: _prefer(incoming.humanDate, existing.humanDate),
+      pdfUrl: _prefer(incoming.pdfUrl, existing.pdfUrl),
+      sourceUrl: _prefer(incoming.sourceUrl, existing.sourceUrl),
+      coverUrl: _prefer(incoming.coverUrl, existing.coverUrl),
+      localCoverPath: _prefer(incoming.localCoverPath, existing.localCoverPath),
+      originalPdfUrl: _prefer(incoming.originalPdfUrl, existing.originalPdfUrl),
+      originalPdfLocalPath: _prefer(
+        incoming.originalPdfLocalPath,
+        existing.originalPdfLocalPath,
+      ),
+      stories: stories,
+    );
+  }
+
+  MissionQuarterlyStory _mergeStory(
+    MissionQuarterlyStory existing,
+    MissionQuarterlyStory incoming,
+  ) {
+    return MissionQuarterlyStory(
+      id: _prefer(incoming.id, existing.id),
+      year: incoming.year,
+      quarter: incoming.quarter,
+      audience: incoming.audience,
+      weekNumber: incoming.weekNumber,
+      title: _prefer(incoming.title, existing.title),
+      date: _prefer(incoming.date, existing.date),
+      slug: _prefer(incoming.slug, existing.slug),
+      sourceUrl: _prefer(incoming.sourceUrl, existing.sourceUrl),
+      filePath: _prefer(incoming.filePath, existing.filePath),
+      pdfUrl: _prefer(incoming.pdfUrl, existing.pdfUrl),
+      localPdfPath: _prefer(incoming.localPdfPath, existing.localPdfPath),
+      heroImageUrl: _prefer(incoming.heroImageUrl, existing.heroImageUrl),
+      localHeroImagePath: _prefer(
+        incoming.localHeroImagePath,
+        existing.localHeroImagePath,
+      ),
+      markdownContent: _prefer(
+        incoming.markdownContent,
+        existing.markdownContent,
+      ),
+      originalHtmlBackup: _prefer(
+        incoming.originalHtmlBackup,
+        existing.originalHtmlBackup,
+      ),
+      createdAt: _prefer(incoming.createdAt, existing.createdAt),
+      updatedAt: _prefer(incoming.updatedAt, existing.updatedAt),
+    );
+  }
+
+  String _prefer(String preferred, String fallback) {
+    return preferred.trim().isNotEmpty ? preferred : fallback;
+  }
+
   Future<Map<MissionQuarterlyAudience, List<MissionQuarterlyIssue>>>
   _readCachedLibrary() async {
     try {
@@ -1672,13 +1879,7 @@ class MissionQuarterlyService {
     }
 
     try {
-      final response = await http.get(
-        Uri.parse(sourceUrl),
-        headers: _missionPageHeaders,
-      );
-      if (response.statusCode != 200 || response.bodyBytes.isEmpty) {
-        return const <MissionQuarterlyTopic>[];
-      }
+      final response = await _getMissionHtml(sourceUrl);
 
       final body = utf8.decode(response.bodyBytes);
       final doc = html_parser.parse(body);
@@ -1758,10 +1959,51 @@ class MissionQuarterlyService {
       }
 
       return _orderedMissionTopics(topics);
+    } on SocketException catch (e) {
+      debugPrint('Mission source TOC network unavailable ($sourceUrl): $e');
+      return const <MissionQuarterlyTopic>[];
     } catch (e) {
-      debugPrint('Mission source TOC parse failed ($sourceUrl): $e');
+      debugPrint('Mission source TOC fetch skipped ($sourceUrl): $e');
       return const <MissionQuarterlyTopic>[];
     }
+  }
+
+  Future<http.Response> _getMissionHtml(String url) async {
+    Object? lastError;
+    for (final candidate in _missionUrlCandidates(url)) {
+      try {
+        final response = await http
+            .get(Uri.parse(candidate), headers: _missionPageHeaders)
+            .timeout(const Duration(seconds: 12));
+        if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
+          return response;
+        }
+        lastError = Exception('HTTP ${response.statusCode} for $candidate');
+      } catch (e) {
+        lastError = e;
+      }
+    }
+    throw Exception(lastError ?? 'No reachable mission source for $url');
+  }
+
+  List<String> _missionUrlCandidates(String url) {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return const <String>[];
+
+    final candidates = <String>[];
+    void add(String value) {
+      if (value.trim().isEmpty) return;
+      if (!candidates.contains(value)) candidates.add(value);
+    }
+
+    if (trimmed.startsWith('http://')) {
+      add(trimmed.replaceFirst('http://', 'https://'));
+    }
+    add(trimmed);
+    if (trimmed.startsWith('https://')) {
+      add(trimmed.replaceFirst('https://', 'http://'));
+    }
+    return candidates;
   }
 
   List<MissionQuarterlyTopic> _parseStoriesFromQuarterSection(
@@ -1852,6 +2094,99 @@ class MissionQuarterlyService {
 
     flushPending();
     return topicNodes;
+  }
+
+  List<MissionQuarterlyTopic> _topicsFromIssueStories(
+    MissionQuarterlyIssue issue,
+  ) {
+    if (issue.stories.isEmpty) return const <MissionQuarterlyTopic>[];
+
+    final topics = <MissionQuarterlyTopic>[];
+    for (final story in issue.stories) {
+      final title = story.title.trim();
+      if (title.isEmpty ||
+          _isBadMissionTopicTitle(title) ||
+          _isMissionOfferingBankText(title)) {
+        continue;
+      }
+      final week = story.weekNumber <= 0
+          ? topics.length + 1
+          : story.weekNumber;
+      topics.add(
+        MissionQuarterlyTopic(
+          title: title,
+          page: 4 + ((week - 1) * 2),
+          subtitle: _formatMissionStoryDate(story.date),
+        ),
+      );
+    }
+
+    return _orderedMissionTopics(topics);
+  }
+
+  List<MissionQuarterlyTopic> _fallbackWeeklyTopicsForIssue(
+    MissionQuarterlyIssue issue,
+  ) {
+    if (!issue.hasOriginalPdf && issue.stories.isEmpty) {
+      return const <MissionQuarterlyTopic>[];
+    }
+
+    final topics = <MissionQuarterlyTopic>[];
+    for (var week = 1; week <= 13; week++) {
+      final date = _sabbathDateForMissionWeek(
+        issue.year,
+        issue.quarter,
+        week,
+      );
+      topics.add(
+        MissionQuarterlyTopic(
+          title: 'Week $week Mission Story',
+          page: 4 + ((week - 1) * 2),
+          subtitle: DateFormat('MMMM d, yyyy').format(date),
+        ),
+      );
+    }
+    return topics;
+  }
+
+  List<MissionQuarterlyTopic> _usableMissionTopics(
+    List<MissionQuarterlyTopic> topics,
+    MissionQuarterlyIssue issue, {
+    bool allowFallback = true,
+  }) {
+    final clean = _orderedMissionTopics(
+      topics
+          .where((topic) => !_isBadMissionTopicTitle(topic.title))
+          .toList(),
+    );
+
+    if (clean.length == 1 &&
+        _isGenericMissionArchiveTopic(clean.single.title)) {
+      return allowFallback
+          ? _fallbackWeeklyTopicsForIssue(issue)
+          : const <MissionQuarterlyTopic>[];
+    }
+    if (clean.isEmpty) {
+      return allowFallback
+          ? _fallbackWeeklyTopicsForIssue(issue)
+          : const <MissionQuarterlyTopic>[];
+    }
+    return clean;
+  }
+
+  DateTime _sabbathDateForMissionWeek(int year, int quarter, int week) {
+    final firstMonth = ((quarter - 1) * 3) + 1;
+    final firstDay = DateTime(year, firstMonth, 1);
+    final daysUntilSaturday =
+        (DateTime.saturday - firstDay.weekday + DateTime.daysPerWeek) %
+        DateTime.daysPerWeek;
+    return firstDay.add(Duration(days: daysUntilSaturday + ((week - 1) * 7)));
+  }
+
+  String _formatMissionStoryDate(String raw) {
+    final date = DateTime.tryParse(raw.trim());
+    if (date == null) return raw.trim();
+    return DateFormat('MMMM d, yyyy').format(date);
   }
 
   bool _looksLikeMissionDate(String text) {
@@ -1980,6 +2315,7 @@ class MissionQuarterlyService {
   bool _isBadMissionTopicTitle(String title) {
     final lower = title.trim().toLowerCase();
     if (lower.length < 4) return true;
+    if (_isGenericMissionArchiveTopic(title)) return true;
     if (lower == 'contents') return true;
     if (lower.contains('view story list')) return true;
     if (lower.contains('download this issue')) return true;
@@ -1989,18 +2325,26 @@ class MissionQuarterlyService {
     return false;
   }
 
+  bool _isGenericMissionArchiveTopic(String title) {
+    final lower = title.trim().toLowerCase();
+    return lower.contains('previous adventist world mission stories') ||
+        lower.contains('world mission stories & news') ||
+        lower.contains('world mission stories and news');
+  }
+
   (int, int)? _parseQuarterLabel(String raw) {
     final match = RegExp(
-      r'(1st|2nd|3rd|4th)\s+Quarter\s+(\d{4})',
+      r'(?:(1st|2nd|3rd|4th)\s+Quarter|([1-4])Q)\s+(\d{4})',
       caseSensitive: false,
     ).firstMatch(raw);
     if (match == null) return null;
 
     final ord = (match.group(1) ?? '').toLowerCase();
-    final year = int.tryParse(match.group(2) ?? '') ?? 0;
+    final compactQuarter = int.tryParse(match.group(2) ?? '') ?? 0;
+    final year = int.tryParse(match.group(3) ?? '') ?? 0;
     if (year <= 0) return null;
 
-    int quarter = 0;
+    int quarter = compactQuarter;
     if (ord.startsWith('1')) quarter = 1;
     if (ord.startsWith('2')) quarter = 2;
     if (ord.startsWith('3')) quarter = 3;

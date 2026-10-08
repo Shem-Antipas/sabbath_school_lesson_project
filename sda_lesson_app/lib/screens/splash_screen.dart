@@ -67,7 +67,17 @@ class _SplashScreenState extends State<SplashScreen>
   }
 
   Future<void> _navigateToHome() async {
-    await Future.delayed(const Duration(milliseconds: 2600));
+    // Load the resume state first — it is a fast local read and tells us
+    // whether this launch is a background-kill restart. Those skip the
+    // branding delay so returning to the app feels instant.
+    final resumeState = await AppResumeStateService.loadForLaunch();
+    final pausedAgo = resumeState.pausedAgo;
+    final isQuickResume =
+        pausedAgo != null && pausedAgo <= AppResumeStateService.quickResumeWindow;
+
+    await Future.delayed(
+      Duration(milliseconds: isQuickResume ? 350 : 2600),
+    );
     if (!mounted) return;
 
     final prefs = await SharedPreferences.getInstance();
@@ -83,8 +93,6 @@ class _SplashScreenState extends State<SplashScreen>
             onGetStarted: () async {
               await prefs.setBool('onboarding_completed', true);
               if (!context.mounted) return;
-              final resumeState = await AppResumeStateService.loadForLaunch();
-              if (!context.mounted) return;
               Navigator.pushReplacement(
                 context,
                 MaterialPageRoute(
@@ -92,6 +100,7 @@ class _SplashScreenState extends State<SplashScreen>
                     initialIndex: resumeState.tabIndex,
                     initialLessonIndex: resumeState.reader?.lessonIndex,
                     initialLessonTitle: resumeState.reader?.lessonTitle,
+                    initialResumeResource: resumeState.resource,
                   ),
                 ),
               );
@@ -102,9 +111,6 @@ class _SplashScreenState extends State<SplashScreen>
       return;
     }
 
-    final resumeState = await AppResumeStateService.loadForLaunch();
-    if (!mounted) return;
-
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(
@@ -112,6 +118,7 @@ class _SplashScreenState extends State<SplashScreen>
           initialIndex: resumeState.tabIndex,
           initialLessonIndex: resumeState.reader?.lessonIndex,
           initialLessonTitle: resumeState.reader?.lessonTitle,
+          initialResumeResource: resumeState.resource,
         ),
       ),
     );

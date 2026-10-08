@@ -49,9 +49,40 @@ class SyncService {
   static const int _readingStreakSyncSchemaVersion = 1;
   static const int _achievementsSyncSchemaVersion = 1;
   static const Duration _cloudOperationTimeout = Duration(seconds: 8);
+  static const String _lastRestoreAtKey = 'sync_last_restore_at';
+  static const Duration _restoreThrottle = Duration(hours: 1);
 
   static final FirebaseAuth _auth = FirebaseAuth.instance;
   static final FirebaseStorage _storage = FirebaseStorage.instance;
+
+  static Timer? _autoSyncTimer;
+  static StreamSubscription<int>? _activitySub;
+  static bool _hasPendingChanges = false;
+
+  /// Starts event-driven auto sync: any reading activity, highlight, streak,
+  /// favourite, note, or download change schedules a debounced cloud push.
+  /// Call once at app start.
+  static void startAutoSync() {
+    _activitySub ??= ReadingActivityBus.stream.skip(1).listen((_) {
+      scheduleAutoSync();
+    });
+  }
+
+  /// Schedules a debounced push of all syncable data. Safe to call on every
+  /// local change — only one push is ever pending at a time, and it is
+  /// skipped entirely when nothing changed or the user is signed out.
+  static void scheduleAutoSync({
+    Duration delay = const Duration(seconds: 20),
+  }) {
+    if (_auth.currentUser == null) return;
+    _hasPendingChanges = true;
+    if (_autoSyncTimer?.isActive ?? false) return;
+    _autoSyncTimer = Timer(delay, () async {
+      if (!_hasPendingChanges) return;
+      _hasPendingChanges = false;
+      await syncNow();
+    });
+  }
 
   static Future<void> syncToLocal(
     List<Quarterly> remoteList, {
@@ -68,9 +99,25 @@ class SyncService {
     }
   }
 
-  static Future<void> restoreOnLogin() async {
+  static Future<void> restoreOnLogin({bool force = false}) async {
     final user = _auth.currentUser;
     if (user == null) return;
+
+    // Throttle pulls: a full restore on every app resume is heavy. Local
+    // changes are already covered by event-driven pushes, and the lifecycle
+    // pause handler pushes everything as a safety net.
+    final prefs = await SharedPreferences.getInstance();
+    final lastRestoreMillis = prefs.getInt(_lastRestoreAtKey);
+    final lastRestoreAt = lastRestoreMillis == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(lastRestoreMillis);
+    final now = DateTime.now();
+    if (!force &&
+        lastRestoreAt != null &&
+        now.difference(lastRestoreAt) < _restoreThrottle) {
+      return;
+    }
+    await prefs.setInt(_lastRestoreAtKey, now.millisecondsSinceEpoch);
 
     await Future.wait([
       _runCloudTask('Download registry restore', () => _restoreDownloadRegistry(user.uid)),
@@ -105,6 +152,7 @@ class SyncService {
   static Future<bool> syncNow() async {
     final user = _auth.currentUser;
     if (user == null) return false;
+    _hasPendingChanges = false;
 
     await Future.wait([
       _runCloudTask('Download registry push', () => _pushDownloadRegistry(user.uid)),

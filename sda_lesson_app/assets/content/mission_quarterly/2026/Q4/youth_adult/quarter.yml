@@ -1,0 +1,181 @@
+id: 2026-Q4-youth-adult
+year: 2026
+quarter: Q4
+category: youth_adult
+status: published
+title: "Youth & Adult Mission Quarterly 2026 Q4"
+cover: "cover.jpg"
+coverImageUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/ams/mission_covers/MS4Q-2026.jpg"
+sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/mission-story-archive.htm"
+originalPdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/ams/mission_pdf/mqa-4th-quarter-2026.pdf"
+originalPdfLocalPath:
+stories:
+  - week: 1
+    id: "2026-Q4-youth-adult-week-01"
+    title: "Finding Family on the Streets of Helsinki"
+    date: 2026-10-03
+    slug: "sdrc-youth-adult-2026-q4-week-01"
+    file:
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/ams/ams_pdf_weekly/2026/AMS_4QWK1.pdf"
+    localPdfPath:
+    heroImage:
+    heroImageUrl:
+    createdAt: "2026-10-08T00:00:00+00:00"
+    updatedAt: "2026-10-08T00:00:00+00:00"
+  - week: 2
+    id: "2026-Q4-youth-adult-week-02"
+    title: "Every Step a Battle"
+    date: 2026-10-10
+    slug: "sdrc-youth-adult-2026-q4-week-02"
+    file:
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/ams/ams_pdf_weekly/2026/AMS_4QWK2.pdf"
+    localPdfPath:
+    heroImage:
+    heroImageUrl:
+    createdAt: "2026-10-08T00:00:00+00:00"
+    updatedAt: "2026-10-08T00:00:00+00:00"
+  - week: 3
+    id: "2026-Q4-youth-adult-week-03"
+    title: "“Change My Life”"
+    date: 2026-10-17
+    slug: "sdrc-youth-adult-2026-q4-week-03"
+    file:
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/ams/ams_pdf_weekly/2026/AMS_4QWK3.pdf"
+    localPdfPath:
+    heroImage:
+    heroImageUrl:
+    createdAt: "2026-10-08T00:00:00+00:00"
+    updatedAt: "2026-10-08T00:00:00+00:00"
+  - week: 4
+    id: "2026-Q4-youth-adult-week-04"
+    title: "Never Alone"
+    date: 2026-10-24
+    slug: "sdrc-youth-adult-2026-q4-week-04"
+    file:
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/ams/ams_pdf_weekly/2026/AMS_4QWK4.pdf"
+    localPdfPath:
+    heroImage:
+    heroImageUrl:
+    createdAt: "2026-10-08T00:00:00+00:00"
+    updatedAt: "2026-10-08T00:00:00+00:00"
+  - week: 5
+    id: "2026-Q4-youth-adult-week-05"
+    title: "“Show Me the Truth”"
+    date: 2026-10-31
+    slug: "sdrc-youth-adult-2026-q4-week-05"
+    file:
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/ams/ams_pdf_weekly/2026/AMS_4QWK5.pdf"
+    localPdfPath:
+    heroImage:
+    heroImageUrl:
+    createdAt: "2026-10-08T00:00:00+00:00"
+    updatedAt: "2026-10-08T00:00:00+00:00"
+  - week: 6
+    id: "2026-Q4-youth-adult-week-06"
+    title: "Finding the Missing Piece"
+    date: 2026-11-07
+    slug: "sdrc-youth-adult-2026-q4-week-06"
+    file:
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/ams/ams_pdf_weekly/2026/AMS_4QWK6.pdf"
+    localPdfPath:
+    heroImage:
+    heroImageUrl:
+    createdAt: "2026-10-08T00:00:00+00:00"
+    updatedAt: "2026-10-08T00:00:00+00:00"
+  - week: 7
+    id: "2026-Q4-youth-adult-week-07"
+    title: "Space to Grow"
+    date: 2026-11-14
+    slug: "sdrc-youth-adult-2026-q4-week-07"
+    file:
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/ams/ams_pdf_weekly/2026/AMS_4QWK7.pdf"
+    localPdfPath:
+    heroImage:
+    heroImageUrl:
+    createdAt: "2026-10-08T00:00:00+00:00"
+    updatedAt: "2026-10-08T00:00:00+00:00"
+  - week: 8
+    id: "2026-Q4-youth-adult-week-08"
+    title: "When a School Becomes a Mission Field"
+    date: 2026-11-21
+    slug: "sdrc-youth-adult-2026-q4-week-08"
+    file:
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/ams/ams_pdf_weekly/2026/AMS_4QWK8.pdf"
+    localPdfPath:
+    heroImage:
+    heroImageUrl:
+    createdAt: "2026-10-08T00:00:00+00:00"
+    updatedAt: "2026-10-08T00:00:00+00:00"
+  - week: 9
+    id: "2026-Q4-youth-adult-week-09"
+    title: "Opening the Bible, Opening Hearts"
+    date: 2026-11-28
+    slug: "sdrc-youth-adult-2026-q4-week-09"
+    file:
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/ams/ams_pdf_weekly/2026/AMS_4QWK9.pdf"
+    localPdfPath:
+    heroImage:
+    heroImageUrl:
+    createdAt: "2026-10-08T00:00:00+00:00"
+    updatedAt: "2026-10-08T00:00:00+00:00"
+  - week: 10
+    id: "2026-Q4-youth-adult-week-10"
+    title: "A School That Became a Refuge"
+    date: 2026-12-05
+    slug: "sdrc-youth-adult-2026-q4-week-10"
+    file:
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/ams/ams_pdf_weekly/2026/AMS_4QWK10.pdf"
+    localPdfPath:
+    heroImage:
+    heroImageUrl:
+    createdAt: "2026-10-08T00:00:00+00:00"
+    updatedAt: "2026-10-08T00:00:00+00:00"
+  - week: 11
+    id: "2026-Q4-youth-adult-week-11"
+    title: "Music That Opens Doors"
+    date: 2026-12-12
+    slug: "sdrc-youth-adult-2026-q4-week-11"
+    file:
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/ams/ams_pdf_weekly/2026/AMS_4QWK11.pdf"
+    localPdfPath:
+    heroImage:
+    heroImageUrl:
+    createdAt: "2026-10-08T00:00:00+00:00"
+    updatedAt: "2026-10-08T00:00:00+00:00"
+  - week: 12
+    id: "2026-Q4-youth-adult-week-12"
+    title: "More Than Music"
+    date: 2026-12-19
+    slug: "sdrc-youth-adult-2026-q4-week-12"
+    file:
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/ams/ams_pdf_weekly/2026/AMS_4QWK12.pdf"
+    localPdfPath:
+    heroImage:
+    heroImageUrl:
+    createdAt: "2026-10-08T00:00:00+00:00"
+    updatedAt: "2026-10-08T00:00:00+00:00"
+  - week: 13
+    id: "2026-Q4-youth-adult-week-13"
+    title: "Dedicated to Serve"
+    date: 2026-12-26
+    slug: "sdrc-youth-adult-2026-q4-week-13"
+    file:
+    sourceUrl: "http://seventhdayresourcecentre.org/sdrc/weekly_updates/qtrly_udts/mission-story-archive.htm"
+    pdfUrl: "http://seventhdayresourcecentre.org/sdrc/ss_materials/mission/ams/ams_pdf_weekly/2026/AMS_4QWK13.pdf"
+    localPdfPath:
+    heroImage:
+    heroImageUrl:
+    createdAt: "2026-10-08T00:00:00+00:00"
+    updatedAt: "2026-10-08T00:00:00+00:00"

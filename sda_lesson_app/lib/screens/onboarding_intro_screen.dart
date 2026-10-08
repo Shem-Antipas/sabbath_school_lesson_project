@@ -1,12 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../theme/app_colors.dart';
 import 'login_screen.dart';
-import 'register_screen.dart';
 
-/// Informational onboarding flow: introduces the app and its features.
-/// Contains no sign-in/registration logic itself — account creation is a
-/// quiet footnote on the final screen, not the point of the flow.
 class OnboardingIntroScreen extends StatefulWidget {
   final VoidCallback onGetStarted;
 
@@ -16,53 +11,10 @@ class OnboardingIntroScreen extends StatefulWidget {
   State<OnboardingIntroScreen> createState() => _OnboardingIntroScreenState();
 }
 
-class _Feature {
-  final IconData? icon;
-  final String label;
-  final String? imageAsset;
-  const _Feature(this.icon, this.label, {this.imageAsset});
-}
-
-const _features = <_Feature>[
-  _Feature(Icons.auto_stories_rounded, 'Sabbath School Lessons',
-      imageAsset: 'assets/Images/lesson.png'),
-  _Feature(Icons.local_library_rounded, 'EGW Library',
-      imageAsset: 'assets/Images/egw.png'),
-  _Feature(Icons.wb_twilight_rounded, 'Devotionals',
-      imageAsset: 'assets/Images/devotionals/ag_cover.png'),
-  _Feature(Icons.music_note_rounded, 'Hymnal',
-      imageAsset: 'assets/Images/hymns.png'),
-  _Feature(Icons.menu_book_rounded, 'Bible',
-      imageAsset: 'assets/Images/bible.png'),
-  _Feature(Icons.public_rounded, 'Mission Stories',
-      imageAsset: 'assets/Images/mission-stories.png'),
-  _Feature(Icons.groups_rounded, 'Children & Youth',
-      imageAsset: 'assets/Images/kids-&-youth.png'),
-  _Feature(Icons.bookmark_rounded, 'Highlights & Streaks',
-      imageAsset: 'assets/Images/ah_cover.png'),
-];
-
-/// On dark backgrounds the deep navy accent (#06275C) vanishes.
-/// Use white for accent text/icons so the UI stays readable.
-Color _accentFor(BuildContext context) {
-  final appColors = Theme.of(context).extension<AppColors>();
-  final bg = appColors?.background ?? Theme.of(context).scaffoldBackgroundColor;
-  return ThemeData.estimateBrightnessForColor(bg) == Brightness.dark
-      ? Colors.white
-      : (appColors?.accent ?? Theme.of(context).colorScheme.primary);
-}
-
-/// Buttons stay deep blue in dark mode.
-Color _buttonAccentFor(BuildContext context) {
-  final appColors = Theme.of(context).extension<AppColors>();
-  return appColors?.accent ?? Theme.of(context).colorScheme.primary;
-}
-
 class _OnboardingIntroScreenState extends State<OnboardingIntroScreen> {
+  static const _pageCount = 4;
   final PageController _controller = PageController();
   int _page = 0;
-
-  static const _pageCount = 4;
 
   @override
   void dispose() {
@@ -71,134 +23,64 @@ class _OnboardingIntroScreenState extends State<OnboardingIntroScreen> {
   }
 
   void _next() {
-    if (_page == _pageCount - 1) return;
+    if (_page >= _pageCount - 1) {
+      widget.onGetStarted();
+      return;
+    }
     _controller.nextPage(
-      duration: const Duration(milliseconds: 320),
+      duration: const Duration(milliseconds: 420),
       curve: Curves.easeOutCubic,
     );
   }
 
-  void _back() {
-    if (_page == 0) return;
-    _controller.previousPage(
-      duration: const Duration(milliseconds: 280),
-      curve: Curves.easeOutCubic,
-    );
+  Future<void> _signIn() async {
+    final signedIn = await Navigator.of(
+      context,
+    ).push<bool>(MaterialPageRoute(builder: (_) => const LoginScreen()));
+    if (!mounted || signedIn != true) return;
+    widget.onGetStarted();
   }
 
   @override
   Widget build(BuildContext context) {
-    final appColors = Theme.of(context).extension<AppColors>();
-    final accent = _accentFor(context);
-
     return Scaffold(
-      backgroundColor: appColors?.background,
-      body: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  _page > 0
-                      ? _TextNavButton(
-                          label: 'Back',
-                          leadingIcon: Icons.arrow_back_ios_new_rounded,
-                          onTap: _back,
-                          accent: accent,
-                        )
-                      : const SizedBox(width: 60),
-                  if (_page < _pageCount - 1)
-                    _TextNavButton(
-                        label: 'Skip', onTap: widget.onGetStarted, accent: accent)
-                  else
-                    const SizedBox(width: 60),
-                ],
-              ),
-            ),
-            Expanded(
-              child: PageView(
-                controller: _controller,
-                onPageChanged: (i) => setState(() => _page = i),
-                children: [
-                  const _WelcomeSlide(),
-                  const _FeatureGridSlide(),
-                  const _OfflineSlide(),
-                  _GetStartedSlide(
-                    onGetStarted: widget.onGetStarted,
-                    onCreateAccount: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => const RegisterScreen(),
-                        ),
-                      );
-                    },
-                    onSignIn: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => const LoginScreen(),
-                        ),
-                      );
-                    },
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
-              child: Column(
-                children: [
-                  _Dots(count: _pageCount, index: _page, accent: accent),
-                  const SizedBox(height: 16),
-                  if (_page < _pageCount - 1)
-                    _PrimaryButton(
-                        label: 'Next',
-                        onTap: _next,
-                        accent: _buttonAccentFor(context)),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// ─────────────────────────── shared pieces ────────────────────────────
-
-class _TextNavButton extends StatelessWidget {
-  final String label;
-  final IconData? leadingIcon;
-  final VoidCallback onTap;
-  final Color accent;
-
-  const _TextNavButton({
-    required this.label,
-    required this.onTap,
-    required this.accent,
-    this.leadingIcon,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return TextButton(
-      onPressed: onTap,
-      style: TextButton.styleFrom(
-        foregroundColor: accent,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+      backgroundColor: const Color(0xFF020B16),
+      body: PageView(
+        controller: _controller,
+        onPageChanged: (index) => setState(() => _page = index),
         children: [
-          if (leadingIcon != null) ...[
-            Icon(leadingIcon, size: 14),
-            const SizedBox(width: 4),
-          ],
-          Text(
-            label,
-            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+          _WelcomePage(page: _page, onSkip: widget.onGetStarted, onNext: _next),
+          _FeaturePage(
+            backgroundAsset: 'assets/onboarding/study-bible.jpg',
+            icon: Icons.menu_book_rounded,
+            title: const [
+              _TitlePart('Study', false),
+              _TitlePart('Anytime,', true),
+              _TitlePart('Anywhere', true),
+            ],
+            description:
+                'Access Sabbath School lessons, Bible reading, devotionals, hymns and a growing library of study resources.',
+            page: _page,
+            onSkip: widget.onGetStarted,
+            onNext: _next,
+          ),
+          _FeaturePage(
+            backgroundAsset: 'assets/onboarding/grow-mobile.jpg',
+            icon: Icons.bar_chart_rounded,
+            title: const [
+              _TitlePart('Grow', false),
+              _TitlePart('In Faith', true),
+            ],
+            description:
+                'Build a daily rhythm with devotionals, study guides, reminders, highlights and tools that help faith take root.',
+            page: _page,
+            onSkip: widget.onGetStarted,
+            onNext: _next,
+          ),
+          _FinalPage(
+            page: _page,
+            onGetStarted: widget.onGetStarted,
+            onSignIn: _signIn,
           ),
         ],
       ),
@@ -206,304 +88,391 @@ class _TextNavButton extends StatelessWidget {
   }
 }
 
-class _Dots extends StatelessWidget {
-  final int count;
-  final int index;
-  final Color accent;
-  const _Dots({required this.count, required this.index, required this.accent});
+class _WelcomePage extends StatelessWidget {
+  final int page;
+  final VoidCallback onSkip;
+  final VoidCallback onNext;
 
-  @override
-  Widget build(BuildContext context) {
-    final appColors = Theme.of(context).extension<AppColors>();
-    final inactive = appColors?.border ?? Colors.grey.shade300;
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: List.generate(count, (i) {
-        final active = i == index;
-        return AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
-          margin: const EdgeInsets.symmetric(horizontal: 3),
-          width: active ? 20 : 6,
-          height: 6,
-          decoration: BoxDecoration(
-            color: active ? accent : inactive,
-            borderRadius: BorderRadius.circular(999),
-          ),
-        );
-      }),
-    );
-  }
-}
-
-class _PrimaryButton extends StatelessWidget {
-  final String label;
-  final VoidCallback onTap;
-  final Color accent;
-  const _PrimaryButton({
-    required this.label,
-    required this.onTap,
-    required this.accent,
+  const _WelcomePage({
+    required this.page,
+    required this.onSkip,
+    required this.onNext,
   });
 
   @override
   Widget build(BuildContext context) {
-    final appColors = Theme.of(context).extension<AppColors>();
-    return SizedBox(
-      width: double.infinity,
-      child: ElevatedButton(
-        onPressed: onTap,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: accent,
-          foregroundColor: appColors?.onAccent ?? Colors.white,
-          padding: const EdgeInsets.symmetric(vertical: 16),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-          ),
-          elevation: 0,
-        ),
-        child: Text(
-          label,
-          style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
-        ),
-      ),
-    );
-  }
-}
-
-// ─────────────────────────── screen 1: welcome ────────────────────────
-
-class _WelcomeSlide extends StatelessWidget {
-  const _WelcomeSlide();
-
-  @override
-  Widget build(BuildContext context) {
-    final appColors = Theme.of(context).extension<AppColors>();
-    final textPrimary =
-        appColors?.textPrimary ?? Theme.of(context).colorScheme.onSurface;
-    final textSecondary = appColors?.textSecondary ?? Colors.grey;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 28),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            padding: Theme.of(context).brightness == Brightness.dark
-                ? EdgeInsets.zero
-                : const EdgeInsets.all(10),
-            decoration: Theme.of(context).brightness == Brightness.dark
-                ? null
-                : BoxDecoration(
-                    color: appColors?.accent ?? const Color(0xFF06275C),
-                    borderRadius: BorderRadius.circular(24),
-                  ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(16),
-              child: Image.asset(
-                'assets/logo.png',
-                width: 88,
-                height: 88,
-                fit: BoxFit.cover,
-              ),
-            ),
-          ),
-          const SizedBox(height: 22),
-          Text(
-            'Advent Study Hub',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 25,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.2,
-              color: textPrimary,
-            ),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            'Sabbath School lessons, the Bible, hymns and more — '
-            'in one place, wherever you study.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 14,
-              height: 1.65,
-              color: textSecondary,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ─────────────────────────── screen 2: feature grid ────────────────────
-
-class _FeatureHeroBanner extends StatelessWidget {
-  final Color accent;
-  const _FeatureHeroBanner({required this.accent});
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(20),
-      child: Image.asset(
-        'assets/Images/bible.png',
-        width: double.infinity,
-        height: 140,
-        fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => Container(
-          width: double.infinity,
-          height: 140,
-          decoration: BoxDecoration(
-            color: accent.withValues(alpha: 0.14),
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Icon(Icons.auto_stories_rounded, size: 48, color: accent),
-        ),
-      ),
-    );
-  }
-}
-
-class _FeatureGridSlide extends StatelessWidget {
-  const _FeatureGridSlide();
-
-  @override
-  Widget build(BuildContext context) {
-    final appColors = Theme.of(context).extension<AppColors>();
-    final textPrimary =
-        appColors?.textPrimary ?? Theme.of(context).colorScheme.onSurface;
-    final surface =
-        appColors?.surface ?? Theme.of(context).colorScheme.surface;
-    final border =
-        appColors?.border ?? Theme.of(context).colorScheme.outlineVariant;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final accent = _accentFor(context);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _FeatureHeroBanner(accent: accent),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(22, 10, 22, 0),
-          child: Text(
-            'EVERYTHING YOU NEED',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1.4,
-              color: accent,
-            ),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(22, 8, 22, 0),
-          child: Text(
-            'One app for your whole study week',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 19,
-              fontWeight: FontWeight.w700,
-              height: 1.28,
-              letterSpacing: -0.1,
-              color: textPrimary,
-            ),
-          ),
-        ),
-        const SizedBox(height: 10),
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 22),
-            child: GridView.builder(
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: _features.length,
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                mainAxisSpacing: 7,
-                crossAxisSpacing: 7,
-                childAspectRatio: 1.65,
-              ),
-              itemBuilder: (context, i) {
-                final f = _features[i];
-                final hasImage = f.imageAsset != null;
-                final iconColor = isDark ? Colors.white : accent;
-                return Container(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: border.withValues(alpha: 0.65),
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(
-                          alpha: isDark ? 0.22 : 0.05,
+    return _PhotoPage(
+      backgroundAsset: 'assets/onboarding/welcome-mountains.jpg',
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = constraints.maxHeight < 680;
+          return Padding(
+            padding: EdgeInsets.fromLTRB(28, compact ? 22 : 42, 28, 20),
+            child: Column(
+              children: [
+                const Spacer(flex: 2),
+                Semantics(
+                  header: true,
+                  label: 'Advent Study Hub',
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _LogoBadge(compact: compact),
+                      SizedBox(height: compact ? 14 : 18),
+                      Text(
+                        'Advent',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: compact ? 42 : 50,
+                          height: 0.94,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: -1.2,
                         ),
-                        blurRadius: 12,
-                        offset: const Offset(0, 6),
+                      ),
+                      Text(
+                        'Study Hub',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: _gold,
+                          fontSize: compact ? 31 : 37,
+                          height: 0.95,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: -0.8,
+                        ),
                       ),
                     ],
                   ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(15),
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        if (hasImage)
-                          Image.asset(
-                            f.imageAsset!,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) => Container(
-                              color: surface,
-                              child: Icon(f.icon, color: iconColor),
-                            ),
-                          )
-                        else
-                          Container(color: surface),
-                        Container(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                Colors.transparent,
-                                Colors.black.withValues(alpha: 0.55),
-                              ],
-                            ),
-                          ),
-                        ),
-                        Positioned(
-                          left: 10,
-                          top: 8,
-                          child: Container(
-                            padding: const EdgeInsets.all(5),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.2),
-                              borderRadius: BorderRadius.circular(7),
-                            ),
-                            child: Icon(f.icon, size: 13, color: Colors.white),
-                          ),
-                        ),
-                        Positioned(
-                          left: 10,
-                          bottom: 8,
-                          right: 10,
-                          child: Text(
-                            f.label,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              height: 1.25,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                ),
+                const Spacer(flex: 3),
+                const Text(
+                  'STUDY   •   GROW   •   SHARE',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.6,
                   ),
-                );
-              },
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Your companion for deeper Bible study and a closer walk with Christ.',
+                  textAlign: TextAlign.center,
+                  style: _bodyStyle,
+                ),
+                SizedBox(height: compact ? 18 : 28),
+                _PageNavigation(page: page, onSkip: onSkip, onNext: onNext),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _LogoBadge extends StatelessWidget {
+  final bool compact;
+
+  const _LogoBadge({required this.compact});
+
+  @override
+  Widget build(BuildContext context) {
+    final size = compact ? 92.0 : 108.0;
+    return Container(
+      width: size,
+      height: size,
+      padding: EdgeInsets.all(compact ? 10 : 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFF06275C),
+        borderRadius: BorderRadius.circular(compact ? 23 : 27),
+        border: Border.all(color: const Color(0x55FFFFFF), width: 1.2),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x77000000),
+            blurRadius: 22,
+            offset: Offset(0, 10),
+          ),
+        ],
+      ),
+      child: Image.asset(
+        'assets/logo_splash_safe.png',
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.high,
+      ),
+    );
+  }
+}
+
+class _FeaturePage extends StatelessWidget {
+  final String backgroundAsset;
+  final IconData icon;
+  final List<_TitlePart> title;
+  final String description;
+  final int page;
+  final VoidCallback onSkip;
+  final VoidCallback onNext;
+
+  const _FeaturePage({
+    required this.backgroundAsset,
+    required this.icon,
+    required this.title,
+    required this.description,
+    required this.page,
+    required this.onSkip,
+    required this.onNext,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return _PhotoPage(
+      backgroundAsset: backgroundAsset,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = constraints.maxHeight < 680;
+          return Padding(
+            padding: EdgeInsets.fromLTRB(28, 20, 28, compact ? 16 : 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Spacer(flex: 5),
+                _GlassIcon(icon: icon, compact: compact),
+                SizedBox(height: compact ? 12 : 18),
+                _OnboardingTitle(parts: title, compact: compact),
+                const SizedBox(height: 14),
+                Text(description, style: _bodyStyle),
+                SizedBox(height: compact ? 18 : 26),
+                _PageNavigation(page: page, onSkip: onSkip, onNext: onNext),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _FinalPage extends StatelessWidget {
+  final int page;
+  final VoidCallback onGetStarted;
+  final Future<void> Function() onSignIn;
+
+  const _FinalPage({
+    required this.page,
+    required this.onGetStarted,
+    required this.onSignIn,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return _PhotoPage(
+      backgroundAsset: 'assets/onboarding/share-community.jpg',
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = constraints.maxHeight < 700;
+          return Padding(
+            padding: EdgeInsets.fromLTRB(28, 20, 28, compact ? 14 : 22),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Spacer(flex: 5),
+                _GlassIcon(icon: Icons.groups_rounded, compact: compact),
+                SizedBox(height: compact ? 10 : 16),
+                _OnboardingTitle(
+                  compact: compact,
+                  parts: const [
+                    _TitlePart('Share', false),
+                    _TitlePart('The Journey', true),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Connect your study across devices and keep your highlights, notes and progress close wherever you go.',
+                  style: _bodyStyle,
+                ),
+                SizedBox(height: compact ? 16 : 24),
+                _FilledActionButton(
+                  label: 'Get Started',
+                  onPressed: onGetStarted,
+                ),
+                const SizedBox(height: 10),
+                _OutlinedActionButton(label: 'Sign In', onPressed: onSignIn),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    _PageDots(page: page),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Text(
+                        'Explore Bible study resources',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.end,
+                        style: TextStyle(
+                          color: Color(0xFFCED7E2),
+                          fontSize: 11,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _PhotoPage extends StatelessWidget {
+  final String backgroundAsset;
+  final Widget child;
+
+  const _PhotoPage({required this.backgroundAsset, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Image.asset(
+          backgroundAsset,
+          fit: BoxFit.cover,
+          filterQuality: FilterQuality.medium,
+          errorBuilder: (_, _, _) => const ColoredBox(color: Color(0xFF061528)),
+        ),
+        const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              stops: [0, 0.38, 0.68, 1],
+              colors: [
+                Color(0x22020B16),
+                Color(0x18020B16),
+                Color(0xB8020B16),
+                Color(0xFF020B16),
+              ],
+            ),
+          ),
+        ),
+        SafeArea(child: child),
+      ],
+    );
+  }
+}
+
+class _OnboardingTitle extends StatelessWidget {
+  final List<_TitlePart> parts;
+  final bool compact;
+
+  const _OnboardingTitle({required this.parts, required this.compact});
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      header: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: parts
+            .map(
+              (part) => Text(
+                part.text,
+                style: TextStyle(
+                  color: part.highlighted ? _gold : Colors.white,
+                  fontSize: compact ? 30 : 36,
+                  height: 1.02,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.8,
+                ),
+              ),
+            )
+            .toList(),
+      ),
+    );
+  }
+}
+
+class _GlassIcon extends StatelessWidget {
+  final IconData icon;
+  final bool compact;
+
+  const _GlassIcon({required this.icon, required this.compact});
+
+  @override
+  Widget build(BuildContext context) {
+    final size = compact ? 54.0 : 64.0;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: const Color(0xCC08213A),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xAA8EB1CF), width: 1.2),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x55000000),
+            blurRadius: 18,
+            offset: Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Icon(icon, color: Colors.white, size: compact ? 28 : 32),
+    );
+  }
+}
+
+class _PageNavigation extends StatelessWidget {
+  final int page;
+  final VoidCallback onSkip;
+  final VoidCallback onNext;
+
+  const _PageNavigation({
+    required this.page,
+    required this.onSkip,
+    required this.onNext,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        TextButton(
+          onPressed: onSkip,
+          style: TextButton.styleFrom(
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 12),
+          ),
+          child: const Text('Skip', style: TextStyle(fontSize: 14)),
+        ),
+        const Spacer(),
+        _PageDots(page: page),
+        const Spacer(),
+        Semantics(
+          button: true,
+          label: 'Next onboarding page',
+          child: InkWell(
+            onTap: onNext,
+            borderRadius: BorderRadius.circular(999),
+            child: Ink(
+              width: 58,
+              height: 58,
+              decoration: const BoxDecoration(
+                color: _gold,
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: Color(0x55FF9F1A),
+                    blurRadius: 20,
+                    offset: Offset(0, 8),
+                  ),
+                ],
+              ),
+              child: const Icon(
+                Icons.arrow_forward_rounded,
+                color: Color(0xFF04101D),
+              ),
             ),
           ),
         ),
@@ -512,232 +481,104 @@ class _FeatureGridSlide extends StatelessWidget {
   }
 }
 
-// ─────────────────────────── screen 3: offline ─────────────────────────
+class _PageDots extends StatelessWidget {
+  final int page;
 
-class _OfflineSlide extends StatelessWidget {
-  const _OfflineSlide();
-
-  @override
-  Widget build(BuildContext context) {
-    final appColors = Theme.of(context).extension<AppColors>();
-    final textPrimary =
-        appColors?.textPrimary ?? Theme.of(context).colorScheme.onSurface;
-    final textSecondary = appColors?.textSecondary ?? Colors.grey;
-    final accent = _accentFor(context);
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 28),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          _AccentMark(
-            accent: accent,
-            size: 120,
-            icon: Icons.download_rounded,
-          ),
-          const SizedBox(height: 30),
-          Text(
-            'STUDY ANYWHERE',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1.4,
-              color: accent,
-            ),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            'Download once,\nstudy offline',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w700,
-              height: 1.28,
-              letterSpacing: -0.2,
-              color: textPrimary,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'Save lessons, EGW books, devotionals and hymns to '
-            'read with no signal — and keep a daily reading '
-            'streak going as you go.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 14,
-              height: 1.6,
-              color: textSecondary,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ─────────────────────────── screen 4: get started ─────────────────────
-
-class _GetStartedSlide extends StatelessWidget {
-  final VoidCallback onGetStarted;
-  final VoidCallback onCreateAccount;
-  final VoidCallback onSignIn;
-
-  const _GetStartedSlide({
-    required this.onGetStarted,
-    required this.onCreateAccount,
-    required this.onSignIn,
-  });
+  const _PageDots({required this.page});
 
   @override
   Widget build(BuildContext context) {
-    final appColors = Theme.of(context).extension<AppColors>();
-    final textPrimary =
-        appColors?.textPrimary ?? Theme.of(context).colorScheme.onSurface;
-    final textSecondary = appColors?.textSecondary ?? Colors.grey;
-    final border =
-        appColors?.border ?? Theme.of(context).colorScheme.outlineVariant;
-    final accent = _accentFor(context);
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 28),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          _AccentMark(
-            accent: accent,
-            size: 72,
-            icon: Icons.import_contacts_rounded,
-          ),
-          const SizedBox(height: 20),
-          Text(
-            'Ready to dive in?',
-            style: TextStyle(
-              fontSize: 23,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.2,
-              color: textPrimary,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            "Jump straight into today's lesson.",
-            style: TextStyle(fontSize: 14, color: textSecondary),
-          ),
-          const SizedBox(height: 30),
-          _PrimaryButton(
-              label: 'Get Started',
-              onTap: onGetStarted,
-              accent: _buttonAccentFor(context)),
-          const SizedBox(height: 18),
-          Container(
-            padding: const EdgeInsets.only(top: 16),
+    return Semantics(
+      label: 'Page ${page + 1} of 4',
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: List.generate(4, (index) {
+          final active = index == page;
+          return AnimatedContainer(
+            duration: const Duration(milliseconds: 240),
+            margin: const EdgeInsets.symmetric(horizontal: 4),
+            width: active ? 10 : 8,
+            height: active ? 10 : 8,
             decoration: BoxDecoration(
-              border: Border(top: BorderSide(color: border)),
+              color: active ? _gold : const Color(0x668B9BAA),
+              shape: BoxShape.circle,
+              border: active
+                  ? null
+                  : Border.all(color: const Color(0x998B9BAA), width: 1),
             ),
-            child: Column(
-              children: [
-                Text(
-                  'Want your highlights and streak saved across devices?',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: textSecondary,
-                    height: 1.5,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    _FootnoteLink(
-                      label: 'Create free account',
-                      onTap: onCreateAccount,
-                      accent: accent,
-                    ),
-                    Text(
-                      '  ·  ',
-                      style: TextStyle(color: textSecondary, fontSize: 12),
-                    ),
-                    _FootnoteLink(
-                      label: 'Sign in',
-                      onTap: onSignIn,
-                      accent: accent,
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
+          );
+        }),
       ),
     );
   }
 }
 
-class _FootnoteLink extends StatelessWidget {
+class _FilledActionButton extends StatelessWidget {
   final String label;
-  final VoidCallback onTap;
-  final Color accent;
-  const _FootnoteLink({
-    required this.label,
-    required this.onTap,
-    required this.accent,
-  });
+  final VoidCallback onPressed;
+
+  const _FilledActionButton({required this.label, required this.onPressed});
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-          color: accent,
-        ),
-      ),
-    );
-  }
-}
-
-// ─────────────────────────── shared accent mark ────────────────────────
-
-class _AccentMark extends StatelessWidget {
-  final Color accent;
-  final double size;
-  final IconData icon;
-
-  const _AccentMark({
-    required this.accent,
-    required this.size,
-    required this.icon,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            accent.withValues(alpha: 0.22),
-            accent.withValues(alpha: 0.10),
-          ],
-        ),
-        borderRadius: BorderRadius.circular(size * 0.27),
-        border: Border.all(color: accent.withValues(alpha: 0.28)),
-        boxShadow: [
-          BoxShadow(
-            color: accent.withValues(alpha: 0.28),
-            blurRadius: size * 0.26,
-            offset: Offset(0, size * 0.12),
+    return SizedBox(
+      width: double.infinity,
+      height: 54,
+      child: FilledButton(
+        onPressed: onPressed,
+        style: FilledButton.styleFrom(
+          backgroundColor: _gold,
+          foregroundColor: const Color(0xFF04101D),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(28),
           ),
-        ],
+          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
+        child: Text(label),
       ),
-      child: Icon(icon, size: size * 0.42, color: accent),
     );
   }
 }
+
+class _OutlinedActionButton extends StatelessWidget {
+  final String label;
+  final Future<void> Function() onPressed;
+
+  const _OutlinedActionButton({required this.label, required this.onPressed});
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      height: 52,
+      child: OutlinedButton(
+        onPressed: onPressed,
+        style: OutlinedButton.styleFrom(
+          foregroundColor: Colors.white,
+          side: const BorderSide(color: Color(0xFFD6E0EA)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(27),
+          ),
+          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+        ),
+        child: Text(label),
+      ),
+    );
+  }
+}
+
+class _TitlePart {
+  final String text;
+  final bool highlighted;
+
+  const _TitlePart(this.text, this.highlighted);
+}
+
+const _gold = Color(0xFFFFA51F);
+
+const _bodyStyle = TextStyle(
+  color: Color(0xFFE4EAF0),
+  fontSize: 15,
+  height: 1.45,
+  fontWeight: FontWeight.w400,
+);

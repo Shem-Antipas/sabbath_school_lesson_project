@@ -7,11 +7,13 @@ import 'package:http/http.dart' as http;
 import 'package:syncfusion_flutter_pdf/pdf.dart';
 import '../providers/data_providers.dart';
 import '../models/lesson_content.dart';
+import '../services/app_resume_state_service.dart';
 import '../services/pdf_lesson_cache_service.dart';
 import '../services/reading_streak_service.dart';
 import '../widgets/skeleton_loader.dart';
 import '../widgets/vertical_reading_progress_bar.dart';
 import 'package:path_provider/path_provider.dart';
+import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
 
@@ -50,6 +52,7 @@ class _AliveInJesusReaderScreenState
   String _streakCoverImage = '';
   double _pdfDownloadProgress = 0;
   final PdfLessonCacheService _pdfCacheService = const PdfLessonCacheService();
+  final int _resumeSession = AppResumeStateService.claimResumeSession();
 
   @override
   void initState() {
@@ -57,6 +60,7 @@ class _AliveInJesusReaderScreenState
     _pdfCurrentPage = widget.initialPage.clamp(0, 2000);
     _recordReadingStreak(page: _pdfCurrentPage);
     _textScrollController.addListener(_updateTextProgress);
+    _saveAliveInJesusResumeResource();
   }
 
   @override
@@ -64,7 +68,34 @@ class _AliveInJesusReaderScreenState
     _textScrollController.removeListener(_updateTextProgress);
     _textScrollController.dispose();
     _readingProgressNotifier.dispose();
+    unawaited(
+      AppResumeStateService.clearResourceIfMatches(
+        type: 'alive_in_jesus',
+        idKey: 'lessonId',
+        idValue: widget.lessonId,
+        session: _resumeSession,
+      ).catchError((_) {}),
+    );
     super.dispose();
+  }
+
+  void _saveAliveInJesusResumeResource() {
+    unawaited(
+      AppResumeStateService.saveResource(
+        AppResumeResource(
+          type: 'alive_in_jesus',
+          tabIndex: 2,
+          payload: {
+            'lessonId': widget.lessonId,
+            'title': widget.title,
+            'pdfUrl': widget.pdfUrl,
+            'page': _pdfCurrentPage,
+          },
+          savedAt: DateTime.now(),
+        ),
+        session: _resumeSession,
+      ).catchError((_) {}),
+    );
   }
 
   void _updateTextProgress() {
@@ -101,6 +132,7 @@ class _AliveInJesusReaderScreenState
           .clamp(0.0, 1.0);
     }
     _recordReadingStreak(page: _pdfCurrentPage);
+    _saveAliveInJesusResumeResource();
   }
 
   void _recordReadingStreak({String? coverImage, int? page}) {
@@ -1020,7 +1052,7 @@ class _AliveInJesusReaderScreenState
     return ListView.separated(
       padding: const EdgeInsets.symmetric(vertical: 10),
       itemCount: sections.length,
-      separatorBuilder: (_, __) => const Divider(height: 1),
+      separatorBuilder: (_, _) => const Divider(height: 1),
       itemBuilder: (context, index) {
         final section = sections[index];
         return ListTile(
@@ -1050,7 +1082,10 @@ class _AliveInJesusReaderScreenState
                   title: section.title,
                 ),
               ),
-            );
+            ).then((_) {
+              // The section has been closed; this lesson is visible again.
+              if (mounted) _saveAliveInJesusResumeResource();
+            });
           },
         );
       },

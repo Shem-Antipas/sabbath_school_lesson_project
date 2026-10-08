@@ -557,8 +557,15 @@ class _MissionQuarterlyTocScreen extends StatefulWidget {
 class _MissionQuarterlyTocScreenState
     extends State<_MissionQuarterlyTocScreen> {
   final TextEditingController _searchController = TextEditingController();
+  late Future<List<MissionQuarterlyTopic>> _topicsFuture;
   bool _isSearching = false;
   String _query = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _topicsFuture = widget.service.fetchTopicsForIssue(widget.issue);
+  }
 
   @override
   void dispose() {
@@ -574,17 +581,25 @@ class _MissionQuarterlyTocScreenState
 
   bool get _hasStoryPdfBundle => issue.stories.any((story) => story.hasPdf);
 
-  void _openFullIssue(BuildContext context) {
+  void _openFullIssue(BuildContext context, {int initialPage = 0}) {
     final hasStoryPdfBundle = _hasStoryPdfBundle;
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => MissionQuarterlyReaderScreen(
           issue: issue,
-          openOriginalPdf: !hasStoryPdfBundle && issue.hasOriginalPdf,
-          openCombinedStoriesPdf: hasStoryPdfBundle,
+          initialPage: initialPage,
+          openOriginalPdf: issue.hasOriginalPdf,
+          openCombinedStoriesPdf: !issue.hasOriginalPdf && hasStoryPdfBundle,
         ),
       ),
+    );
+  }
+
+  void _openTopic(BuildContext context, MissionQuarterlyTopic topic) {
+    _openFullIssue(
+      context,
+      initialPage: (topic.page - 1).clamp(0, 2000).toInt(),
     );
   }
 
@@ -753,29 +768,81 @@ class _MissionQuarterlyTocScreenState
                   ),
                 ),
               ),
-              Text(
-                _query.isEmpty
-                    ? '${sortedStories.length} studies'
-                    : '${visibleStories.length} found',
-                style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w700,
-                ),
+              FutureBuilder<List<MissionQuarterlyTopic>>(
+                future: sortedStories.isEmpty ? _topicsFuture : null,
+                builder: (context, snapshot) {
+                  final topics =
+                      snapshot.data ?? const <MissionQuarterlyTopic>[];
+                  final count = sortedStories.isNotEmpty
+                      ? (_query.isEmpty
+                            ? '${sortedStories.length} studies'
+                            : '${visibleStories.length} found')
+                      : (_query.isEmpty
+                            ? '${topics.length} studies'
+                            : '${_filterTopics(topics).length} found');
+                  return Text(
+                    count,
+                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  );
+                },
               ),
             ],
           ),
           const SizedBox(height: AppTokens.spaceMd),
-          if (sortedStories.isEmpty || visibleStories.isEmpty)
+          if (sortedStories.isEmpty)
+            FutureBuilder<List<MissionQuarterlyTopic>>(
+              future: _topicsFuture,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState != ConnectionState.done) {
+                  return const AppSkeletonLoader(
+                    layout: SkeletonLayout.list,
+                    itemCount: 5,
+                  );
+                }
+
+                final topics = _filterTopics(
+                  snapshot.data ?? const <MissionQuarterlyTopic>[],
+                );
+                if (topics.isEmpty) {
+                  return AppEmptyState(
+                    icon: _query.isEmpty
+                        ? Icons.schedule_rounded
+                        : Icons.search_off_rounded,
+                    title: _query.isEmpty
+                        ? 'No Mission Stories Yet'
+                        : 'No Matching Stories',
+                    subtitle: _query.isEmpty
+                        ? 'Published weekly stories are not bundled for this quarter yet.'
+                        : 'Try another title, page, or date.',
+                    compact: true,
+                  );
+                }
+
+                return Column(
+                  children: topics
+                      .map(
+                        (topic) => Padding(
+                          padding: const EdgeInsets.only(
+                            bottom: AppTokens.spaceSm,
+                          ),
+                          child: _MissionTopicTocTile(
+                            topic: topic,
+                            onTap: () => _openTopic(context, topic),
+                          ),
+                        ),
+                      )
+                      .toList(),
+                );
+              },
+            )
+          else if (visibleStories.isEmpty)
             AppEmptyState(
-              icon: sortedStories.isEmpty
-                  ? Icons.schedule_rounded
-                  : Icons.search_off_rounded,
-              title: sortedStories.isEmpty
-                  ? 'No Mission Stories Yet'
-                  : 'No Matching Stories',
-              subtitle: sortedStories.isEmpty
-                  ? 'Published weekly stories are not bundled for this quarter yet.'
-                  : 'Try another title, week number, or date.',
+              icon: Icons.search_off_rounded,
+              title: 'No Matching Stories',
+              subtitle: 'Try another title, week number, or date.',
               compact: true,
             )
           else
@@ -791,6 +858,17 @@ class _MissionQuarterlyTocScreenState
         ],
       ),
     );
+  }
+
+  List<MissionQuarterlyTopic> _filterTopics(
+    List<MissionQuarterlyTopic> topics,
+  ) {
+    if (_query.isEmpty) return topics;
+    return topics.where((topic) {
+      final haystack = '${topic.title} ${topic.subtitle} page ${topic.page}'
+          .toLowerCase();
+      return haystack.contains(_query);
+    }).toList();
   }
 }
 
@@ -847,6 +925,82 @@ class _MissionStoryTocTile extends StatelessWidget {
                       story.date.isEmpty
                           ? 'Tap to view full story'
                           : '${story.date} · Tap to view full story',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppTokens.spaceSm),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MissionTopicTocTile extends StatelessWidget {
+  final MissionQuarterlyTopic topic;
+  final VoidCallback onTap;
+
+  const _MissionTopicTocTile({required this.topic, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Material(
+      color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
+      borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(AppTokens.spaceMd),
+          child: Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: colorScheme.primaryContainer.withValues(alpha: 0.75),
+                  borderRadius: BorderRadius.circular(AppTokens.radiusSm),
+                ),
+                child: Text(
+                  '${topic.page}',
+                  style: TextStyle(
+                    color: colorScheme.onPrimaryContainer,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppTokens.spaceMd),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      topic.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      topic.subtitle.trim().isEmpty
+                          ? 'Page ${topic.page} · Tap to open'
+                          : '${topic.subtitle} · Page ${topic.page}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(

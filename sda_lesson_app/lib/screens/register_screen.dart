@@ -3,8 +3,8 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
-import 'package:google_sign_in/google_sign_in.dart';
 
+import '../services/google_auth_service.dart';
 import '../services/sync_service.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_colors.dart';
@@ -23,7 +23,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   static const Duration _authOperationTimeout = Duration(seconds: 25);
-  static bool _googleSignInInitialized = false;
 
   bool _isPasswordVisible = false;
   bool _isLoading = false;
@@ -49,24 +48,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
   }
 
-  String _friendlyGoogleError(Object error) {
-    final err = error.toString();
-    if (err.contains('ApiException: 10') ||
-        err.contains('com.google.android.gms.common.api: 10') ||
-        err.contains('DEVELOPER_ERROR')) {
-      return 'Google Sign-In is not configured for this app build. Add the app SHA fingerprints in Firebase and download a fresh google-services.json.';
-    }
-    if (error is TimeoutException) {
-      return 'Google Sign-In took too long. Check your connection and try again.';
-    }
-    if (err.contains('network_error') ||
-        err.contains('network') ||
-        err.contains('network-request-failed')) {
-      return 'Network error. Check your connection and try again.';
-    }
-    return 'Google Sign-In failed. Please try again.';
-  }
-
   Future<void> _finishGoogleSuccess({
     String message = 'Signed in with Google successfully.',
   }) async {
@@ -76,42 +57,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
     Navigator.of(context).pop(true);
   }
 
-  Future<void> _ensureGoogleSignInInitialized() async {
-    if (!_googleSignInInitialized) {
-      await GoogleSignIn.instance.initialize();
-      _googleSignInInitialized = true;
-    }
-  }
-
   Future<void> _signInWithGoogle() async {
     setState(() => _isLoading = true);
 
     try {
-      await _ensureGoogleSignInInitialized();
-      final GoogleSignInAccount googleUser = await GoogleSignIn.instance
-          .authenticate()
-          .timeout(_authOperationTimeout);
-
-      final GoogleSignInAuthentication googleAuth = googleUser.authentication;
-      final GoogleSignInClientAuthorization? authz = await googleUser
-          .authorizationClient
-          .authorizationForScopes(['email', 'profile']);
-      final AuthCredential credential = GoogleAuthProvider.credential(
-        idToken: googleAuth.idToken,
-        accessToken: authz?.accessToken,
-      );
-
-      await FirebaseAuth.instance
-          .signInWithCredential(credential)
-          .timeout(_authOperationTimeout);
+      await GoogleAuthService.signIn();
       await _finishGoogleSuccess();
     } catch (e) {
-      if (e.toString().contains('PigeonUserDetails') ||
-          e.toString().contains('List<Object?>')) {
-        await _finishGoogleSuccess();
-        return;
-      }
-      _showAuthSnack(_friendlyGoogleError(e));
+      _showAuthSnack(GoogleAuthService.messageFor(e));
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -186,7 +139,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
     final theme = Theme.of(context);
     final appColors = Theme.of(context).extension<AppColors>();
     final isDark = theme.brightness == Brightness.dark;
-    final textColor = isDark ? Colors.white : appColors!.accent;
+    final accent = appColors?.accent ?? theme.colorScheme.primary;
+    final textColor = isDark ? Colors.white : accent;
     final bgGradient = isDark
         ? const [AppTokens.brandNavy, Color(0xFF0B1424), Color(0xFF101722)]
         : const [Color(0xFFF5F8FF), Colors.white, Color(0xFFEAF1FF)];
@@ -233,7 +187,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(26),
                           gradient: LinearGradient(
-                            colors: [appColors!.accent, AppTokens.accentCyan],
+                            colors: [accent, AppTokens.accentCyan],
                             begin: Alignment.topLeft,
                             end: Alignment.bottomRight,
                           ),
@@ -279,7 +233,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           color: Colors.red,
                           size: 20,
                         ),
-                        label: 'Sign up with Google',
+                        label: 'Continue with Google',
                         color: Colors.red,
                         onTap: _isLoading ? () {} : _signInWithGoogle,
                       ),

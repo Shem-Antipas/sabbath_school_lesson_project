@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/gestures.dart';
@@ -9,6 +10,7 @@ import 'package:flutter_tts/flutter_tts.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../providers/devotional_provider.dart';
 import '../models/lesson_content.dart' as reader;
+import '../services/app_resume_state_service.dart';
 import '../services/egw_api_service.dart';
 import '../services/highlight_sync_service.dart';
 import '../services/reading_streak_service.dart';
@@ -139,6 +141,7 @@ class _DevotionalReaderScreenState
   int _currentTtsWordEnd = 0;
   final Map<int, GlobalKey> _paraKeys = {};
   bool _didScrollToInitialParagraph = false;
+  final int _resumeSession = AppResumeStateService.claimResumeSession();
 
   static final RegExp _bibleReferenceRegex = RegExp(
     r'\b((?:[1-3]|I{1,3})?\s*(?:[A-Za-zÀ-ÿ]+\.?\s*){1,4}\d{1,3}(?:(?::\d{1,3}(?:\s*[–—-]\s*\d{1,3})?(?:\s*,\s*\d{1,3}(?:\s*[–—-]\s*\d{1,3})?)*)|(?:\s*[–—-]\s*\d{1,3})|(?:\s*,\s*\d{1,3}(?:\s*[–—-]\s*\d{1,3})?)+)?)',
@@ -160,6 +163,14 @@ class _DevotionalReaderScreenState
     flutterTts.stop();
     _progressNotifier.dispose();
     _ttsProgressNotifier.dispose();
+    unawaited(
+      AppResumeStateService.clearResourceIfMatches(
+        type: 'devotional',
+        idKey: 'bookId',
+        idValue: widget.bookId,
+        session: _resumeSession,
+      ).catchError((_) {}),
+    );
     super.dispose();
   }
 
@@ -615,6 +626,28 @@ class _DevotionalReaderScreenState
     await prefs.setInt('last_read_day_${widget.bookId}', day);
     await prefs.setInt('last_read_month_${widget.bookId}', widget.monthIndex);
     _recordReadingStreak(day: day);
+    _saveDevotionalResumeResource(day);
+  }
+
+  void _saveDevotionalResumeResource(int day) {
+    unawaited(
+      AppResumeStateService.saveResource(
+        AppResumeResource(
+          type: 'devotional',
+          tabIndex: 2,
+          payload: {
+            'bookId': widget.bookId,
+            'bookTitle': widget.bookTitle,
+            'coverImagePath': widget.coverImagePath,
+            'monthIndex': widget.monthIndex,
+            'monthName': widget.monthName,
+            'day': day,
+          },
+          savedAt: DateTime.now(),
+        ),
+        session: _resumeSession,
+      ).catchError((_) {}),
+    );
   }
 
   void _recordReadingStreak({required int day}) {
@@ -1987,7 +2020,10 @@ class _DevotionalReaderScreenState
               initialDay: 1,
             ),
           ),
-        );
+        ).then((_) {
+          // The linked reading has been closed; this one is visible again.
+          if (mounted) _saveDevotionalResumeResource(_currentDay);
+        });
         return;
       }
 
@@ -1999,7 +2035,10 @@ class _DevotionalReaderScreenState
           MaterialPageRoute(
             builder: (_) => EGWBookDetailScreen(bookMeta: egwBook),
           ),
-        );
+        ).then((_) {
+          // The linked book has been closed; this reading is visible again.
+          if (mounted) _saveDevotionalResumeResource(_currentDay);
+        });
         return;
       }
 

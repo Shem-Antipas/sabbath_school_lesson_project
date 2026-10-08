@@ -11,19 +11,21 @@ ingestion script supports two sources:
 
 The app reads generated `library.json`, `quarter.yml`, optional `week-XX.md`,
 and PDF metadata from `sda_lesson_app/assets/content/mission_quarterly/`, so the
-library works offline once bundled or cached. At runtime it can also read the
-same `library.json` from Firebase Storage:
+library works offline once bundled or cached. At runtime it also refreshes the
+two SDRC archive pages and can read the same `library.json` from Firebase
+Storage:
 
 ```text
 mission_quarterly/library.json
 ```
 
-Use these sites as ingestion sources, not as the app's direct runtime API.
 Adventist Mission can return `429` or a Vercel security checkpoint to app-style
-HTTP clients. SDRC is currently the default ingestion source because it exposes
-stable Children and Youth & Adult weekly PDF links. Some SDRC quarter-level PDF
-links are present on the pages but return `404`; the ingestion script probes
-PDFs and excludes broken links while keeping any valid weekly story PDFs.
+HTTP clients, so it remains a fallback. SDRC is the primary live and ingestion
+source because it exposes Children and Youth & Adult weekly PDF links. The app
+validates the quarter and year encoded in every PDF path before displaying it,
+merges new results with its local cache, and falls back to bundled content when
+the source is unavailable. Cleartext HTTP is allowed only for the SDRC domain
+on Android and iOS because that source does not provide a reliable HTTPS page.
 
 ## Run Ingestion
 

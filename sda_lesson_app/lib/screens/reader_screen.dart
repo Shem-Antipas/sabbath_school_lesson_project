@@ -24,6 +24,7 @@ import 'original_lesson_layout_screen.dart';
 import '../services/bible_api_service.dart';
 import '../services/app_share_info.dart';
 import '../services/app_resume_state_service.dart';
+import '../services/sync_service.dart';
 import '../widgets/skeleton_loader.dart';
 import '../widgets/vertical_reading_progress_bar.dart';
 import '../services/tts_voice_service.dart';
@@ -296,6 +297,20 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         lessonIndex: widget.lessonIndex,
         lessonTitle: widget.lessonTitle,
         scrollOffset: _currentScrollOffset(),
+      ).catchError((_) {}),
+    );
+    unawaited(
+      AppResumeStateService.saveResource(
+        AppResumeResource(
+          type: 'lesson',
+          tabIndex: 1,
+          payload: {
+            'lessonIndex': widget.lessonIndex,
+            'lessonTitle': widget.lessonTitle,
+            'scrollOffset': _currentScrollOffset(),
+          },
+          savedAt: DateTime.now(),
+        ),
       ).catchError((_) {}),
     );
   }
@@ -1177,6 +1192,20 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         lessonIndex: nextLessonIndex,
         lessonTitle: widget.lessonTitle,
         scrollOffset: 0,
+      ).catchError((_) {}),
+    );
+    unawaited(
+      AppResumeStateService.saveResource(
+        AppResumeResource(
+          type: 'lesson',
+          tabIndex: 1,
+          payload: {
+            'lessonIndex': nextLessonIndex,
+            'lessonTitle': widget.lessonTitle,
+            'scrollOffset': 0,
+          },
+          savedAt: DateTime.now(),
+        ),
       ).catchError((_) {}),
     );
 
@@ -3267,6 +3296,7 @@ class _LessonReaderNoteBoxState extends State<_LessonReaderNoteBox> {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(widget.storageKey, _controller.text);
+      SyncService.scheduleAutoSync();
       if (!mounted) return;
       setState(() => _isSaved = true);
     } finally {

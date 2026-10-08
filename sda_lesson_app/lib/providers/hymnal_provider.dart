@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/material.dart'; // Required for debugPrint
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/hymn_audio_handler.dart';
+import '../services/sync_service.dart';
 
 // --- 0. CONFIGURATION MODELS ---
 
@@ -342,6 +343,7 @@ Future<void> saveHymnCollections(
     normalized[name] = ids;
   }
   await prefs.setString(_hymnCollectionsKey(language), jsonEncode(normalized));
+  SyncService.scheduleAutoSync();
 }
 
 Future<void> toggleHymnInCollection({

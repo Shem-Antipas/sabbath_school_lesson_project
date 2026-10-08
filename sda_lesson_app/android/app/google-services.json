@@ -22,6 +22,14 @@
           }
         },
         {
+          "client_id": "118513129084-h7ia8a8qd5ro3p352qhlrmne056mr0b1.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "adventist.study.hub",
+            "certificate_hash": "5aaeb31359a4b10330c2fc70f59f21dddc97748c"
+          }
+        },
+        {
           "client_id": "118513129084-lddco9tcr5uh7ch10c7aijjtpqcnr9qo.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {

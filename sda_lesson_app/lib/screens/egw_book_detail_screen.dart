@@ -11,6 +11,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 import '../models/lesson_content.dart' as reader;
 import '../models/book_meta.dart';
 import '../providers/app_refresh_providers.dart';
+import '../services/app_resume_state_service.dart';
 import '../services/egw_api_service.dart';
 import '../services/highlight_sync_service.dart';
 import '../services/reading_streak_service.dart';
@@ -176,6 +177,7 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
   bool _searchPhraseMatchInCurrentView = false;
   List<_SearchHit> _searchHits = const <_SearchHit>[];
   int _activeSearchHitIndex = 0;
+  final int _resumeSession = AppResumeStateService.claimResumeSession();
 
   double _currentTtsProgress() {
     if (_totalTextLength <= 0) return 0.0;
@@ -218,6 +220,14 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
     flutterTts.stop();
     _playingNotifier.dispose();
     _progressNotifier.dispose();
+    unawaited(
+      AppResumeStateService.clearResourceIfMatches(
+        type: 'egw',
+        idKey: 'bookId',
+        idValue: widget.bookMeta.id,
+        session: _resumeSession,
+      ).catchError((_) {}),
+    );
     super.dispose();
   }
 
@@ -734,7 +744,30 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
       }
 
       _tryJumpToInitialSearchResult(chapterIndex);
+      _saveEgwResumeResource();
     }
+  }
+
+  void _saveEgwResumeResource() {
+    unawaited(
+      AppResumeStateService.saveResource(
+        AppResumeResource(
+          type: 'egw',
+          tabIndex: 2,
+          payload: {
+            'bookId': widget.bookMeta.id,
+            'title': widget.bookMeta.title,
+            'author': widget.bookMeta.author,
+            'coverImage': widget.bookMeta.coverImage,
+            'filePath': widget.bookMeta.filePath,
+            'tags': widget.bookMeta.tags,
+            'chapterIndex': _currentChapterIndex,
+          },
+          savedAt: DateTime.now(),
+        ),
+        session: _resumeSession,
+      ).catchError((_) {}),
+    );
   }
 
   _SearchHitState _buildSearchHitState(List<BookItem> items) {
@@ -2157,7 +2190,10 @@ class _EGWBookDetailScreenState extends State<EGWBookDetailScreen> {
         MaterialPageRoute(
           builder: (_) => EGWBookDetailScreen(bookMeta: target),
         ),
-      );
+      ).then((_) {
+        // The linked book has been closed; this book is visible again.
+        if (mounted) _saveEgwResumeResource();
+      });
       return;
     }
 

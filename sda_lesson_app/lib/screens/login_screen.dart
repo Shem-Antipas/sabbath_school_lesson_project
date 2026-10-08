@@ -3,8 +3,8 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
-import 'package:google_sign_in/google_sign_in.dart';
 
+import '../services/google_auth_service.dart';
 import '../services/sync_service.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_colors.dart';
@@ -23,7 +23,6 @@ class _LoginScreenState extends State<LoginScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   static const Duration _authOperationTimeout = Duration(seconds: 25);
-  static bool _googleSignInInitialized = false;
 
   bool _isPasswordVisible = false;
   bool _isLoading = false;
@@ -40,13 +39,6 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!mounted) return;
     showModernSnack(context, message, type: ModernFeedbackType.success);
     Navigator.of(context).pop(true);
-  }
-
-  Future<void> _ensureGoogleSignInInitialized() async {
-    if (!_googleSignInInitialized) {
-      await GoogleSignIn.instance.initialize();
-      _googleSignInInitialized = true;
-    }
   }
 
   void _showAuthSnack(
@@ -103,57 +95,16 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  String _friendlyGoogleError(Object error) {
-    final err = error.toString();
-    if (err.contains('ApiException: 10') ||
-        err.contains('com.google.android.gms.common.api: 10') ||
-        err.contains('DEVELOPER_ERROR')) {
-      return 'Google Sign-In is not configured for this app build. Add the app SHA fingerprints in Firebase and download a fresh google-services.json.';
-    }
-    if (error is TimeoutException) {
-      return 'Google Sign-In took too long. Check your connection and try again.';
-    }
-    if (err.contains('network_error') ||
-        err.contains('network') ||
-        err.contains('network-request-failed')) {
-      return 'Network error. Check your connection and try again.';
-    }
-    return 'Google Sign-In failed. Please try again.';
-  }
-
   Future<void> _signInWithGoogle() async {
     setState(() => _isLoading = true);
 
     try {
-      await _ensureGoogleSignInInitialized();
-      final googleSignIn = GoogleSignIn.instance;
-      await googleSignIn.signOut().timeout(_authOperationTimeout);
-      final GoogleSignInAccount googleUser = await googleSignIn
-          .authenticate()
-          .timeout(_authOperationTimeout);
-
-      final GoogleSignInAuthentication googleAuth = googleUser.authentication;
-      final GoogleSignInClientAuthorization? authz = await googleUser
-          .authorizationClient
-          .authorizationForScopes(['email', 'profile']);
-      final AuthCredential credential = GoogleAuthProvider.credential(
-        idToken: googleAuth.idToken,
-        accessToken: authz?.accessToken,
-      );
-
-      await FirebaseAuth.instance
-          .signInWithCredential(credential)
-          .timeout(_authOperationTimeout);
+      await GoogleAuthService.signIn();
       await _finishLoginSuccess(
         message: 'Welcome back! Signed in with Google.',
       );
     } catch (e) {
-      final err = e.toString();
-      if (err.contains('PigeonUserDetails') || err.contains('List<Object?>')) {
-        await _finishLoginSuccess();
-        return;
-      }
-      _showAuthSnack(_friendlyGoogleError(e));
+      _showAuthSnack(GoogleAuthService.messageFor(e));
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -220,8 +171,13 @@ class _LoginScreenState extends State<LoginScreen> {
     final theme = Theme.of(context);
     final appColors = Theme.of(context).extension<AppColors>();
     final isDark = theme.brightness == Brightness.dark;
-    final textColor = isDark ? Colors.white : appColors!.accent;
-    final bgGradient = [appColors!.background, appColors.surface, appColors.background];
+    final accent = appColors?.accent ?? theme.colorScheme.primary;
+    final textColor = isDark ? Colors.white : accent;
+    final bgGradient = [
+      appColors?.background ?? theme.colorScheme.surface,
+      appColors?.surface ?? theme.colorScheme.surfaceContainerLowest,
+      appColors?.background ?? theme.colorScheme.surface,
+    ];
 
     return Scaffold(
       body: Container(
@@ -455,7 +411,9 @@ class _LoginScreenState extends State<LoginScreen> {
         child: Ink(
           padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 16),
           decoration: BoxDecoration(
-            color: isDark ? appColors!.surface : Colors.white,
+            color: isDark
+                ? (appColors?.surface ?? theme.colorScheme.surface)
+                : Colors.white,
             border: Border.all(
               color: theme.colorScheme.primary.withValues(
                 alpha: isDark ? 0.18 : 0.10,
@@ -566,7 +524,7 @@ class _ResetPasswordSheetState extends State<_ResetPasswordSheet> {
         margin: const EdgeInsets.all(10),
         padding: EdgeInsets.fromLTRB(22, 12, 22, bottom + 22),
         decoration: BoxDecoration(
-          color: appColors!.surface,
+          color: appColors?.surface ?? theme.colorScheme.surface,
           borderRadius: BorderRadius.circular(30),
           border: Border.all(
             color: theme.colorScheme.primary.withValues(alpha: 0.14),
@@ -693,19 +651,20 @@ class _AuthBrandMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final appColors = Theme.of(context).extension<AppColors>();
+    final accent = appColors?.accent ?? Theme.of(context).colorScheme.primary;
     return Container(
       width: 72,
       height: 72,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(26),
         gradient: LinearGradient(
-          colors: [appColors!.accent, appColors.accent],
+          colors: [accent, accent],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         boxShadow: [
           BoxShadow(
-            color: appColors.accent.withValues(alpha: 0.22),
+            color: accent.withValues(alpha: 0.22),
             blurRadius: 26,
             offset: const Offset(0, 14),
           ),
