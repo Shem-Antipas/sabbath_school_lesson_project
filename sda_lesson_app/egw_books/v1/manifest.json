@@ -1,0 +1,325 @@
+{
+  "version": "v1",
+  "books": [
+    {
+      "id": "88",
+      "code": "PK",
+      "title": "Prophets and Kings",
+      "file": "books/88.json.gz",
+      "compressedSize": 348211,
+      "sha256": "b53d6fe337e487a153d31d2fccf186c6a5bece4833c1cfacfe9fa5110ff2dc8a",
+      "uncompressedSize": 1013057,
+      "uncompressedSha256": "7a408eda9099d4f8afa7c524d86ea9b59bbd6d1b46573daa0852c0c20361a20f"
+    },
+    {
+      "id": "127",
+      "code": "AA",
+      "title": "The Acts of the Apostles",
+      "file": "books/127.json.gz",
+      "compressedSize": 307686,
+      "sha256": "367880b60b355dd33453c043673ee510d435c4eb08cc2617e2620aca56b03fe4",
+      "uncompressedSize": 888897,
+      "uncompressedSha256": "2ae83a075e85df185ff154a8cb251633cefcb8dc10868653c953e7aabd6626be"
+    },
+    {
+      "id": "128",
+      "code": "AH",
+      "title": "The Adventist Home",
+      "file": "books/128.json.gz",
+      "compressedSize": 275503,
+      "sha256": "29cf638712d40233febe0bee94fb28d68458fc5c156b4553a46520136b6ff438",
+      "uncompressedSize": 800939,
+      "uncompressedSha256": "e4091d287b9011e5ca5f20883d52a2cee5f7672c4c8908ff6b66a3a8cf94789c"
+    },
+    {
+      "id": "2",
+      "code": "CSA",
+      "title": "A Call To Stand Apart",
+      "file": "books/2.json.gz",
+      "compressedSize": 69096,
+      "sha256": "638f356eb3935c3a631df4a9ad384c05af6a427c3717d04031c6f1df6e601af0",
+      "uncompressedSize": 194329,
+      "uncompressedSha256": "b7a6bb67f8299a5c705beccdcd4ca6da68118ae7862a95ea0f2beeb9c3060782"
+    },
+    {
+      "id": "1",
+      "code": "CME",
+      "title": "A Call to Medical Evangelism and Health Education",
+      "file": "books/1.json.gz",
+      "compressedSize": 27391,
+      "sha256": "417e14ea93844057a8f66f1e5378e27e299dd054a86d98bfdbe8b7e672bf31e8",
+      "uncompressedSize": 80433,
+      "uncompressedSha256": "2bfd66143401814a1bada6d6182886b6bcc0413dfec73ccb96a546da04325ad2"
+    },
+    {
+      "id": "8",
+      "code": "CG",
+      "title": "Child Guidance",
+      "file": "books/8.json.gz",
+      "compressedSize": 263307,
+      "sha256": "a1717e96861c174d3cd30d3c52e7c181de7bdc65a65953cc9ca4477dc452cd07",
+      "uncompressedSize": 776523,
+      "uncompressedSha256": "11520ca27f6f46971fce2aa6be1497befd8d9769d16970271f8b8d35c787899b"
+    },
+    {
+      "id": "10",
+      "code": "CE",
+      "title": "Christian Education",
+      "file": "books/10.json.gz",
+      "compressedSize": 151090,
+      "sha256": "250866250e7b2742b792f5c03821e4a5c94f5d2cf69ab3dd8e89474cc9559d16",
+      "uncompressedSize": 446094,
+      "uncompressedSha256": "571c54d20f664de615ff4e0e5c52601166785d86aaba1401e38c748d458c95df"
+    },
+    {
+      "id": "12119",
+      "code": "CIS",
+      "title": "Christ in His Sanctuary",
+      "file": "books/12119.json.gz",
+      "compressedSize": 80729,
+      "sha256": "5ab4160a9dc12e99ade787e596e3b68cd3cadc23257c6939fa0a1bfb8722cce8",
+      "uncompressedSize": 243970,
+      "uncompressedSha256": "ca7be75f7c97a5377d6c5503335520a3b67b5ebb4c121fab594b2b0f02151816"
+    },
+    {
+      "id": "11",
+      "code": "CET",
+      "title": "Christian Experience and Teachings of Ellen G. White",
+      "file": "books/11.json.gz",
+      "compressedSize": 121454,
+      "sha256": "dd1b2e376a8787f0201c5213105d616f9ec9f460cc2dd66a1faf693a64478ced",
+      "uncompressedSize": 345796,
+      "uncompressedSha256": "dd62e37359c8dc04e919baf6b3625415dde3bf41b6f7ed380dd2e746e3bf5b44"
+    },
+    {
+      "id": "12",
+      "code": "CL",
+      "title": "Christian Leadership",
+      "file": "books/12.json.gz",
+      "compressedSize": 50747,
+      "sha256": "fe63d70c2f55a2379bf8600d96e7dc0c2a4351b1cf85ec8c92459fe478282538",
+      "uncompressedSize": 148084,
+      "uncompressedSha256": "85014c074a717f3ac444a28d1d7afe3b03bad713f2f6dcaf8858716087d7aff1"
+    },
+    {
+      "id": "15",
+      "code": "COL",
+      "title": "Christ's Object Lessons",
+      "file": "books/15.json.gz",
+      "compressedSize": 203214,
+      "sha256": "39383a8d04f1dca593f08ebe0d065bdf11e8a6d54dc596ce6e512946d7e19883",
+      "uncompressedSize": 587718,
+      "uncompressedSha256": "5636c61660d886436892d034634310a9f58f4486d841b5013110027ba4b8ce8d"
+    },
+    {
+      "id": "19",
+      "code": "CCh",
+      "title": "Counsels for the Church",
+      "file": "books/19.json.gz",
+      "compressedSize": 311636,
+      "sha256": "200da49bced5cac0a23ee6c8071818a218a8ec0b5fafad253bdff83f06b097a0",
+      "uncompressedSize": 886088,
+      "uncompressedSha256": "0d51d4db687be8e031b192f635f2027b380ce5ccd516f70e32e450f376e87880"
+    },
+    {
+      "id": "384",
+      "code": "CDF",
+      "title": "Counsels on Diet and Foods",
+      "file": "books/384.json.gz",
+      "compressedSize": 277325,
+      "sha256": "01943d60514a7d0029c179fb8f217793a6fcc60f9c3a1e2ec9e34d172e0d05e0",
+      "uncompressedSize": 827824,
+      "uncompressedSha256": "903f8b9892980c7ca745c9570240bca55550feee49680063a7f94165f6b27a33"
+    },
+    {
+      "id": "135",
+      "code": "MH",
+      "title": "The Ministry of Healing",
+      "file": "books/135.json.gz",
+      "compressedSize": 251652,
+      "sha256": "fd73144410e3fbbe8434112f8427327ce0c633568f4b5ea62212e93611ce8c90",
+      "uncompressedSize": 718220,
+      "uncompressedSha256": "f496eae742bce25278a6f917f5e8094c36aec3027aa7ecb493e47487e43035e9"
+    },
+    {
+      "id": "22",
+      "code": "CS",
+      "title": "Counsels on Stewardship",
+      "file": "books/22.json.gz",
+      "compressedSize": 170049,
+      "sha256": "f7a336aba663cbd5179163551073207d5180ea7dc972f04def04bb4a378444f4",
+      "uncompressedSize": 508860,
+      "uncompressedSha256": "4252a09802282cf27174c084a71c823c0dec3cb4330538515bb7a63d7e81c85f"
+    },
+    {
+      "id": "150",
+      "code": "MB",
+      "title": "Thoughts From the Mount of Blessing",
+      "file": "books/150.json.gz",
+      "compressedSize": 85635,
+      "sha256": "d4bce7f80ea344604117f0623658bb5bed97fc0c01d2659af579b9f9c5644841",
+      "uncompressedSize": 241660,
+      "uncompressedSha256": "e8cddca68a9366f10ecf6928ad27e817a51f6cc9625fde0b5985fc790cebcf9b"
+    },
+    {
+      "id": "116",
+      "code": "1T",
+      "title": "Testimonies for the Church, vol. 1",
+      "file": "books/116.json.gz",
+      "compressedSize": 473774,
+      "sha256": "98eeeb658cad35456cc2cf2bc947882948bc661e2c51601a998b3e161fb92891",
+      "uncompressedSize": 1399979,
+      "uncompressedSha256": "6ad4f6701cff0ca1679094954dcd62280d4121feb7d111f18ce4b7c9c37925ab"
+    },
+    {
+      "id": "120",
+      "code": "2T",
+      "title": "Testimonies for the Church, vol. 2",
+      "file": "books/120.json.gz",
+      "compressedSize": 460407,
+      "sha256": "a77135de581e908b2a95bb01f852431e40e6dedc21ad063837e73314cb39c78b",
+      "uncompressedSize": 1364616,
+      "uncompressedSha256": "f31f854a0c4e1e3c0dfdfe45a462526987cd4eb7958e516da6db166b2cfc7b39"
+    },
+    {
+      "id": "119",
+      "code": "3T",
+      "title": "Testimonies for the Church, vol. 3",
+      "file": "books/119.json.gz",
+      "compressedSize": 397998,
+      "sha256": "9eccf78096d3a788caa31156bbb84425e88e33edf174975bd8f261011315efa3",
+      "uncompressedSize": 1200259,
+      "uncompressedSha256": "7190ab5cb0a175b572ac7a9ba676fc2bc75e4b07482b3de26d680f11fb7f2ace"
+    },
+    {
+      "id": "114",
+      "code": "4T",
+      "title": "Testimonies for the Church, vol. 4",
+      "file": "books/114.json.gz",
+      "compressedSize": 469038,
+      "sha256": "3a597edef7eda14e2f20e76c97815f4aa234281a692c763f152c0cd68675d940",
+      "uncompressedSize": 1367569,
+      "uncompressedSha256": "6cdee4638fa1e989f26f434590b38907cbfd7dc06e5b603c4015aab702a5aa72"
+    },
+    {
+      "id": "113",
+      "code": "5T",
+      "title": "Testimonies for the Church, vol. 5",
+      "file": "books/113.json.gz",
+      "compressedSize": 523427,
+      "sha256": "33de2343d93353f9d6c25facb60e13117d3357712a6af55c5f04196e034d0069",
+      "uncompressedSize": 1511588,
+      "uncompressedSha256": "136d725f8ccc781c9c33e0f40ea3602e56305c1c4d72b21205b89f572f13fe3c"
+    },
+    {
+      "id": "118",
+      "code": "6T",
+      "title": "Testimonies for the Church, vol. 6",
+      "file": "books/118.json.gz",
+      "compressedSize": 289548,
+      "sha256": "4c101123b385631a18f2cc5c405f72796e5cf74bb25474fe73df6d7e4beec50e",
+      "uncompressedSize": 859044,
+      "uncompressedSha256": "f4da80ed7ae806f17d3cbc2bb9e48543dcac452e045cc44ae18056132dd339d3"
+    },
+    {
+      "id": "117",
+      "code": "7T",
+      "title": "Testimonies for the Church, vol. 7",
+      "file": "books/117.json.gz",
+      "compressedSize": 170625,
+      "sha256": "018dbbe0807debf5e9fbd682b8193e0ded68a808df34ba07f479a29145bd430d",
+      "uncompressedSize": 507353,
+      "uncompressedSha256": "3c5cf2f6f1f33059039de779b10f2a6cf6a3c71ee52c929fcc9e87299299d0f2"
+    },
+    {
+      "id": "112",
+      "code": "8T",
+      "title": "Testimonies for the Church, vol. 8",
+      "file": "books/112.json.gz",
+      "compressedSize": 199298,
+      "sha256": "a4100063da5ffb0799468d5cbba1b350e4db63b653d8acdfff65e8dea1acde5d",
+      "uncompressedSize": 583879,
+      "uncompressedSha256": "a74c9d4f3b5581f2a928dca170433354132488a0537c17999a3d4b7ff23425f1"
+    },
+    {
+      "id": "115",
+      "code": "9T",
+      "title": "Testimonies for the Church, vol. 9",
+      "file": "books/115.json.gz",
+      "compressedSize": 162936,
+      "sha256": "bf9dbe19b1f7c10259bf90117c9c68bbe3dcaf5acebe62fbfbc0b75139a64163",
+      "uncompressedSize": 483524,
+      "uncompressedSha256": "a7e8ac00e28d48064e4c264ff3f6f3064769bd00d7bee7f775a59653093bb18d"
+    },
+    {
+      "id": "39",
+      "code": "LDE",
+      "title": "Last Day Events",
+      "file": "books/39.json.gz",
+      "compressedSize": 140856,
+      "sha256": "c90d18e44bdf78bf597e924a281170b9803011335c5b759fd52cbcd5e8de8586",
+      "uncompressedSize": 416229,
+      "uncompressedSha256": "1ed3356a3908c931e9cfbcd4fff92b7b86dbb18b1116e89f1161511350437579"
+    },
+    {
+      "id": "75",
+      "code": "MM",
+      "title": "Medical Ministry",
+      "file": "books/75.json.gz",
+      "compressedSize": 231748,
+      "sha256": "6057059a3e28297b5d70d53d432bf790c80e850dfdc2fc22695a11ed47690371",
+      "uncompressedSize": 707421,
+      "uncompressedSha256": "f06710be8f0cfec93656b0b0fc33b90094a835057d6c38f44432f8ee70683da2"
+    },
+    {
+      "id": "76",
+      "code": "MYP",
+      "title": "Messages to Young People",
+      "file": "books/76.json.gz",
+      "compressedSize": 217124,
+      "sha256": "c8afa7cf268fc9813f895a4e42430ed082fc436d5d5abe52fca1d0b5636f424a",
+      "uncompressedSize": 647016,
+      "uncompressedSha256": "02ec23caa6cbd9d51216df2122b47cf2f2f4bcbf13ccf6bfa6929c69b1d2ca59"
+    },
+    {
+      "id": "386",
+      "code": "NL",
+      "title": "A New Life (Revival and Beyond)",
+      "file": "books/386.json.gz",
+      "compressedSize": 39080,
+      "sha256": "2add20915936c36d75cdca8ab7610a2508df912c60ad474696dae4b7bcb34364",
+      "uncompressedSize": 110908,
+      "uncompressedSha256": "469030cad9f368360007d89d85278d9599d987ddb06ba31cd73d375aef0bfd82"
+    },
+    {
+      "id": "13",
+      "code": "ChS",
+      "title": "Christian Service",
+      "file": "books/13.json.gz",
+      "compressedSize": 21537,
+      "sha256": "dc9b6c47602a13a4c6cc5bd93ea21fe5e411bc00e22cd4f551230d2b69d7421f",
+      "uncompressedSize": 62502,
+      "uncompressedSha256": "2f28d9b0551af1e60c9706e5f15053a5248739e2b56e54a70be6fc74d8649d73"
+    },
+    {
+      "id": "28",
+      "code": "EW",
+      "title": "Early Writings",
+      "file": "books/28.json.gz",
+      "compressedSize": 190116,
+      "sha256": "c1991da634597f87536cfb3a0c126d40ca58d2c638dcc131017b557679901fe8",
+      "uncompressedSize": 577169,
+      "uncompressedSha256": "d3e906e3fc4f09935b2be9e2c09a922095be62e03a39671a6c6e351c4c3cf64e"
+    },
+    {
+      "id": "26",
+      "code": "DD",
+      "title": "Darkness Before Dawn",
+      "file": "books/26.json.gz",
+      "compressedSize": 58653,
+      "sha256": "e37c93d6af312a65255078c1769e449722123098c476683b451bba6c0a26a399",
+      "uncompressedSize": 166033,
+      "uncompressedSha256": "e616889f7920d59bd55923ea54c933170aed9d94045de16be5cbe2726fa364e6"
+    }
+  ]
+}
